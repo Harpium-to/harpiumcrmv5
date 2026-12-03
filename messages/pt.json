@@ -14,6 +14,13 @@
     "noAccount": "Não tem uma conta?",
     "createAccount": "Criar conta"
   },
+  "AppError": {
+    "title": "Esta tela não carregou",
+    "body": "Algo deu errado aqui. O resto do CRM continua funcionando: tente de novo ou vá para outra tela pelo menu.",
+    "retry": "Tentar de novo",
+    "goPanel": "Ir para o Painel",
+    "code": "Código do erro: {code}"
+  },
   "Sidebar": {
     "title": "CRM para WhatsApp",
     "dashboard": "Painel",

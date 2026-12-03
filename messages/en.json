@@ -14,6 +14,13 @@
     "noAccount": "Don't have an account?",
     "createAccount": "Create account"
   },
+  "AppError": {
+    "title": "This screen didn't load",
+    "body": "Something went wrong here. The rest of the CRM still works: try again or go to another screen from the menu.",
+    "retry": "Try again",
+    "goPanel": "Go to Dashboard",
+    "code": "Error code: {code}"
+  },
   "Sidebar": {
     "title": "CRM Template for WhatsApp",
     "dashboard": "Dashboard",
