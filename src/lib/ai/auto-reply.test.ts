@@ -41,6 +41,8 @@ const h = vi.hoisted(() => ({
     runUpdates: [] as Record<string, unknown>[],
     /** `ai_pending_replies` (090); null = a database without it. */
     pending: null as Record<string, unknown>[] | null,
+    /** The contact's tag ids (`contact_tags`). */
+    contactTags: [] as string[],
   },
 }))
 
@@ -119,6 +121,12 @@ vi.mock('./admin-client', () => {
         }
         if (table === 'automations') {
           return chain(() => ({ data: h.state.autoResponders, error: null }))
+        }
+        if (table === 'contact_tags') {
+          return chain(() => ({
+            data: h.state.contactTags.map((tag_id) => ({ tag_id })),
+            error: null,
+          }))
         }
         if (table === 'agents') {
           return chain(() => ({ data: h.state.agents, error: null }))
@@ -287,6 +295,7 @@ beforeEach(() => {
   h.state.runInserts = []
   h.state.runUpdates = []
   h.state.pending = null
+  h.state.contactTags = []
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -1103,5 +1112,32 @@ describe('dispatchInboundToAiReply — replies that wait and come in parts (090)
     })
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchInboundToAiReply — who the agent answers, by tag (090)', () => {
+  const onlyClientes = { audience_mode: 'com_etiquetas', audience_tag_ids: ['tag-cliente'] }
+
+  it('an agent for "Cliente" leaves a lead to the arrival rule', async () => {
+    h.state.agents = [agentRow(onlyClientes)]
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('no_route')
+    expect(h.generateReply).not.toHaveBeenCalled()
+  })
+
+  it('an agent for "Cliente" answers a contact with the tag', async () => {
+    h.state.agents = [agentRow(onlyClientes)]
+    h.state.contactTags = ['tag-cliente']
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('engaged')
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('a thread leaves its agent when the contact loses the tag', async () => {
+    h.state.agents = [
+      agentRow({ ...onlyClientes, id: 'agent-suporte', name: 'Suporte', priority: 10, is_fallback: false }),
+      agentRow({ id: 'agent-vendas', name: 'Vendas' }),
+    ]
+    h.state.conv = conv({ agent_id: 'agent-suporte' })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.runInserts[0]).toMatchObject({ agent_id: 'agent-vendas' })
   })
 })

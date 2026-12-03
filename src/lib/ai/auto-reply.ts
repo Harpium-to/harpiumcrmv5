@@ -17,7 +17,7 @@ import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { loadActiveAgents } from '@/lib/agents/store'
-import { agentsForChannel, pickAgent } from '@/lib/agents/routing'
+import { acceptsContact, agentsForChannel, pickAgent } from '@/lib/agents/routing'
 import {
   finishAgentRun,
   recordInstantRun,
@@ -212,19 +212,29 @@ async function runAutoReply(
     let matchedKeyword: string | null = null
 
     if (agentMode) {
+      // Who may take this contact at all, by its tags (090): an agent
+      // for "Cliente" only never sees a lead, and the other way round.
+      // Before the owner check, so a contact who loses the tag leaves
+      // the agent that had the thread.
+      let eligible = agents
+      if (agents.some((a) => a.audienceMode !== 'todos')) {
+        const contactTags = await loadContactTagIds(db, contactId)
+        eligible = agents.filter((a) => acceptsContact(a, contactTags))
+      }
+
       // A thread sticks to the agent that already owns it. Re-routing
       // every turn would let "quero comprar" land on sales and the
       // follow-up "quanto custa?" land somewhere else mid-conversation.
       // `agents` is already narrowed to this channel, so an owner that
       // no longer speaks on it is not found and the thread re-routes.
       const owner = conv.agent_id
-        ? agents.find((a) => a.id === conv.agent_id)
+        ? eligible.find((a) => a.id === conv.agent_id)
         : undefined
 
       if (owner) {
         agent = owner
       } else {
-        const route = pickAgent(agents, inbound)
+        const route = pickAgent(eligible, inbound)
         if (!route) {
           // Nobody claims it — the arrival rule decides who gets it.
           report('no_route')
@@ -921,6 +931,19 @@ async function runAutoReply(
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
+}
+
+/** The contact's tag ids; none when they cannot be read. */
+async function loadContactTagIds(
+  db: ReturnType<typeof supabaseAdmin>,
+  contactId: string,
+): Promise<string[]> {
+  const { data, error } = await db.from('contact_tags').select('tag_id').eq('contact_id', contactId)
+  if (error) {
+    console.error('[ai auto-reply] could not read the contact tags:', error)
+    return []
+  }
+  return ((data ?? []) as { tag_id: string }[]).map((r) => r.tag_id)
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  acceptsContact,
   agentsForChannel,
   fold,
   matchesKeyword,
@@ -222,5 +223,26 @@ describe('agentsForChannel', () => {
 
   it('returns nobody for a channel no agent covers', () => {
     expect(agentsForChannel(team, 'email')).toEqual([])
+  })
+})
+
+describe('acceptsContact (090)', () => {
+  const cliente = 'tag-cliente'
+  it('takes everyone by default', () => {
+    expect(acceptsContact(agent({ id: 'a' }), [])).toBe(true)
+  })
+  it('"only these tags" takes only contacts with one of them', () => {
+    const a = agent({ id: 'a', audienceMode: 'com_etiquetas', audienceTagIds: [cliente, 'tag-vip'] })
+    expect(acceptsContact(a, [cliente])).toBe(true)
+    expect(acceptsContact(a, ['tag-lead'])).toBe(false)
+    expect(acceptsContact(a, [])).toBe(false)
+  })
+  it('"everyone but these" leaves those contacts out', () => {
+    const a = agent({ id: 'a', audienceMode: 'sem_etiquetas', audienceTagIds: [cliente] })
+    expect(acceptsContact(a, [cliente])).toBe(false)
+    expect(acceptsContact(a, ['tag-lead'])).toBe(true)
+  })
+  it('a rule with no tags left takes everyone', () => {
+    expect(acceptsContact(agent({ id: 'a', audienceMode: 'com_etiquetas', audienceTagIds: [] }), [])).toBe(true)
   })
 })
