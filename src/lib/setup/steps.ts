@@ -31,6 +31,12 @@
 // invite, the funnel's stages, the wait for the first message). The
 // list says which steps can, for this person, right now (`inline`).
 //
+// Since Fase 5 (migration 086) a step the owner is stuck on can be
+// handed to the agency: "Pedir ajuda da agência" opens a request the
+// agency sees on its panel, one per step until it is resolved. The
+// agency reads every CRM's list through ./agency-progress (numbers
+// only), with the same rules as here.
+//
 // Words (title, why, button) live in messages/*.json under `Setup`,
 // keyed by the step id.
 // ============================================================
@@ -123,6 +129,19 @@ export interface SetupViewer {
    * 085). Absent reads as "unavailable": there is none to show.
    */
   person?: PersonWelcomeStatus
+  /**
+   * The CRM's open requests for the agency's help (migration 086).
+   * Absent reads as "not available yet": nobody is offered to ask.
+   */
+  help?: SetupHelpState
+}
+
+/** What the database says about asking the agency for help. */
+export interface SetupHelpState {
+  /** Migration 086 is applied. */
+  available: boolean
+  /** Steps with a request the agency has not resolved yet. */
+  asked: SetupStepId[]
 }
 
 interface StepDef {
@@ -372,6 +391,15 @@ export interface SetupSummary {
     status: PersonWelcomeStatus
     autoOpen: boolean
   }
+  /**
+   * "Pedir ajuda da agência" (Fase 5). `canAsk` is for the CRM's own
+   * owner and administrators — never the agency itself, never in a
+   * suspended CRM. `asked` are the steps already waiting for the agency.
+   */
+  help: {
+    canAsk: boolean
+    asked: SetupStepId[]
+  }
 }
 
 export function computeSetup(
@@ -439,6 +467,10 @@ export function computeSetup(
     person: {
       status: viewer.person ?? 'unavailable',
       autoOpen: personWelcomeAutoOpen(viewer.person ?? 'unavailable', viewer),
+    },
+    help: {
+      canAsk: !!viewer.help?.available && canWrite && !viewer.viaAgency,
+      asked: viewer.help?.asked ?? [],
     },
   }
 }
@@ -539,13 +571,17 @@ export type SetupAction =
   | { type: 'confirm'; step: SetupStepId }
   | { type: 'hide' }
   | { type: 'show' }
+  /** "Pedir ajuda da agência" — leaves the list as it is (Fase 5). */
+  | { type: 'help'; step: SetupStepId }
 
 /** The body of PATCH /api/setup, or null when it asks for nothing valid. */
 export function parseSetupAction(body: unknown): SetupAction | null {
   if (!body || typeof body !== 'object') return null
   const { action, step } = body as { action?: unknown; step?: unknown }
   if (action === 'hide' || action === 'show') return { type: action }
-  if (action !== 'skip' && action !== 'resume' && action !== 'confirm') return null
+  if (action !== 'skip' && action !== 'resume' && action !== 'confirm' && action !== 'help') {
+    return null
+  }
   if (!isSetupStepId(step)) return null
   if (action === 'confirm' && !CONFIRMABLE.has(step)) return null
   return { type: action, step }
@@ -569,5 +605,8 @@ export function applySetupAction(state: SetupState, action: SetupAction, nowIso:
       return { ...state, hiddenAt: state.hiddenAt ?? nowIso }
     case 'show':
       return { ...state, hiddenAt: null }
+    case 'help':
+      // Asking is the agency's business, not the list's.
+      return state
   }
 }

@@ -11,6 +11,7 @@ import {
   applySetupAction,
   computeSetup,
   parseSetupAction,
+  type SetupHelpState,
   type SetupSignals,
   type SetupState,
   type SetupSummary,
@@ -19,9 +20,12 @@ import type { PersonWelcomeStatus } from '@/lib/setup/person'
 import {
   loadPersonWelcome,
   loadSetup,
+  loadSetupHelp,
   markEssentialsDone,
+  requestSetupHelp,
   saveSetupChoices,
 } from '@/lib/setup/store'
+import { rpcErrorToResponse } from '@/lib/supabase/rpc-error'
 
 /**
  * GET   /api/setup  (any member) — the first-steps list of this CRM,
@@ -29,7 +33,8 @@ import {
  *                                  their own welcome stands (Fase 4).
  * PATCH /api/setup  (admin+)     — leave a step for later, take it up
  *                                  again, accept the funnel as it is,
- *                                  hide or show the list.
+ *                                  hide or show the list, or ask the
+ *                                  agency for help with a step (Fase 5).
  *
  * `{ available: false }` means migration 083 is not applied: the
  * screens show nothing, as before.
@@ -47,12 +52,14 @@ async function summarize(
   signals: SetupSignals,
   state: SetupState,
   person: PersonWelcomeStatus,
+  help: SetupHelpState,
 ): Promise<SetupSummary> {
   const viewer = {
     role: ctx.role,
     viaAgency: ctx.viaAgency,
     readOnly: ctx.status === 'suspended',
     person,
+    help,
   }
   const setup = computeSetup(signals, state, viewer)
   if (
@@ -80,14 +87,15 @@ function whoseWelcome(ctx: AccountContext): Promise<PersonWelcomeStatus> {
 export async function GET() {
   try {
     const ctx = await getCurrentAccount()
-    const [data, person] = await Promise.all([
+    const [data, person, help] = await Promise.all([
       loadSetup(ctx.supabase, ctx.accountId),
       whoseWelcome(ctx),
+      loadSetupHelp(ctx.supabase, ctx.accountId),
     ])
     if (!data) return NextResponse.json({ available: false })
     return NextResponse.json({
       available: true,
-      setup: await summarize(ctx, data.signals, data.state, person),
+      setup: await summarize(ctx, data.signals, data.state, person, help),
     })
   } catch (err) {
     return toErrorResponse(err)
@@ -100,9 +108,10 @@ export async function PATCH(request: Request) {
     const action = parseSetupAction(await request.json().catch(() => null))
     if (!action) return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 })
 
-    const [data, person] = await Promise.all([
+    const [data, person, help] = await Promise.all([
       loadSetup(ctx.supabase, ctx.accountId),
       whoseWelcome(ctx),
+      loadSetupHelp(ctx.supabase, ctx.accountId),
     ])
     if (!data) {
       return NextResponse.json(
@@ -111,13 +120,43 @@ export async function PATCH(request: Request) {
       )
     }
 
+    if (action.type === 'help') {
+      // The agency inside the CRM is who would answer; the database
+      // refuses it too, this only says it in plain words.
+      if (ctx.viaAgency) {
+        return NextResponse.json(
+          { error: 'Quem pede ajuda é a equipe do CRM.' },
+          { status: 400 },
+        )
+      }
+      try {
+        if (!(await requestSetupHelp(ctx.supabase, ctx.accountId, action.step))) {
+          return NextResponse.json(
+            { error: 'O pedido de ajuda ainda não está disponível neste CRM.' },
+            { status: 409 },
+          )
+        }
+      } catch (err) {
+        return rpcErrorToResponse(err as { code?: string; message?: string }, {
+          fallback: 'Não consegui enviar o pedido de ajuda',
+          migration: '086',
+          log: 'setup/help',
+        })
+      }
+      const asked = await loadSetupHelp(ctx.supabase, ctx.accountId)
+      return NextResponse.json({
+        available: true,
+        setup: await summarize(ctx, data.signals, data.state, person, asked),
+      })
+    }
+
     const state = applySetupAction(data.state, action, new Date().toISOString())
     const hiddenBy = action.type === 'hide' ? ctx.userId : action.type === 'show' ? null : undefined
     await saveSetupChoices(ctx.supabase, ctx.accountId, state, hiddenBy)
 
     return NextResponse.json({
       available: true,
-      setup: await summarize(ctx, data.signals, state, person),
+      setup: await summarize(ctx, data.signals, state, person, help),
     })
   } catch (err) {
     return toErrorResponse(err)

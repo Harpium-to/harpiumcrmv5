@@ -30,6 +30,12 @@ import { WhatsAppCard } from './whatsapp-card'
 import { loadGoogleAgendaDetail } from '@/lib/agencia/google-agenda'
 import { GoogleAgendaCard } from './google-agenda-card'
 import { AtendimentoCard } from './atendimento-card'
+import {
+  loadRequesterNames,
+  loadSetupProgress,
+  readyToActivate,
+} from '@/lib/agencia/primeiros-passos'
+import { SetupStepsCard, helpItems } from '../setup-sections'
 import { loadTeamQueues } from '@/lib/agencia/atendimento'
 
 export const dynamic = 'force-dynamic'
@@ -59,6 +65,7 @@ export default async function AgenciaAccountPage({
     whatsapp,
     googleAgenda,
     teamQueues,
+    setupAll,
   ] = await Promise.all([
       getAccountDetail(admin, accountId, { personal: gate.allowed }),
       getAccountMetrics(admin, accountId, windowDays),
@@ -74,6 +81,8 @@ export default async function AgenciaAccountPage({
       loadGoogleAgendaDetail(admin, accountId, { personal: gate.allowed }),
       // Setor queues and deadlines: counts only, nothing personal.
       loadTeamQueues(admin, accountId),
+      // Primeiros passos (086): yes/no per step, and requests for help.
+      loadSetupProgress(admin),
     ])
   if (!detail) notFound()
   const lifecycle = lifecycleRows[0]
@@ -100,6 +109,13 @@ export default async function AgenciaAccountPage({
 
   const { account, members, stats, recentContacts, recentConversations, stages } =
     detail
+  const setup = setupAll?.get(accountId) ?? null
+  const setupHelp = setup
+    ? helpItems(
+        [{ id: accountId, name: account.name, setup }],
+        await loadRequesterNames(admin, [setup]),
+      )
+    : []
 
   return (
     <div className="space-y-6">
@@ -167,6 +183,15 @@ export default async function AgenciaAccountPage({
           operators={operators}
           myRole={myRole}
           canEdit={canEdit}
+        />
+      )}
+
+      {setup && (
+        <SetupStepsCard
+          accountId={account.id}
+          setup={setup}
+          help={setupHelp}
+          canActivate={canEdit && readyToActivate(lifecycle?.status ?? '', setup)}
         />
       )}
 

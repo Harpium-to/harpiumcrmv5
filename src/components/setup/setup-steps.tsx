@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { CheckCircle2, Circle, CircleDashed } from "lucide-react";
+import { CheckCircle2, Circle, CircleDashed, LifeBuoy } from "lucide-react";
 
-import type { SetupAction, SetupStep, SetupStepId } from "@/lib/setup/steps";
+import type { SetupAction, SetupStep, SetupStepId, SetupSummary } from "@/lib/setup/steps";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +39,11 @@ interface SetupStepsProps {
    * no room to do a step: there the button opens it on the Painel.
    */
   panel?: (step: SetupStep) => React.ReactNode;
+  /**
+   * "Pedir ajuda da agência" (Fase 5): offered on a pending step to the
+   * CRM's owner and administrators; a step already asked about says so.
+   */
+  help?: SetupSummary["help"];
 }
 
 /** Where a step is done in place when the list at hand has no room for it. */
@@ -61,6 +66,7 @@ export function SetupSteps({
   openId = null,
   onOpen,
   panel,
+  help,
 }: SetupStepsProps) {
   const t = useTranslations("Setup");
 
@@ -78,6 +84,10 @@ export function SetupSteps({
         const open = inPlace && !!panel && openId === step.id;
         const panelId = `passo-${step.id}`;
         const action = t(`steps.${step.id}.${inPlace ? "actionHere" : "action"}`);
+        const asked = pending && !!help?.asked.includes(step.id);
+        const canAsk = pending && !asked && !!help?.canAsk;
+        const canLater = canManage && pending && allowLater;
+        const canAccept = canManage && pending && step.canConfirm && !inPlace;
 
         return (
           <li key={step.id} className={dense ? "py-2.5" : "py-3.5"}>
@@ -134,10 +144,10 @@ export function SetupSteps({
                     </p>
                   ) : null}
 
-                  {canManage && pending && ((step.canConfirm && !inPlace) || allowLater) ? (
+                  {canAccept || canLater || asked || canAsk ? (
                     <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                       {/* Done in place, accepting is in the step itself. */}
-                      {step.canConfirm && !inPlace ? (
+                      {canAccept ? (
                         <button
                           type="button"
                           disabled={busy}
@@ -147,7 +157,7 @@ export function SetupSteps({
                           {t(`steps.${step.id}.confirm`)}
                         </button>
                       ) : null}
-                      {allowLater ? (
+                      {canLater ? (
                         <button
                           type="button"
                           disabled={busy}
@@ -155,6 +165,22 @@ export function SetupSteps({
                           className="text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
                         >
                           {t("later")}
+                        </button>
+                      ) : null}
+                      {asked ? (
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                          <LifeBuoy className="size-3.5" aria-hidden />
+                          {t("helpAsked")}
+                        </span>
+                      ) : canAsk ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onAct({ type: "help", step: step.id })}
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
+                        >
+                          <LifeBuoy className="size-3.5" aria-hidden />
+                          {t("helpAsk")}
                         </button>
                       ) : null}
                     </p>
