@@ -233,6 +233,43 @@ export interface AgendaCalendar {
   google_calendar_name?: string | null;
   /** 071: show (and block) what is in that Google calendar. */
   google_show_busy?: boolean;
+  /**
+   * 089: what happens when an appointment is moved — 'off' tells the
+   * customer nothing, 'ask' asks the person who moved it (with the
+   * message ready to edit), 'auto' sends it. Absent before 089.
+   */
+  reschedule_mode?: AgendaRescheduleMode;
+  /** Null: the app's default wording. */
+  reschedule_text?: string | null;
+  reschedule_template?: string | null;
+  reschedule_template_language?: string | null;
+  /**
+   * 089: free times start every this many minutes. Null: every
+   * `slot_minutes`, as before 089.
+   */
+  start_step_minutes?: number | null;
+}
+
+export type AgendaRescheduleMode = 'off' | 'ask' | 'auto';
+
+/** 089: a repeating appointment. Each occurrence is its own calendar_events row. */
+export interface AgendaSeries {
+  id: string;
+  calendar_id: string;
+  /** 'weekly' (on `weekdays`) or 'monthly' (on the start date's day of the month). */
+  freq: 'weekly' | 'monthly';
+  /** Every N weeks / months. */
+  interval_count: number;
+  /** ISO weekdays (1 = Monday) for 'weekly'. */
+  weekdays: number[] | null;
+  start_date: string;
+  /** "HH:MM:SS" on the agenda's clock. */
+  start_time: string;
+  duration_minutes: number;
+  timezone: string;
+  until_date: string | null;
+  max_count: number | null;
+  ended_at: string | null;
 }
 
 /** A time busy in the professional's Google Agenda, per agenda (071). Never the title. */
@@ -304,6 +341,13 @@ export interface AgendaEvent {
   google_sync_error?: string | null;
   /** 071: someone moved or deleted it directly in Google ("Movido no Google…"). */
   google_remote_notice?: string | null;
+  /** 089: the time it had before it was last moved (for "remarcado de… para…"). */
+  previous_starts_at?: string | null;
+  /** 089: when the customer was told about the last move; null: not (yet). */
+  reschedule_notice_at?: string | null;
+  reschedule_notice_error?: string | null;
+  /** 089: the repeating appointment this is an occurrence of. */
+  series_id?: string | null;
   /** Embedded by the agenda's own queries. */
   contact?: { id: string; name: string | null; phone: string | null } | null;
 }

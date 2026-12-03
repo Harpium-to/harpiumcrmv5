@@ -5,6 +5,7 @@ import type { AutomationContext } from '@/lib/automations/engine'
 import { emitTaskReminders } from '@/lib/tasks/reminders'
 import { processScheduledMessages } from '@/lib/scheduled/messages'
 import { processCalendarNotifications } from '@/lib/agenda/messages'
+import { extendCalendarSeries } from '@/lib/agenda/series'
 import { refreshGoogleBusy } from '@/lib/agenda/google-busy'
 import { processGoogleCalendarSync } from '@/lib/agenda/google-sync'
 import { resolvePublicOrigin } from '@/lib/http/base-url'
@@ -71,6 +72,8 @@ export async function GET(request: Request) {
   const task_reminders = await emitTaskReminders(admin)
   const scheduled_messages = await processScheduledMessages(admin)
   const agenda_messages = await processCalendarNotifications(admin)
+  // Repeating appointments (089) keep their next 12 weeks on the agenda.
+  const agenda_series = await extendCalendarSeries(admin)
   const google_agenda = await processGoogleCalendarSync(admin, {
     crmUrl: resolvePublicOrigin(request, 'automations cron'),
   })
@@ -104,7 +107,7 @@ export async function GET(request: Request) {
     // The agents (082), then Harpi's routines last: nothing above waits on the AI (074).
     const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
     const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, google_agenda, google_busy, quiz_visits, atendimento, radar, agentes, routines })
+    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, atendimento, radar, agentes, routines })
   }
 
   let processed = 0
@@ -137,5 +140,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, google_agenda, google_busy, quiz_visits, atendimento, radar, agentes, routines })
+  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, atendimento, radar, agentes, routines })
 }
