@@ -10,9 +10,13 @@ import { daysAgoStart, lastNDayKeys, localDayKey } from '@/lib/dashboard/date-ut
 const MAX_ROWS = 10_000
 const DEFAULT_WINDOW_DAYS = 30
 
+/** Every mode ai_usage_log accepts (029, 074, 088). */
+const MODES = ['auto_reply', 'draft', 'assistant', 'context'] as const
+type Mode = (typeof MODES)[number]
+
 interface UsageRow {
   created_at: string
-  mode: 'auto_reply' | 'draft'
+  mode: string
   provider: string
   model: string
   prompt_tokens: number
@@ -79,10 +83,9 @@ export async function GET(request: Request) {
     let totalTokens = 0
 
     // Per-mode + per-model tallies.
-    const byMode = {
-      auto_reply: { calls: 0, tokens: 0 },
-      draft: { calls: 0, tokens: 0 },
-    }
+    const byMode = Object.fromEntries(
+      MODES.map((m) => [m, { calls: 0, tokens: 0 }]),
+    ) as Record<Mode, { calls: number; tokens: number }>
     const modelMap = new Map<
       string,
       { model: string; provider: string; calls: number; tokens: number }
@@ -101,9 +104,12 @@ export async function GET(request: Request) {
       completionTokens += r.completion_tokens
       totalTokens += r.total_tokens
 
-      // `mode` is DB-CHECK-constrained to these two values.
-      byMode[r.mode].calls += 1
-      byMode[r.mode].tokens += r.total_tokens
+      // A mode this code doesn't know yet still counts in the totals.
+      const mode = byMode[r.mode as Mode]
+      if (mode) {
+        mode.calls += 1
+        mode.tokens += r.total_tokens
+      }
 
       const mk = `${r.provider}:${r.model}`
       const m =

@@ -46,7 +46,7 @@ export function messageText(
  * owns the conversation. Best-effort: a template it can't find reads
  * as its name.
  */
-async function loadTemplateBodies(
+export async function loadTemplateBodies(
   db: SupabaseClient,
   conversationId: string,
   rows: DbMessage[],

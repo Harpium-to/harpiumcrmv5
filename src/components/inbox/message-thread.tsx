@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
@@ -126,6 +126,8 @@ interface MessageThreadProps {
   /** Open the template picker once when this conversation shows up ("Nova conversa"). */
   autoOpenTemplatesFor?: string | null;
   onTemplatesAutoOpened?: () => void;
+  /** Drawn under the header: the "Contexto" card (088). */
+  contextSlot?: ReactNode;
 }
 
 function formatDateSeparator(dateStr: string, t: ReturnType<typeof useTranslations>): string {
@@ -198,6 +200,7 @@ export function MessageThread({
   windowRule = "meta",
   autoOpenTemplatesFor = null,
   onTemplatesAutoOpened,
+  contextSlot,
 }: MessageThreadProps) {
   const t = useTranslations("Inbox.messageThread");
   const tTimer = useTranslations("Inbox.sessionTimer");
@@ -1119,6 +1122,8 @@ export function MessageThread({
           />
         </div>
       </div>
+
+      {contextSlot}
 
       {/* Messages Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">

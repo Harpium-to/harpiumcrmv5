@@ -371,6 +371,37 @@
       "cancel": "Cancel",
       "created": "Contact created.",
       "failed": "Couldn't open the conversation."
+    },
+    "context": {
+      "situacao": {
+        "cliente": "Customer",
+        "negociacao": "Negotiating",
+        "quer_ser_cliente": "Wants to buy",
+        "nao_fechou": "Didn't close",
+        "outro_assunto": "Other subject",
+        "sem_historico": "No history"
+      },
+      "situacaoHint": {
+        "cliente": "Already bought or uses the service",
+        "negociacao": "Negotiating a purchase",
+        "quer_ser_cliente": "Wants to buy, hasn't negotiated yet",
+        "nao_fechou": "Negotiated before and didn't close",
+        "outro_assunto": "Not sales nor a customer: supplier, wrong number, personal",
+        "sem_historico": "No deal nor lead"
+      },
+      "title": "Context",
+      "fromData": "From the CRM's deals",
+      "reading": "Reading the conversation…",
+      "history": "History",
+      "howToTreat": "How to treat",
+      "readAgo": "Read by AI {ago}",
+      "refresh": "Refresh",
+      "refreshHint": "Read the conversation again with AI",
+      "read": "Read the conversation",
+      "readHint": "AI reads the latest messages and says who the person is and what they want",
+      "showMore": "Show more",
+      "showLess": "Show less",
+      "error": "Couldn't read the conversation right now."
     }
   },
   "Contacts": {

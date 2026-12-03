@@ -1,6 +1,6 @@
 # Plano: contexto do contato para quem atende
 
-Data: 3 de dezembro de 2026. Status: **aguardando a sua aprovação**.
+Data: 3 de dezembro de 2026. Status: **Fases 1 e 2 aprovadas e prontas** no branch `feat/contexto-atendimento`, ainda fora do ar. Para ir ao ar: aplicar a migration 088 e fazer o merge. A Fase 3 fica para depois.
 
 ## O problema
 
@@ -67,3 +67,32 @@ De onde vem cada coisa:
 1. **Quando gerar o contexto.** Recomendo automático (conversa nova, ou volta depois de 6 horas) e o botão "Atualizar". A alternativa é só pelo botão. O custo é uma chamada curta de IA por volta de conversa, na chave do CRM.
 2. **Selo na lista de conversas.** Recomendo mostrar. Depois dá para filtrar "Clientes" e "Quer ser cliente".
 3. **Fase 3.** Recomendo deixar para depois de ver as Fases 1 e 2 funcionando.
+
+## Como ficou (Fases 1 e 2)
+
+- **Selo na lista de conversas**, ao lado do nome: Cliente, Em negociação, Quer ser cliente, Não fechou ou Outro assunto. "Sem histórico" não mostra selo.
+- **Cartão Contexto** no topo da conversa:
+  - a situação;
+  - o assunto agora;
+  - o histórico e como tratar, que dá para recolher;
+  - o botão "Atualizar".
+- **CRM sem IA:** o cartão mostra só a situação "pelos negócios do CRM".
+- **Quando a IA lê a conversa.** Só quando alguém da equipe abre a conversa, e só se:
+  - a conversa nunca foi lida;
+  - os negócios mudaram desde a leitura;
+  - ou o cliente voltou depois de 6 horas sem mensagens.
+- **O que não gasta IA:**
+  - abrir de novo uma conversa já lida;
+  - conversa sem mensagem do cliente;
+  - conversa cujo cliente não escreve há mais de 7 dias (aí só pelo botão);
+  - quem só tem acesso de leitura;
+  - CRM suspenso.
+- **Situação da IA x dados.** A situação da IA vale enquanto os negócios forem os mesmos de quando ela leu. Se um negócio é ganho depois, o selo passa a "Cliente" na hora, e a IA lê de novo quando alguém abrir a conversa.
+- **IA que responde e "Sugerir resposta":** passam a ver a situação e até 3 negócios ganhos ou perdidos, com a data, além dos abertos.
+- **Uso de IA** (Agentes › Configuração): mostra também "Harpi" e "Contexto das conversas". Antes, a tela quebrava quando havia uso do Harpi; isso foi corrigido junto.
+- **Migration 088:**
+  - a tabela `conversation_contexts`;
+  - a função `conversation_situations`, para a lista;
+  - um índice em negócios por contato;
+  - o modo `context` no uso de IA.
+
