@@ -2344,5 +2344,85 @@
     "rules": "Works without login, is valid for 7 days and for one connection only. It only connects the official WhatsApp: no access to conversations or contacts.",
     "settingsTitle": "Send a link for someone else to connect",
     "settingsDesc": "For whoever manages the company's Facebook and has no CRM login: they open the link, click Connect with Facebook and that's it."
+  },
+  "Setup": {
+    "title": "First steps",
+    "progress": "{done} of {total} done",
+    "minutesLeft": "about {minutes} min to finish",
+    "lead": "What is left for your CRM to work. Each step ticks itself when it is ready.",
+    "chipAria": "First steps: {done} of {total} done",
+    "groupRecommended": "Later, to get more out of it",
+    "groupSkipped": "Left for later",
+    "minutes": "{minutes} min",
+    "done": "Done",
+    "later": "Leave for later",
+    "resume": "Take up again",
+    "waitsFor": "Do it after: {step}",
+    "hide": "Hide this list",
+    "hideHint": "It stays in Help › First steps.",
+    "show": "Show on the Dashboard again",
+    "hiddenNote": "The list is hidden on the Dashboard.",
+    "stillInHelp": "The list stays in Help › First steps.",
+    "openOnPanel": "See on the Dashboard",
+    "allSteps": "All steps",
+    "readOnly": "Only the owner and administrators change this list.",
+    "completedNote": "The essentials of this CRM are ready.",
+    "celebrateTitle": "Your CRM is ready",
+    "celebrateBody": "The essentials are set up. Help › First steps keeps what you can still get out of it.",
+    "celebrateClose": "Close",
+    "saveError": "Could not save. Try again.",
+    "steps": {
+      "whatsapp": {
+        "title": "Connect WhatsApp",
+        "why": "It is how your customers' conversations reach the CRM.",
+        "action": "Connect"
+      },
+      "funil": {
+        "title": "Check the pipeline",
+        "why": "The stages each customer goes through, from first contact to the sale.",
+        "action": "Open the pipeline",
+        "confirm": "It is fine as it is"
+      },
+      "equipe": {
+        "title": "Invite the team",
+        "why": "Each person signs in with their own login. Working alone? Leave it for later.",
+        "action": "Invite"
+      },
+      "teste": {
+        "title": "Run a test",
+        "why": "Send a message from another phone to your number and watch the conversation arrive.",
+        "action": "Open the Inbox"
+      },
+      "automacoes": {
+        "title": "Turn on automatic messages",
+        "why": "Welcome, out-of-hours notice and follow-up reminder, with nobody typing.",
+        "action": "See automations"
+      },
+      "leads": {
+        "title": "Receive leads from the site, Meta or the quiz",
+        "why": "Whoever fills in a form or an ad lands straight in the CRM.",
+        "action": "Open Leads"
+      },
+      "agenda": {
+        "title": "Set up the calendar",
+        "why": "Book times with customers, or let them book through a link.",
+        "action": "Open the Calendar"
+      },
+      "ia": {
+        "title": "Put the AI to answer",
+        "why": "An agent answers right away and hands over to a person when needed.",
+        "action": "Set up the AI"
+      },
+      "respostas": {
+        "title": "Add quick replies",
+        "why": "The messages you repeat every day, ready to send.",
+        "action": "Create replies"
+      },
+      "setores": {
+        "title": "Create teams",
+        "why": "Split the service by area, such as Front desk and Billing.",
+        "action": "Create teams"
+      }
+    }
   }
 }

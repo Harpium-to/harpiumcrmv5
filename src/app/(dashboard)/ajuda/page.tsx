@@ -7,6 +7,7 @@ import { Lightbulb, Search } from "lucide-react";
 import { DisplayHeading } from "@/components/ui/display-heading";
 import { Input } from "@/components/ui/input";
 import { HELP_TOPICS, searchTopics } from "@/lib/help/topics";
+import { SetupHelp } from "@/components/setup/setup-help";
 
 /**
  * The tutorial: every screen explained step by step, plus the setup
@@ -78,16 +79,14 @@ export default function HelpPage() {
               </header>
               <p className="text-sm leading-relaxed text-muted-foreground">{t.summary}</p>
 
-              <ol className="space-y-2.5">
-                {t.steps.map((step, i) => (
-                  <li key={step} className="flex gap-3 text-sm leading-relaxed text-foreground/90">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary tabular-nums">
-                      {i + 1}
-                    </span>
-                    <span className="pt-0.5">{step}</span>
-                  </li>
-                ))}
-              </ol>
+              {/* Primeiros passos is the one topic that is alive: it
+                  shows where this CRM stands on each step (083), and
+                  falls back to the written steps without it. */}
+              {t.id === "primeiros-passos" ? (
+                <SetupHelp fallback={<TopicSteps steps={t.steps} />} />
+              ) : (
+                <TopicSteps steps={t.steps} />
+              )}
 
               {t.tips && t.tips.length > 0 ? (
                 <div className="space-y-1.5 rounded-xl bg-foreground/5 p-3.5">
@@ -108,5 +107,20 @@ export default function HelpPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function TopicSteps({ steps }: { steps: string[] }) {
+  return (
+    <ol className="space-y-2.5">
+      {steps.map((step, i) => (
+        <li key={step} className="flex gap-3 text-sm leading-relaxed text-foreground/90">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary tabular-nums">
+            {i + 1}
+          </span>
+          <span className="pt-0.5">{step}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

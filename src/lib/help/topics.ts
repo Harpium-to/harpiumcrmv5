@@ -31,17 +31,22 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: "primeiros-passos",
     title: "Primeiros passos",
     summary:
-      "O que configurar antes de começar a atender, nesta ordem. Leva cerca de 30 minutos e só precisa ser feito uma vez.",
+      "O que falta para o CRM funcionar, nesta ordem. A lista se marca sozinha: cada passo aparece como feito quando o CRM mostra que está pronto. Só precisa ser feito uma vez.",
+    // The same steps, in the same order, as the live list
+    // (src/lib/setup/steps.ts). These words are what the "?" popover,
+    // the search and Harpi read; the help page shows the live list in
+    // their place.
     steps: [
-      "Conecte o WhatsApp em Canais: escolha a API oficial da Meta, a uazapi (lendo um QR code) ou a Evolution API.",
-      "Convide sua equipe em Configurações › Membros da equipe e escolha o papel de cada pessoa.",
-      "Crie as etiquetas e os campos personalizados que sua empresa usa em Configurações › Campos e etiquetas.",
-      "Monte o funil de vendas em Funis, com as etapas do seu processo.",
-      "Cadastre respostas rápidas em Configurações › Respostas rápidas para as mensagens que vocês repetem todo dia.",
+      "Conecte o WhatsApp em Configurações › WhatsApp: pela API oficial da Meta ou lendo um QR code. Se o celular está com outra pessoa, mande o link de conexão para ela.",
+      "Confira o funil em Funis: são as etapas por onde cada cliente passa. Ajuste os nomes ou marque “Já está bom assim”.",
+      "Convide sua equipe em Configurações › Membros da equipe e escolha o papel de cada pessoa. Quem atende sozinho pode deixar para depois.",
+      "Faça um teste: mande uma mensagem de outro celular para o número conectado e veja a conversa chegar na Caixa de entrada.",
+      "Depois, para aproveitar mais: ligue as mensagens automáticas em Automações, receba leads do site, da Meta ou do quiz em Leads, organize a Agenda e cadastre respostas rápidas em Configurações › Respostas rápidas.",
       "Se for usar agentes de IA, cole a chave da OpenAI ou da Anthropic em Agentes de IA › Ajustes.",
-      "Mande uma mensagem de teste de outro celular para o número conectado e veja se ela aparece na Caixa de entrada.",
     ],
     tips: [
+      "Nenhum passo é obrigatório: “Deixar para depois” tira o passo da frente, e ele continua aqui para retomar.",
+      "Ocultou a lista no Painel? Ela continua nesta página, com o botão para mostrar de novo.",
       "Ficou com dúvida em algum campo? Procure o ícone ⓘ ao lado dele.",
       "O botão ? no topo de cada tela abre o resumo daquela tela.",
     ],
