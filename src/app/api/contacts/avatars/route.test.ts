@@ -65,7 +65,7 @@ const call = (body: unknown) =>
 
 beforeEach(() => {
   status = 'active'
-  cfg = { enabled: true, base_url: 'https://uaz.example', instance_token: 'enc' }
+  cfg = { enabled: true, status: 'connected', base_url: 'https://uaz.example', instance_token: 'enc' }
   visible = [A, B]
   asked = []
 })
@@ -88,7 +88,13 @@ describe('POST /api/contacts/avatars', () => {
   it('without UAZAPI there is nothing to ask through', async () => {
     cfg = null
     expect(await (await call({ ids: [A] })).json()).toEqual({ available: false, photos: {} })
-    cfg = { enabled: false, base_url: 'https://uaz.example', instance_token: 'enc' }
+    cfg = { enabled: false, status: 'connected', base_url: 'https://uaz.example', instance_token: 'enc' }
+    expect(await (await call({ ids: [A] })).json()).toEqual({ available: false, photos: {} })
+    expect(asked).toEqual([])
+  })
+
+  it('nor through a phone that is not paired', async () => {
+    cfg = { enabled: true, status: 'disconnected', base_url: 'https://uaz.example', instance_token: 'enc' }
     expect(await (await call({ ids: [A] })).json()).toEqual({ available: false, photos: {} })
     expect(asked).toEqual([])
   })

@@ -33,7 +33,16 @@ export async function POST(request: Request) {
 
     const admin = supabaseAdmin()
     const cfg = await getUazapiConfig(admin, ctx.accountId)
-    if (!cfg || !isUazapiReady(cfg) || !cfg.base_url || !cfg.instance_token) {
+    // A phone that is not paired answers nothing: don't ask it 60 times
+    // an hour. (The webhook path keeps asking, since a message arriving
+    // means it is connected whatever this cached status says.)
+    if (
+      !cfg ||
+      !isUazapiReady(cfg) ||
+      cfg.status !== 'connected' ||
+      !cfg.base_url ||
+      !cfg.instance_token
+    ) {
       return NextResponse.json({ available: false, photos: {} })
     }
     let token: string
