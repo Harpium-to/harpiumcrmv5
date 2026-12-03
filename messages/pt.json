@@ -371,6 +371,37 @@
       "cancel": "Cancelar",
       "created": "Contato criado.",
       "failed": "Não foi possível abrir a conversa."
+    },
+    "context": {
+      "situacao": {
+        "cliente": "Cliente",
+        "negociacao": "Em negociação",
+        "quer_ser_cliente": "Quer ser cliente",
+        "nao_fechou": "Não fechou",
+        "outro_assunto": "Outro assunto",
+        "sem_historico": "Sem histórico"
+      },
+      "situacaoHint": {
+        "cliente": "Já comprou ou usa o serviço",
+        "negociacao": "Está negociando uma compra",
+        "quer_ser_cliente": "Quer comprar e ainda não negociou",
+        "nao_fechou": "Negociou antes e não fechou",
+        "outro_assunto": "Não é venda nem cliente: fornecedor, engano, pessoal",
+        "sem_historico": "Nenhum negócio nem lead"
+      },
+      "title": "Contexto",
+      "fromData": "Pelos negócios do CRM",
+      "reading": "Lendo a conversa…",
+      "history": "Histórico",
+      "howToTreat": "Como tratar",
+      "readAgo": "Lido pela IA {ago}",
+      "refresh": "Atualizar",
+      "refreshHint": "Ler a conversa de novo com a IA",
+      "read": "Ler a conversa",
+      "readHint": "A IA lê as últimas mensagens e diz quem é a pessoa e o que ela quer",
+      "showMore": "Ver mais",
+      "showLess": "Ver menos",
+      "error": "Não foi possível ler a conversa agora."
     }
   },
   "Contacts": {

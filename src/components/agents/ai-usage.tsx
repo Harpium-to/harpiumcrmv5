@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { BarChart3, Bot, PencilLine } from 'lucide-react';
+import { BarChart3, Bot, IdCard, PencilLine, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import {
@@ -37,6 +37,10 @@ interface UsageResponse {
   by_mode: {
     auto_reply: { calls: number; tokens: number };
     draft: { calls: number; tokens: number };
+    /** Harpi (074); absent from an older server. */
+    assistant?: { calls: number; tokens: number };
+    /** Reading conversations for whoever answers (088). */
+    context?: { calls: number; tokens: number };
   };
   by_model: {
     model: string;
@@ -143,7 +147,7 @@ export function AiUsageCard() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Stat label="Total de tokens" value={formatCompactNumber(data.totals.total_tokens)} />
               <Stat label="LLM calls" value={String(data.totals.calls)} />
               <Stat
@@ -155,6 +159,16 @@ export function AiUsageCard() {
                 label="Drafts"
                 value={formatCompactNumber(data.by_mode.draft.tokens)}
                 icon={PencilLine}
+              />
+              <Stat
+                label="Harpi"
+                value={formatCompactNumber(data.by_mode.assistant?.tokens ?? 0)}
+                icon={Sparkles}
+              />
+              <Stat
+                label="Contexto das conversas"
+                value={formatCompactNumber(data.by_mode.context?.tokens ?? 0)}
+                icon={IdCard}
               />
             </div>
 

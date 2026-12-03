@@ -1,6 +1,6 @@
 # Plano: Primeiros passos, o CRM que se configura junto com o cliente
 
-Data: 3 de dezembro de 2026. Status: **Fases 1 a 4 no ar** desde 3 de dezembro de 2026 (PR #60 com a 083; PR #61 com a 084 e a 085, todas aplicadas). **Fase 5 feita no branch `feat/primeiros-passos-fase5`**: migration 086 ainda não aplicada, nada no ar.
+Data: 3 de dezembro de 2026. Status: **Fases 1 a 5 no ar** desde 3 de dezembro de 2026 (PR #60 com a 083; PR #61 com a 084 e a 085; PR #62 com a 086, junto com as fotos dos contatos e a 087; todas aplicadas). O que resta está em "Depois (fora deste plano)".
 
 ## O pedido
 
@@ -140,7 +140,7 @@ Depois das perguntas, uma tela de resumo: **"Montei seu CRM assim"**.
 | 4 | `085_boas_vindas_pessoa.sql` | Em `account_members`: quando a pessoa viu as boas-vindas (`welcomed_at`) e se já era da equipe antes delas (`welcome_exempt`). Função para a pessoa marcar a própria linha |
 | 5 | `086_primeiros_passos_agencia.sql` | Tabela `setup_help_requests` (um pedido aberto por passo, a agência marca como resolvido). Função para o dono ou administrador pedir ajuda. `agencia_setup_progress()`, só no servidor: os mesmos sinais da lista para todos os CRMs, em números |
 
-A produção está em 001 a 085. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
+A produção está em 001 a 087. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
 
 ## Fases
 

@@ -1,0 +1,250 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { loadTemplateBodies } from '@/lib/ai/context'
+import { generateReply } from '@/lib/ai/generate'
+import type { AiConfig, AiUsage } from '@/lib/ai/types'
+import { loadContactProfile, renderContactProfile } from '@/lib/contacts/profile'
+
+import {
+  instrucoes,
+  lerResposta,
+  MENSAGENS_LIDAS,
+  NOTAS_LIDAS,
+  pedido,
+  transcricao,
+  type ContextoLido,
+  type MensagemLida,
+} from './prompt'
+import {
+  isSituacao,
+  precisaLer,
+  situacaoExibida,
+  situacaoPelosDados,
+  type ContextoGuardado,
+  type Situacao,
+} from './situacao'
+
+// ============================================================
+// The context of one conversation, server side (088): what the data
+// says, what the AI read, whether it should read again — and the
+// reading itself, on the CRM's own AI key.
+//
+// Reads go through the caller's RLS-scoped client; the reading is
+// stored with the service role (nobody writes it from the browser).
+// ============================================================
+
+export interface ContextoSalvo extends ContextoGuardado {
+  assunto: string | null
+  historico: string | null
+  como_tratar: string | null
+  gerado_em: string
+}
+
+/** What the Inbox shows, and whether it should ask for a reading. */
+export interface EstadoDoContexto {
+  /** The situation to show: the AI's, unless the data changed since. */
+  situacao: Situacao
+  /** What the deals and leads say. */
+  dados: Situacao
+  contexto: ContextoSalvo | null
+  /** The conversation should be read (again) now. */
+  ler: boolean
+}
+
+const COLUNAS =
+  'situacao, situacao_dados, assunto, historico, como_tratar, ultima_mensagem_em, gerado_em'
+
+/** Deals and leads of the contact → its situation. */
+export async function situacaoDoContato(
+  db: SupabaseClient,
+  accountId: string,
+  contactId: string | null,
+): Promise<Situacao> {
+  if (!contactId) return 'sem_historico'
+  const [deals, leads] = await Promise.all([
+    db
+      .from('deals')
+      .select('status')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
+      .limit(200),
+    db.from('leads').select('id').eq('account_id', accountId).eq('contact_id', contactId).limit(1),
+  ])
+  if (deals.error) throw deals.error
+  const st = ((deals.data ?? []) as { status: string | null }[]).map((d) => d.status)
+  return situacaoPelosDados({
+    ganho: st.includes('won'),
+    aberto: st.includes('open'),
+    perdido: st.includes('lost'),
+    lead: !leads.error && (leads.data ?? []).length > 0,
+  })
+}
+
+export async function contextoSalvo(
+  db: SupabaseClient,
+  conversationId: string,
+): Promise<ContextoSalvo | null> {
+  const { data, error } = await db
+    .from('conversation_contexts')
+    .select(COLUNAS)
+    .eq('conversation_id', conversationId)
+    .maybeSingle()
+  if (error) throw error
+  const row = data as ContextoSalvo | null
+  if (!row || !isSituacao(row.situacao) || !isSituacao(row.situacao_dados)) return null
+  return row
+}
+
+/**
+ * Where the context of the conversation stands, and whether it should
+ * be read now (see `precisaLer`).
+ */
+export async function estadoDoContexto(
+  db: SupabaseClient,
+  args: { accountId: string; conversationId: string; contactId: string | null; agora?: number },
+): Promise<EstadoDoContexto> {
+  const [dados, contexto, ultima] = await Promise.all([
+    situacaoDoContato(db, args.accountId, args.contactId),
+    contextoSalvo(db, args.conversationId),
+    db
+      .from('messages')
+      .select('created_at')
+      .eq('conversation_id', args.conversationId)
+      .eq('sender_type', 'customer')
+      .order('created_at', { ascending: false })
+      .limit(1),
+  ])
+  if (ultima.error) throw ultima.error
+  const ultimaDoCliente =
+    ((ultima.data ?? []) as { created_at: string }[])[0]?.created_at ?? null
+
+  let depois: { sender_type: string; created_at: string }[] = []
+  if (
+    contexto?.ultima_mensagem_em &&
+    ultimaDoCliente &&
+    Date.parse(ultimaDoCliente) > Date.parse(contexto.ultima_mensagem_em)
+  ) {
+    const { data, error } = await db
+      .from('messages')
+      .select('sender_type, created_at')
+      .eq('conversation_id', args.conversationId)
+      .gte('created_at', contexto.ultima_mensagem_em)
+      .order('created_at', { ascending: true })
+      .limit(500)
+    if (error) throw error
+    depois = (data ?? []) as typeof depois
+  }
+
+  return {
+    situacao: situacaoExibida(
+      dados,
+      contexto ? { situacao: contexto.situacao, situacaoDados: contexto.situacao_dados } : null,
+    ),
+    dados,
+    contexto,
+    ler: precisaLer({ contexto, dados, ultimaDoCliente, depois, agora: args.agora }),
+  }
+}
+
+export class SemMensagensError extends Error {
+  constructor() {
+    super('Ainda não há mensagens do cliente para ler.')
+  }
+}
+
+export class RespostaInvalidaError extends Error {
+  constructor() {
+    super('A IA não respondeu no formato esperado. Tente de novo.')
+  }
+}
+
+/**
+ * Read the conversation with the CRM's AI and store what it says.
+ * Throws `SemMensagensError` when the customer wrote nothing yet,
+ * `RespostaInvalidaError` when the AI's answer can't be read, and
+ * `AiError` on a provider failure. Returns the stored context and the
+ * provider's usage (for ai_usage_log).
+ */
+export async function lerConversa(
+  db: SupabaseClient,
+  admin: SupabaseClient,
+  args: {
+    accountId: string
+    conversationId: string
+    contactId: string | null
+    userId: string | null
+    config: AiConfig
+  },
+): Promise<{ contexto: ContextoSalvo; dados: Situacao; usage: AiUsage | null }> {
+  const { data: msgs, error } = await db
+    .from('messages')
+    .select('sender_type, content_type, content_text, template_name, interactive_payload, created_at')
+    .eq('conversation_id', args.conversationId)
+    .order('created_at', { ascending: false })
+    .limit(MENSAGENS_LIDAS)
+  if (error) throw error
+  const mensagens = ((msgs ?? []) as MensagemLida[]).reverse()
+  if (!mensagens.some((m) => m.sender_type === 'customer')) throw new SemMensagensError()
+
+  const [modelos, perfil, notas] = await Promise.all([
+    loadTemplateBodies(
+      db,
+      args.conversationId,
+      mensagens as Parameters<typeof loadTemplateBodies>[2],
+    ).catch(() => new Map<string, string>()),
+    args.contactId
+      ? loadContactProfile(db, args.accountId, args.contactId).catch(() => null)
+      : Promise.resolve(null),
+    args.contactId ? notasDoContato(db, args.accountId, args.contactId) : Promise.resolve([]),
+  ])
+  const dados: Situacao = perfil?.situacao ?? 'sem_historico'
+
+  const { text, usage } = await generateReply({
+    config: args.config,
+    systemPrompt: instrucoes(dados),
+    messages: [
+      {
+        role: 'user',
+        content: pedido({
+          perfil: renderContactProfile(perfil),
+          notas,
+          sobreEmpresa: args.config.systemPrompt,
+          conversa: transcricao(mensagens, modelos),
+        }),
+      },
+    ],
+  })
+  const lido: ContextoLido | null = lerResposta(text, dados)
+  if (!lido) throw new RespostaInvalidaError()
+
+  const contexto: ContextoSalvo = {
+    ...lido,
+    situacao_dados: dados,
+    ultima_mensagem_em: mensagens[mensagens.length - 1]?.created_at ?? null,
+    gerado_em: new Date().toISOString(),
+  }
+  const { error: saveErr } = await admin.from('conversation_contexts').upsert(
+    {
+      conversation_id: args.conversationId,
+      account_id: args.accountId,
+      ...contexto,
+      gerado_por: args.userId,
+    },
+    { onConflict: 'conversation_id' },
+  )
+  if (saveErr) throw saveErr
+  return { contexto, dados, usage }
+}
+
+async function notasDoContato(db: SupabaseClient, accountId: string, contactId: string) {
+  const { data } = await db
+    .from('contact_notes')
+    .select('note_text, created_at')
+    .eq('account_id', accountId)
+    .eq('contact_id', contactId)
+    .order('created_at', { ascending: false })
+    .limit(NOTAS_LIDAS)
+  return ((data ?? []) as { note_text: string | null; created_at: string | null }[])
+    .filter((n) => n.note_text?.trim())
+    .map((n) => ({ note_text: n.note_text as string, created_at: n.created_at }))
+}

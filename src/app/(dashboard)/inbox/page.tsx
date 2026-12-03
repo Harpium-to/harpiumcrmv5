@@ -11,6 +11,8 @@ import {
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useContactAvatars } from "@/hooks/use-contact-avatars";
+import { useSituacoes } from "@/hooks/use-situacoes";
+import { ContextoCard } from "@/components/inbox/contexto-card";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
@@ -545,6 +547,19 @@ export default function InboxPage() {
   }, []);
   useContactAvatars(conversations, handlePhotos);
 
+  // Cliente, Em negociação, Quer ser cliente… next to each name (088).
+  const { situacoes, definir: handleSituacao } = useSituacoes(conversations);
+  // The open conversation's newest message, as the list keeps it fresh.
+  const activeLastMessageAt = useMemo(
+    () =>
+      activeConversation
+        ? conversations.find((c) => c.id === activeConversation.id)?.last_message_at ??
+          activeConversation.last_message_at ??
+          null
+        : null,
+    [conversations, activeConversation],
+  );
+
   const clearAutoTemplates = useCallback(() => setAutoTemplatesFor(null), []);
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -655,6 +670,7 @@ export default function InboxPage() {
             conversations={conversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
+            situacoes={situacoes}
             headerAction={<NewConversationButton onStarted={handleConversationStarted} />}
             emptyState={
               <InboxEmptyState
@@ -699,6 +715,16 @@ export default function InboxPage() {
             windowRule={windowRule}
             autoOpenTemplatesFor={autoTemplatesFor}
             onTemplatesAutoOpened={clearAutoTemplates}
+            contextSlot={
+              activeConversation ? (
+                <ContextoCard
+                  key={activeConversation.id}
+                  conversationId={activeConversation.id}
+                  lastMessageAt={activeLastMessageAt}
+                  onSituacao={handleSituacao}
+                />
+              ) : null
+            }
           />
         </div>
 
