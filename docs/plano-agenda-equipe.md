@@ -1,6 +1,6 @@
 # Plano: agenda da equipe, arrastar para remarcar, recorrência e duração padrão
 
-Data: 3 de dezembro de 2026. Status: **Fase 0 pronta** no branch `feat/agenda-equipe` (fora do ar). **Fases 1 a 5 aguardando aprovação.**
+Data: 3 de dezembro de 2026. Status: **plano aprovado inteiro; Fases 0 a 5 prontas** no branch `feat/agenda-equipe` (fora do ar). Falta aplicar a migration 089 no banco de produção e fazer o merge (um deploy só).
 
 Pedido: ver a agenda de vários profissionais juntos (como a folha impressa do estúdio, com o nome e o título), arrastar como no Google Agenda para marcar e remarcar, avisar o cliente quando remarcar (automático ou semiautomático), repetir horários, escolher a duração padrão (30, 40, 50 min) e corrigir o contraste do modo claro e os nomes quebrados nas Configurações.
 
@@ -90,3 +90,15 @@ Duas idas ao ar no total, por causa dos créditos do Netlify.
 2. **O código da folha (73C, 25B):** é de cada horário (vai no título) ou é fixo do cliente (ficha, armário, plano)? Se for fixo, o cartão pode mostrar um campo do contato e ninguém precisa digitar a cada vez.
 3. **Recorrência:** sua mensagem cortou em "para quando tiver va…". O caso principal é o cliente com horário fixo toda semana?
 4. **Remarcar:** qual modo vem ligado nas agendas novas? Sugestão: **Perguntar antes**.
+
+## Como ficou (Fases 1 a 5)
+
+Decisões em aberto seguiram as sugestões: o código (73C) vai no **título**; o caso principal da recorrência é o horário fixo toda semana; agendas novas vêm em **Perguntar antes**; **tipos de atendimento** ficaram de fora.
+
+- **Visões:** Equipe (ou Dia, com uma agenda só), Semana e Lista. Chips por profissional (clique liga e desliga, dois cliques deixa só um, "Mostrar todos"), "Só quem atende no dia" e zoom − / + ficam salvos neste aparelho. Na Equipe, clicar no nome de um profissional abre a semana dele. Na Semana com vários, cada um na sua cor, lado a lado. Imprimir o dia: folha A4 deitada, uma linha a cada 30 min.
+- **Arrastar:** no vazio marca o intervalo; no cartão move (outro horário, outro dia, outro profissional); a borda de baixo muda a duração. Horário ocupado volta com "Horário ocupado: Ana, 10:00 às 10:30". No celular, segurar para arrastar.
+- **Remarcar e avisar:** por agenda, em "Quando remarcar": Perguntar antes (abre a mensagem pronta para editar, com Avisar no WhatsApp, Não avisar e Desfazer remarcação), Avisar o cliente sozinho, ou Não avisar. Quem já recebeu a confirmação não recebe outra ao remarcar: recebe o aviso de remarcação. Movido minutos depois de marcar (a confirmação ainda não foi), vai só a confirmação do novo horário. Movido duas vezes antes de avisar, o "antes" é o horário que o cliente conhece; desfeito, não há o que avisar. Agendas que já confirmavam começam em "Avisar sozinho", para continuarem avisando como antes.
+- **Repetir:** toda semana, a cada 2 semanas, todo mês ou personalizado (dias e intervalo); até uma data, N vezes ou sem fim (12 semanas criadas, o agendador cria as seguintes). Antes de criar, diz quais datas estão ocupadas e pergunta se marca as outras. Mudar, cancelar ou apagar uma repetição pergunta Só este · Este e os próximos · Todos. Só a primeira recebe confirmação ("Esse horário se repete toda segunda às 06:00"); o lembrete vai antes de cada uma.
+- **Horários começam:** "Igual à duração" ou a cada 10, 15, 20, 30 min ou hora cheia. Vale para os horários livres da tela, do link público e dos agentes de IA.
+- **Configurações › Agenda:** lista as agendas com duração, início dos horários e mensagens, e abre o mesmo formulário.
+- **Banco (089):** `calendars.reschedule_mode/_text/_template/_template_language`, `calendars.start_step_minutes`, `calendar_events.previous_starts_at/reschedule_notice_at/reschedule_notice_error/series_id`, tabela `calendar_series`, funções `calendar_series_dates/_create/_apply/_extend` e `claim_calendar_reschedule`; `claim_calendar_notifications` e o gatilho `calendar_events_guard` refeitos. Testes em `supabase/tests/agenda-equipe.test.ts`.
