@@ -640,7 +640,18 @@ export default function LeadsPage() {
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : leadViews.length === 0 ? (
-          <LeadsEmptyState canManage={canManage} />
+          origin ? (
+            // Empty because of the origin filter, not because the CRM
+            // has no leads: no "connect a source" here.
+            <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+              <p className="text-sm text-muted-foreground">Nenhum lead com esse filtro de origem.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setOrigin("")}>
+                Mostrar todas as origens
+              </Button>
+            </div>
+          ) : (
+            <LeadsEmptyState canManage={canManage} />
+          )
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
