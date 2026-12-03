@@ -1089,6 +1089,7 @@
         "no": "No"
       },
       "addStep": "Add step",
+      "delete": "Delete",
       "config": {
         "messageText": "Message text",
         "placeholderMessageText": "Hi! Thanks for reaching out…",
@@ -1822,7 +1823,10 @@
       "api": "API keys",
       "quick-replies": "Quick replies",
       "agencia": "Agency access",
-      "extensao": "Chrome extension"
+      "extensao": "Chrome extension",
+      "atendimento": "Service and teams",
+      "radar": "Radar",
+      "assistente": "Harpi (assistant)"
     },
     "groups": {
       "account": "Account",
