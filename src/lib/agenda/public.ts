@@ -40,6 +40,10 @@ export interface PublicCalendar {
   /** Who system-created contacts are attributed to (contacts.user_id). */
   ownerUserId: string
   name: string
+  /** "#rrggbb": the circle behind the initials when there is no picture. */
+  color: string
+  /** The professional's picture (091); null: their initials. */
+  avatarUrl: string | null
   slotMinutes: number
   /** Where free times start (089); null: one after the other. */
   stepMinutes: number | null
@@ -57,22 +61,25 @@ export async function loadPublicCalendar(
     admin
       .from('calendars')
       .select(
-        `id, account_id, name, slot_minutes, timezone, public_auto_confirm${extra}, account:accounts(name, owner_user_id)`,
+        `id, account_id, name, color, slot_minutes, timezone, public_auto_confirm${extra}, account:accounts(name, owner_user_id)`,
       )
       .eq('public_token', token)
       .eq('public_enabled', true)
       .eq('is_active', true)
       .maybeSingle()
-  let { data, error } = await read(', start_step_minutes')
-  // Before migration 089 the column is not there: read without it.
-  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-    ;({ data, error } = await read(''))
-  }
+  // The richest read this database answers: with the picture (091),
+  // then without it, then without 089's step.
+  const missingColumn = (e: { code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204')
+  let { data, error } = await read(', start_step_minutes, avatar_url')
+  if (missingColumn(error)) ({ data, error } = await read(', start_step_minutes'))
+  if (missingColumn(error)) ({ data, error } = await read(''))
   if (error || !data) return null
   const row = data as unknown as {
     id: string
     account_id: string
     name: string
+    color?: string | null
+    avatar_url?: string | null
     slot_minutes: number
     start_step_minutes?: number | null
     timezone: string
@@ -86,6 +93,8 @@ export async function loadPublicCalendar(
     accountName: row.account.name ?? '',
     ownerUserId: row.account.owner_user_id,
     name: row.name,
+    color: row.color ?? '#3b82f6',
+    avatarUrl: row.avatar_url ?? null,
     slotMinutes: row.slot_minutes,
     stepMinutes: row.start_step_minutes ?? null,
     timezone: safeTimeZone(row.timezone),

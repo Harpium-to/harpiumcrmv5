@@ -123,7 +123,7 @@ function FreeSlots({
             setCalendarId(id);
             setDays(WINDOW_DAYS);
           }}
-          options={calendars.map((c) => ({ value: c.id, label: c.name, color: c.color }))}
+          options={calendars.map((c) => ({ value: c.id, label: c.name, color: c.color, person: c }))}
         />
       ) : null}
 

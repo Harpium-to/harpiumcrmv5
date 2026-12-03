@@ -78,11 +78,5 @@ export function useMembers() {
   return { members: snap.data, loaded: snap.loaded, reload: membersStore.reload };
 }
 
-/** Initials for an avatar chip: "Maria Souza" → "MS". */
-export function initials(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  const first = parts[0][0] ?? "";
-  const last = parts.length > 1 ? parts[parts.length - 1][0] ?? "" : "";
-  return (first + last).toUpperCase();
-}
+// Kept here too for the screens that already import it from this hook.
+export { initials } from "@/lib/initials";

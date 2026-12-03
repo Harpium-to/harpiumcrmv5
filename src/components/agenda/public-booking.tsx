@@ -10,9 +10,14 @@ import { Label } from '@/components/ui/label';
 import { formatDuration } from '@/lib/agenda/status';
 import { formatDayLong, formatDayShort, formatTime } from '@/lib/agenda/time';
 
+import { CalendarAvatar } from './calendar-avatar';
+
 interface PublicAgenda {
   business: string;
   agenda: string;
+  /** The professional's picture and colour (091); absent before it. */
+  photo?: string | null;
+  color?: string;
   slotMinutes: number;
   timezone: string;
   autoConfirm: boolean;
@@ -103,9 +108,17 @@ export function PublicBooking({ token }: { token: string }) {
     <div className="min-h-screen bg-background px-4 py-8 text-foreground sm:py-12">
       <main className="surface mx-auto flex max-w-lg flex-col gap-6 rounded-3xl p-6 sm:p-8">
         <header className="flex items-center gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
-            <CalendarDays className="size-5 text-primary" />
-          </span>
+          {agenda?.photo ? (
+            <CalendarAvatar
+              calendar={{ name: agenda.agenda, color: agenda.color ?? '#3b82f6', avatar_url: agenda.photo }}
+              size="xl"
+              className="size-14"
+            />
+          ) : (
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <CalendarDays className="size-5 text-primary" />
+            </span>
+          )}
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold">
               {agenda ? `Agendar com ${agenda.agenda}` : 'Agendar horário'}

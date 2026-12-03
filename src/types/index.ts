@@ -248,6 +248,8 @@ export interface AgendaCalendar {
    * `slot_minutes`, as before 089.
    */
   start_step_minutes?: number | null;
+  /** 091: public URL of the agenda's picture. Null: its initials. */
+  avatar_url?: string | null;
 }
 
 export type AgendaRescheduleMode = 'off' | 'ask' | 'auto';

@@ -25,6 +25,8 @@ import {
 import { cn } from '@/lib/utils';
 import type { AgendaCalendar, AgendaEvent, GoogleBusyBlock } from '@/types';
 
+import { CalendarAvatar } from './calendar-avatar';
+
 /** An event shorter than this is still tall enough to read and click. */
 const MIN_EVENT_PX = 22;
 /** How far the pointer travels before a press becomes a drag. */
@@ -50,6 +52,11 @@ export interface GridColumn {
   subtitle?: string;
   /** A dot of this colour beside the title: whose column it is. */
   color?: string;
+  /**
+   * The team's day: whose column it is, shown with their picture (091)
+   * or initials, in place of the dot.
+   */
+  person?: Pick<AgendaCalendar, 'name' | 'color' | 'avatar_url'>;
   isToday: boolean;
 }
 
@@ -453,7 +460,24 @@ export function TimeGrid({
           <div className="sticky top-0 z-30 flex border-b border-foreground/10 bg-card">
             <div className="sticky left-0 z-10 w-14 shrink-0 bg-card" />
             {columns.map((column) => {
-              const heading = (
+              const heading = column.person ? (
+                <div className="flex min-w-0 items-center justify-center gap-2">
+                  <CalendarAvatar calendar={column.person} size="md" />
+                  <div className="min-w-0 text-left">
+                    <p
+                      className={cn(
+                        'truncate text-sm font-medium',
+                        column.isToday ? 'text-primary' : 'text-foreground',
+                      )}
+                    >
+                      {column.title}
+                    </p>
+                    {column.subtitle ? (
+                      <p className="truncate text-xs text-muted-foreground">{column.subtitle}</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
                 <>
                   <p
                     className={cn(

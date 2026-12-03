@@ -40,13 +40,18 @@ describe('avatarPathFromUrl', () => {
  * A client whose `agents` / `profiles` lookups return the given rows and
  * whose storage `remove` is a spy.
  */
-function fakeDb(rows: { agents?: unknown[]; profiles?: unknown[]; agentsError?: { code: string } }) {
+function fakeDb(rows: {
+  agents?: unknown[];
+  profiles?: unknown[];
+  calendars?: unknown[];
+  agentsError?: { code: string };
+  calendarsError?: { code: string };
+}) {
   const remove = vi.fn(async () => ({ data: [], error: null }));
-  const lookup = (table: 'agents' | 'profiles') => {
-    const result =
-      table === 'agents' && rows.agentsError
-        ? { data: null, error: rows.agentsError }
-        : { data: rows[table] ?? [], error: null };
+  const lookup = (table: 'agents' | 'profiles' | 'calendars') => {
+    const failure =
+      table === 'agents' ? rows.agentsError : table === 'calendars' ? rows.calendarsError : undefined;
+    const result = failure ? { data: null, error: failure } : { data: rows[table] ?? [], error: null };
     const builder = {
       select: () => builder,
       eq: () => builder,
@@ -57,7 +62,7 @@ function fakeDb(rows: { agents?: unknown[]; profiles?: unknown[]; agentsError?: 
     return builder;
   };
   const db = {
-    from: (table: 'agents' | 'profiles') => lookup(table),
+    from: (table: 'agents' | 'profiles' | 'calendars') => lookup(table),
     storage: { from: () => ({ remove }) },
   } as unknown as SupabaseClient;
   return { db, remove };
@@ -74,6 +79,24 @@ describe('removeReplacedAvatar', () => {
   it('keeps a file a duplicated agent still uses', async () => {
     const { db, remove } = fakeDb({ agents: [{ id: 'a2' }] });
     expect(await removeReplacedAvatar(db, url('u1/agent-1.png'), null, { agentId: 'a1' }, BASE)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('keeps a file another agenda still uses (091)', async () => {
+    const { db, remove } = fakeDb({ calendars: [{ id: 'c2' }] });
+    expect(await removeReplacedAvatar(db, url('u1/agenda-1.webp'), null, { calendarId: 'c1' }, BASE)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('a database without 091 only protects agents and profiles', async () => {
+    const { db, remove } = fakeDb({ calendarsError: { code: '42703' } });
+    expect(await removeReplacedAvatar(db, url('u1/agent-1.png'), null, { agentId: 'a1' }, BASE)).toBe(true);
+    expect(remove).toHaveBeenCalledWith(['u1/agent-1.png']);
+  });
+
+  it('keeps the file when the agendas cannot be read', async () => {
+    const { db, remove } = fakeDb({ calendarsError: { code: '500' } });
+    expect(await removeReplacedAvatar(db, url('u1/agenda-1.webp'), null, { calendarId: 'c1' }, BASE)).toBe(false);
     expect(remove).not.toHaveBeenCalled();
   });
 

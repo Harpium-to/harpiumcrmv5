@@ -26,6 +26,8 @@ const calendar: PublicCalendar = {
   accountName: 'Clínica Sol',
   ownerUserId: 'owner',
   name: 'Dr. João',
+  color: '#3b82f6',
+  avatarUrl: null,
   slotMinutes: 60,
   stepMinutes: null,
   timezone: SP,
@@ -114,11 +116,19 @@ describe('loadPublicCalendar', () => {
       accountName: 'Clínica Sol',
       ownerUserId: 'owner',
       name: 'Dr. João',
+      color: '#3b82f6',
+      avatarUrl: null,
       slotMinutes: 30,
       stepMinutes: null,
       timezone: SP,
       autoConfirm: false,
     })
+  })
+
+  it('carries the professional’s picture and colour (091)', async () => {
+    const photo = 'https://x.supabase.co/storage/v1/object/public/avatars/u1/agenda-1.webp'
+    const { db } = fakeDb({ calendars: [{ ...row, color: '#ef4444', avatar_url: photo }] })
+    expect(await loadPublicCalendar(db, token)).toMatchObject({ color: '#ef4444', avatarUrl: photo })
   })
 
   it('stays shut when the link is off or the agenda is archived', async () => {

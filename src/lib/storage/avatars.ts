@@ -11,8 +11,8 @@
 //     point at one file, and
 //   * the agent form takes a pasted URL, which can be anyone's avatar.
 //
-// So a file is deleted only when no agent or profile the caller can see
-// still points at it. Anything else — an external URL, a file in
+// So a file is deleted only when no agent, agenda (091) or profile the
+// caller can see still points at it. Anything else — an external URL, a file in
 // another user's folder (the bucket policy only lets you delete under
 // your own `auth.uid()`), a lookup that fails — leaves the file where
 // it is. A stray file costs a few kilobytes; deleting one still in use
@@ -66,6 +66,13 @@ interface Keep {
   agentId?: string;
   /** The profile being edited, likewise. */
   userId?: string;
+  /** The agenda being edited, likewise. */
+  calendarId?: string;
+}
+
+/** "No such table / column": the database predates what is asked for. */
+function predates(error: { code?: string } | null): boolean {
+  return !!error && ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error.code ?? '');
 }
 
 /**
@@ -89,14 +96,17 @@ export async function removeReplacedAvatar(
     let profiles = db.from('profiles').select('user_id').eq('avatar_url', oldUrl).limit(1);
     if (keep.userId) profiles = profiles.neq('user_id', keep.userId);
 
-    const [agentRes, profileRes] = await Promise.all([agents, profiles]);
+    let calendars = db.from('calendars').select('id').eq('avatar_url', oldUrl).limit(1);
+    if (keep.calendarId) calendars = calendars.neq('id', keep.calendarId);
+
+    const [agentRes, profileRes, calendarRes] = await Promise.all([agents, profiles, calendars]);
     // Can't tell whether it's in use → don't find out by deleting it.
-    // (No `agents` table before migration 044 lands here too, which is
-    // fine: then there is only the profile to protect.)
+    // (No `agents` table before migration 044, or no `calendars.avatar_url`
+    // before 091, lands here too, which is fine: then there is less to
+    // protect.)
     if (profileRes.error) return false;
-    if (!agentRes.error && (agentRes.data?.length ?? 0) > 0) return false;
-    if (agentRes.error && agentRes.error.code !== '42P01' && agentRes.error.code !== 'PGRST205') {
-      return false;
+    for (const res of [agentRes, calendarRes]) {
+      if (res.error ? !predates(res.error) : (res.data?.length ?? 0) > 0) return false;
     }
     if ((profileRes.data?.length ?? 0) > 0) return false;
 

@@ -81,6 +81,7 @@ import type {
 } from '@/types';
 
 import { AgendaPrint } from './agenda-print';
+import { CalendarAvatar } from './calendar-avatar';
 import { CalendarsDialog } from './calendars-dialog';
 import { DayList } from './day-list';
 import { EventDialog, type EventSeed, type SaveOutcome } from './event-dialog';
@@ -324,6 +325,7 @@ export function AgendaView({
   }, [data]);
   // Whether this server has 089 (known once the agendas were read).
   const teamAgenda = data?.status === 'ready' && store.supportsTeamAgenda();
+  const calendarPhoto = data?.status === 'ready' && store.supportsCalendarPhoto();
 
   // The professionals on screen: the chips switch them off and on.
   const hidden = useMemo(() => parseIds(storedHidden), [storedHidden]);
@@ -541,6 +543,7 @@ export function AgendaView({
         title: c.name,
         subtitle: count === 0 ? 'Nada marcado' : count === 1 ? '1 agendamento' : `${count} agendamentos`,
         color: teamCalendars.length > 1 ? c.color : undefined,
+        person: c,
         isToday: anchor === dayKeyOf(now, c.timezone),
       };
     });
@@ -925,6 +928,7 @@ export function AgendaView({
       hoursByCalendar={hoursByCalendar}
       templates={templates}
       teamAgenda={teamAgenda}
+      calendarPhoto={calendarPhoto}
       onSave={async (values, hours, id) => {
         const error = await store.saveCalendar(values, hours, id);
         // Reload even on failure: the agenda may exist without its hours.
@@ -1126,11 +1130,7 @@ export function AgendaView({
                   onDoubleClick={() => setShown([c.id])}
                   className={cn('chip flex items-center gap-1.5 px-3 py-1 text-xs', !on && 'opacity-60')}
                 >
-                  <span
-                    aria-hidden
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: on ? c.color : 'transparent', boxShadow: `inset 0 0 0 1.5px ${c.color}` }}
-                  />
+                  <CalendarAvatar calendar={c} size="sm" className={cn(!on && 'grayscale')} />
                   {c.name}
                 </button>
               );
@@ -1157,12 +1157,8 @@ export function AgendaView({
             ) : null}
           </div>
         ) : (
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <span
-              aria-hidden
-              className="size-2 rounded-full"
-              style={{ backgroundColor: activeCalendars[0].color }}
-            />
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <CalendarAvatar calendar={activeCalendars[0]} size="sm" />
             {activeCalendars[0].name}
           </p>
         )}

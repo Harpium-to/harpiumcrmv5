@@ -67,6 +67,8 @@ export async function GET(
     {
       business: calendar.accountName,
       agenda: calendar.name,
+      color: calendar.color,
+      photo: calendar.avatarUrl,
       slotMinutes: calendar.slotMinutes,
       timezone: calendar.timezone,
       autoConfirm: calendar.autoConfirm,
