@@ -10,6 +10,7 @@ import {
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useContactAvatars } from "@/hooks/use-contact-avatars";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
@@ -526,6 +527,23 @@ export default function InboxPage() {
     },
     [handleSelectConversation, t],
   );
+
+  // WhatsApp pictures for the contacts the list shows (087). Only the
+  // list and the contact panel draw them; the open conversation object
+  // is left alone so the thread's own effects don't refire.
+  const handlePhotos = useCallback((photos: Record<string, string>) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.contact && photos[c.contact.id]
+          ? { ...c, contact: { ...c.contact, avatar_url: photos[c.contact.id] } }
+          : c,
+      ),
+    );
+    setActiveContact((prev) =>
+      prev && photos[prev.id] ? { ...prev, avatar_url: photos[prev.id] } : prev,
+    );
+  }, []);
+  useContactAvatars(conversations, handlePhotos);
 
   const clearAutoTemplates = useCallback(() => setAutoTemplatesFor(null), []);
 
