@@ -1,6 +1,6 @@
 # Plano: agenda da equipe, arrastar para remarcar, recorrência e duração padrão
 
-Data: 3 de dezembro de 2026. Status: **plano aprovado inteiro; Fases 0 a 5 prontas** no branch `feat/agenda-equipe` (fora do ar). Falta aplicar a migration 089 no banco de produção e fazer o merge (um deploy só).
+Data: 3 de dezembro de 2026. Status: **plano aprovado inteiro; Fases 0 a 5 no ar desde 2026-12-03**, junto com a IA mais natural no PR #65 (migration 089 aplicada em produção antes do merge).
 
 Pedido: ver a agenda de vários profissionais juntos (como a folha impressa do estúdio, com o nome e o título), arrastar como no Google Agenda para marcar e remarcar, avisar o cliente quando remarcar (automático ou semiautomático), repetir horários, escolher a duração padrão (30, 40, 50 min) e corrigir o contraste do modo claro e os nomes quebrados nas Configurações.
 

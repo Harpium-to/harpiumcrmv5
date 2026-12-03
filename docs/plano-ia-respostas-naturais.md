@@ -1,6 +1,6 @@
 # Plano: IA com respostas mais naturais, agentes por etiqueta e etiquetas à mão
 
-Pedido de 2026-12-03. Aprovado no mesmo dia. Status: **feito no PR `feat/ia-natural`**, que espera a 090 ser aplicada em produção e o merge (depois do PR #64 e da 089).
+Pedido de 2026-12-03. Aprovado no mesmo dia. Status: **no ar desde 2026-12-03** (PR #65, junto com a agenda da equipe; migrations 089 e 090 aplicadas em produção antes do merge).
 
 ## O que foi pedido
 
