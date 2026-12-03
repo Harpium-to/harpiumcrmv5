@@ -37,6 +37,7 @@ import { ResponseTimeChart } from '@/components/dashboard/response-time-chart'
 import { ActivityFeed } from '@/components/dashboard/activity-feed'
 import { OperationTimeline } from '@/components/dashboard/operation-timeline'
 import { RadarCard } from '@/components/radar/radar-card'
+import { SetupCard } from '@/components/setup/setup-card'
 
 import { useTranslations } from 'next-intl'
 
@@ -127,6 +128,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8">
+      {/* First steps (083): what is left for a new CRM to work. Above
+          everything else because, until it is done, the numbers below
+          are zeros. Renders nothing once the CRM is set up. */}
+      <SetupCard />
+
       {/* The screen opens as one statement: the oversized heading and
           the figures that qualify it share a baseline, so the top of
           the page reads left-to-right instead of as a title stacked

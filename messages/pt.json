@@ -2344,5 +2344,85 @@
     "rules": "Funciona sem login, vale por 7 dias e para uma conexão só. Só liga o WhatsApp oficial: não dá acesso a conversas nem a contatos.",
     "settingsTitle": "Mandar link para outra pessoa conectar",
     "settingsDesc": "Para quem cuida do Facebook da empresa e não tem login no CRM: ela abre o link, clica em Conectar com o Facebook e pronto."
+  },
+  "Setup": {
+    "title": "Primeiros passos",
+    "progress": "{done} de {total} prontos",
+    "minutesLeft": "uns {minutes} min para terminar",
+    "lead": "O que falta para o seu CRM funcionar. Cada passo se marca sozinho quando fica pronto.",
+    "chipAria": "Primeiros passos: {done} de {total} prontos",
+    "groupRecommended": "Depois, para aproveitar mais",
+    "groupSkipped": "Deixei para depois",
+    "minutes": "{minutes} min",
+    "done": "Feito",
+    "later": "Deixar para depois",
+    "resume": "Retomar",
+    "waitsFor": "Faça depois de: {step}",
+    "hide": "Ocultar esta lista",
+    "hideHint": "Ela continua em Ajuda › Primeiros passos.",
+    "show": "Mostrar no Painel de novo",
+    "hiddenNote": "A lista está oculta no Painel.",
+    "stillInHelp": "A lista continua em Ajuda › Primeiros passos.",
+    "openOnPanel": "Ver no Painel",
+    "allSteps": "Todos os passos",
+    "readOnly": "Só o dono e os administradores alteram esta lista.",
+    "completedNote": "O essencial deste CRM está pronto.",
+    "celebrateTitle": "Seu CRM está pronto",
+    "celebrateBody": "O essencial está configurado. Em Ajuda › Primeiros passos fica o que ainda dá para aproveitar.",
+    "celebrateClose": "Fechar",
+    "saveError": "Não deu para salvar. Tente de novo.",
+    "steps": {
+      "whatsapp": {
+        "title": "Conectar o WhatsApp",
+        "why": "É por ele que as conversas dos seus clientes chegam ao CRM.",
+        "action": "Conectar"
+      },
+      "funil": {
+        "title": "Conferir o funil",
+        "why": "São as etapas por onde cada cliente passa, do primeiro contato até a venda.",
+        "action": "Abrir o funil",
+        "confirm": "Já está bom assim"
+      },
+      "equipe": {
+        "title": "Convidar a equipe",
+        "why": "Cada pessoa entra com o próprio login. Atende sozinho? Deixe para depois.",
+        "action": "Convidar"
+      },
+      "teste": {
+        "title": "Fazer um teste",
+        "why": "Mande uma mensagem de outro celular para o seu número e veja a conversa chegar.",
+        "action": "Abrir a Caixa de entrada"
+      },
+      "automacoes": {
+        "title": "Ligar as mensagens automáticas",
+        "why": "Boas-vindas, aviso fora do horário e lembrete de retorno, sem ninguém digitar.",
+        "action": "Ver automações"
+      },
+      "leads": {
+        "title": "Receber leads do site, da Meta ou do quiz",
+        "why": "Quem preenche um formulário ou um anúncio cai direto no CRM.",
+        "action": "Abrir Leads"
+      },
+      "agenda": {
+        "title": "Organizar a agenda",
+        "why": "Marque horários com os clientes ou deixe que eles agendem por um link.",
+        "action": "Abrir a Agenda"
+      },
+      "ia": {
+        "title": "Colocar a IA para responder",
+        "why": "Um agente responde na hora e passa para uma pessoa quando precisa.",
+        "action": "Configurar a IA"
+      },
+      "respostas": {
+        "title": "Cadastrar respostas rápidas",
+        "why": "As mensagens que vocês repetem todo dia, prontas para enviar.",
+        "action": "Criar respostas"
+      },
+      "setores": {
+        "title": "Criar setores",
+        "why": "Divida o atendimento por área, como Recepção e Financeiro.",
+        "action": "Criar setores"
+      }
+    }
   }
 }

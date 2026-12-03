@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useBrand } from "@/hooks/use-brand";
 import { activeNavItem, NAV_SECTIONS } from "@/lib/nav";
 import { AgentPulseChip } from "@/components/agents/agent-pulse-chip";
+import { SetupChip } from "@/components/setup/setup-chip";
 import { ModeToggle } from "@/components/layout/mode-toggle";
 import { PageHelp } from "@/components/help/page-help";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
@@ -122,6 +123,9 @@ export function TopBar({ onOpenNav }: TopBarProps) {
         {/* Tighter on a phone: with the bell here too, the screen's
             name needs the room. */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* First steps, while the CRM is still being set up (083).
+              On a phone the Painel's card does this job. */}
+          <SetupChip className="hidden sm:inline-flex" />
           <AgentPulseChip className="hidden sm:inline-flex" />
           {/* Ferramentas: the extra tools of the CRM (quiz e formulários
               first). Beside the agents chip; on a phone it is in the

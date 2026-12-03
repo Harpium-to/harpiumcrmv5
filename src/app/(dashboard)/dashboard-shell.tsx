@@ -12,6 +12,7 @@ import { CrmContextBanner } from "@/components/layout/crm-context-banner";
 import { WaitingConversationsProvider } from "@/hooks/use-waiting-conversations";
 import { WaitingAlert } from "@/components/inbox/waiting-alert";
 import { Harpi } from "@/components/assistente/harpi";
+import { SetupProvider } from "@/hooks/use-setup";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -58,6 +59,10 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
     // badge, floating alert, tab title). Keyed by CRM so switching CRMs
     // starts from that CRM's list instead of the previous one's.
     <WaitingConversationsProvider key={profile?.account_id ?? "none"}>
+    {/* The first-steps list (083), read once for the Painel's card, the
+        top bar's chip and the help page. Inside the keyed provider, so
+        switching CRMs starts from that CRM's list. */}
+    <SetupProvider accountId={profile?.account_id ?? null}>
     {/* One scroll container for the whole workspace. The rail floats
         over it and the top bar sticks to it, so there is no nested
         scroll region and no bordered frame — just the warm plane with
@@ -102,6 +107,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       {/* Harpi, the CRM assistant, in the bottom-right corner (074). */}
       <Harpi />
     </div>
+    </SetupProvider>
     </WaitingConversationsProvider>
   );
 }
