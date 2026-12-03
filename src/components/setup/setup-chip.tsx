@@ -20,7 +20,7 @@ import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
  */
 export function SetupChip({ className }: { className?: string }) {
   const t = useTranslations("Setup");
-  const { setup, saving, act } = useSetup();
+  const { setup, saving, act, setOpenStep } = useSetup();
   const [open, setOpen] = useState(false);
 
   if (!setup?.showCard) return null;
@@ -54,6 +54,8 @@ export function SetupChip({ className }: { className?: string }) {
           saving={saving}
           onAct={act}
           onNavigate={close}
+          // No room here to do a step: its button opens it on the Painel.
+          onOpen={setOpenStep}
           dense
         />
         <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-xs">

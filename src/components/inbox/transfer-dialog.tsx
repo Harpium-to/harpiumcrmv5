@@ -58,7 +58,9 @@ export function TransferDialog({
 }: TransferDialogProps) {
   const { members } = useMembers();
   const { teams } = useTeams();
-  const { getPresence, getRow, now } = usePresence();
+  // Only while it is open: the dialog is mounted with every conversation,
+  // and the thread behind it already listens to presence on its own.
+  const { getPresence, getRow, now } = usePresence(open);
 
   const activeTeams = useMemo(() => teams.filter((t) => t.active), [teams]);
   const [tab, setTab] = useState<Tab>("pessoa");

@@ -13,9 +13,12 @@ import {
   type SetupViewer,
 } from '@/lib/setup/steps';
 
+import { EMPTY_WELCOME_ANSWERS, type WelcomeStatus } from '@/lib/setup/welcome';
+
 import { SetupCard } from './setup-card';
+import { SetupChip } from './setup-chip';
 import { SetupHelp } from './setup-help';
-import { nextStepId } from './setup-steps';
+import { nextStepId, SetupSteps } from './setup-steps';
 
 // The three places the first-steps list shows, rendered from the real
 // rules with sample CRMs. What a step is and when it is done is tested
@@ -65,6 +68,10 @@ function context(
     dismissCelebration: () => {},
     saving: null,
     act: async () => {},
+    openStep: null,
+    setOpenStep: () => {},
+    refresh: async () => {},
+    advance: async () => {},
     ...extra,
   };
 }
@@ -104,9 +111,13 @@ describe('SetupCard (Painel)', () => {
     ]) {
       expect(html).toContain(title);
     }
-    expect(html).toContain('href="/settings?tab=whatsapp"');
+    // Connecting and inviting are done right here (Fase 3): a button
+    // that opens the step, not a link to another screen.
+    expect(html).not.toContain('href="/settings?tab=whatsapp"');
+    expect(html).not.toContain('href="/settings?tab=members"');
+    expect(html.match(/aria-controls="passo-/g)).toHaveLength(2);
+    // No funnel to review yet, no WhatsApp to test: those still link.
     expect(html).toContain('href="/pipelines"');
-    expect(html).toContain('href="/settings?tab=members"');
     expect(html).toContain('href="/inbox"');
     // Every essential can be declined, and the list can be hidden.
     expect(html.match(/Deixar para depois/g)).toHaveLength(4);
@@ -125,9 +136,15 @@ describe('SetupCard (Painel)', () => {
     expect(html.match(/Deixar para depois/g)).toHaveLength(3);
   });
 
-  it('offers "Já está bom assim" only when there is a funnel to accept', () => {
-    expect(render(context(NEW), <SetupCard />)).not.toContain('Já está bom assim');
-    expect(render(context(SEEDED_FUNNEL), <SetupCard />)).toContain('Já está bom assim');
+  it('the funnel is reviewed in the step itself once there is one to accept', () => {
+    const empty = render(context(NEW), <SetupCard />);
+    expect(empty).toContain('Abrir o funil');
+    expect(empty).not.toContain('Já está bom assim');
+    const seeded = render(context(SEEDED_FUNNEL), <SetupCard />);
+    expect(seeded).toContain('>Conferir<');
+    expect(seeded).not.toContain('href="/pipelines"');
+    // Accepting moved into the open step: no second way beside the title.
+    expect(seeded).not.toContain('Já está bom assim');
   });
 
   it('what was left for later moves under its own heading and out of the count', () => {
@@ -216,6 +233,55 @@ describe('SetupHelp (Ajuda › Primeiros passos)', () => {
   });
 });
 
+describe('the welcome questions in the list (Fase 2)', () => {
+  const FALLBACK = <p>passos escritos</p>;
+  const withWelcome = (status: WelcomeStatus): SetupState => ({
+    ...EMPTY_SETUP_STATE,
+    welcome: { status, answers: EMPTY_WELCOME_ANSWERS },
+  });
+
+  it('a new CRM reads 0 de 5, and the questions are the step to do now', () => {
+    const html = render(context(NEW, OWNER, withWelcome('later')), <SetupCard />);
+    expect(html).toContain('0 de 5 prontos');
+    expect(html).toContain('Conferir os dados da empresa');
+    expect(html).toContain('href="/boas-vindas"');
+    expect(html).toContain('Responder');
+    expect(nextStepId(computeSetup(NEW, withWelcome('later'), OWNER).steps)).toBe('empresa');
+  });
+
+  it('once answered, Ajuda offers to answer again', () => {
+    const html = render(context(NEW, OWNER, withWelcome('done')), <SetupHelp fallback={FALLBACK} />);
+    expect(html).toContain('Refazer as perguntas');
+    expect(html).toContain('href="/boas-vindas"');
+  });
+
+  it('a CRM from before the welcome has no such step, but can answer from Ajuda', () => {
+    const state = withWelcome('exempt');
+    expect(render(context(NEW, OWNER, state), <SetupCard />)).toContain('0 de 4 prontos');
+    const html = render(context(NEW, OWNER, state), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('Conferir os dados da empresa');
+    expect(html).toContain('Responder as perguntas');
+  });
+
+  it('while the questions are a step, there is no second way in', () => {
+    const html = render(context(NEW, OWNER, withWelcome('later')), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('Refazer as perguntas');
+    expect(html).not.toContain('Responder as perguntas');
+  });
+
+  it('an attendant is never offered the questions', () => {
+    for (const status of ['open', 'done', 'exempt'] as const) {
+      const html = render(context(NEW, AGENT, withWelcome(status)), <SetupHelp fallback={FALLBACK} />);
+      expect(html).not.toContain('/boas-vindas');
+    }
+  });
+
+  it('without migration 084 nothing about the welcome shows', () => {
+    const html = render(context(NEW), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('/boas-vindas');
+  });
+});
+
 describe('the step to do now', () => {
   it('is the first one that can be acted on', () => {
     expect(nextStepId(computeSetup(NEW, EMPTY_SETUP_STATE, OWNER).steps)).toBe('whatsapp');
@@ -230,5 +296,128 @@ describe('the step to do now', () => {
 
   it('is nothing when everything is done or declined', () => {
     expect(nextStepId([])).toBeNull();
+  });
+});
+
+describe('doing a step without leaving the list (Fase 3)', () => {
+  const list = (signals: SetupSignals, viewer: SetupViewer = OWNER) =>
+    computeSetup(signals, EMPTY_SETUP_STATE, viewer);
+  const steps = (
+    setup: ReturnType<typeof computeSetup>,
+    props: Partial<React.ComponentProps<typeof SetupSteps>> = {},
+  ) =>
+    render(
+      context(null),
+      <SetupSteps
+        steps={setup.steps.filter((s) => s.group === 'essencial')}
+        canManage={setup.canManage}
+        saving={null}
+        onAct={() => {}}
+        {...props}
+      />,
+    );
+
+  it('an open step shows its panel under the row, and the button closes it', () => {
+    const html = steps(list(NEW), {
+      openId: 'whatsapp',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).toContain('painel de whatsapp');
+    expect(html).not.toContain('painel de equipe');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-controls="passo-whatsapp"');
+    expect(html).toContain('id="passo-whatsapp"');
+    expect(html).toContain('>Fechar<');
+  });
+
+  it('a step the CRM ticked while it was open keeps its panel', () => {
+    const html = steps(list(SEEDED_FUNNEL), {
+      openId: 'whatsapp',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).toContain('painel de whatsapp');
+    expect(html).toContain('Feito');
+  });
+
+  it('a step that cannot be done here is never opened, even if asked', () => {
+    // A new CRM has no funnel to review: that step is a link.
+    const html = steps(list(NEW), {
+      openId: 'funil',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).not.toContain('painel de funil');
+    expect(html).toContain('href="/pipelines"');
+  });
+
+  it('with WhatsApp connected the test is done here too', () => {
+    const html = steps(list(SEEDED_FUNNEL), { onOpen: () => {}, panel: () => null });
+    expect(html).toContain('>Fazer o teste<');
+    expect(html).not.toContain('href="/inbox"');
+  });
+
+  it('a list with no room for a step sends it to the Painel', () => {
+    // The chip's popover: same steps, no panel.
+    const html = steps(list(NEW), { onOpen: () => {}, dense: true });
+    expect(html.match(/href="\/dashboard#primeiros-passos"/g)).toHaveLength(2);
+    expect(html).not.toContain('aria-controls="passo-');
+  });
+
+  it('without a way to open steps the list is the one from before', () => {
+    const html = steps(list(NEW));
+    expect(html).toContain('href="/settings?tab=whatsapp"');
+    expect(html).toContain('href="/settings?tab=members"');
+  });
+
+  it('an attendant only ever gets the test, and only to watch it', () => {
+    const setup = list(SEEDED_FUNNEL, AGENT);
+    expect(setup.steps.filter((s) => s.inline).map((s) => s.id)).toEqual(['teste']);
+  });
+
+  it('the card stays while a step is open, even with the essentials done', () => {
+    const done: SetupSignals = { ...SEEDED_FUNNEL, dealsMoved: true, members: 2, customerMessage: true };
+    const finished = { ...EMPTY_SETUP_STATE, essentialsDoneAt: '2026-12-03T12:00:00.000Z' };
+    expect(render(context(done, OWNER, finished), <SetupCard />)).toBe('');
+    // "Chegou!" is on screen: neither the party nor an empty Painel takes it away.
+    const held = render(
+      context(done, OWNER, finished, { openStep: 'teste', celebrating: true }),
+      <SetupCard />,
+    );
+    expect(held).toContain('Fazer um teste');
+    expect(held).not.toContain('Seu CRM está pronto');
+  });
+
+  it('the chip in the top bar offers the same steps', () => {
+    // Closed, the popover renders nothing but its trigger.
+    expect(render(context(NEW), <SetupChip />)).toContain('0/4');
+  });
+
+  it('Ajuda opens steps in place as well', () => {
+    const html = render(context(NEW), <SetupHelp fallback={null} />);
+    expect(html).toContain('aria-controls="passo-whatsapp"');
+    expect(html).not.toContain('href="/settings?tab=whatsapp"');
+  });
+});
+
+describe("Ajuda › each person's welcome (Fase 4)", () => {
+  const FALLBACK = <p>passos escritos</p>;
+
+  it('an attendant can see theirs again', () => {
+    for (const person of ['seen', 'exempt', 'open'] as const) {
+      const html = render(context(NEW, { ...AGENT, person }), <SetupHelp fallback={FALLBACK} />);
+      expect(html).toContain('Ver as boas-vindas');
+      expect(html).toContain('href="/boas-vindas/equipe"');
+    }
+  });
+
+  it('not before migration 085, and not for who manages the CRM', () => {
+    expect(render(context(NEW, AGENT), <SetupHelp fallback={FALLBACK} />)).not.toContain(
+      'Ver as boas-vindas',
+    );
+    expect(
+      render(context(NEW, { ...OWNER, person: 'seen' }), <SetupHelp fallback={FALLBACK} />),
+    ).not.toContain('Ver as boas-vindas');
   });
 });

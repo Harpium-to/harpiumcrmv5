@@ -14,6 +14,13 @@
     "noAccount": "Don't have an account?",
     "createAccount": "Create account"
   },
+  "AppError": {
+    "title": "This screen didn't load",
+    "body": "Something went wrong here. The rest of the CRM still works: try again or go to another screen from the menu.",
+    "retry": "Try again",
+    "goPanel": "Go to Dashboard",
+    "code": "Error code: {code}"
+  },
   "Sidebar": {
     "title": "CRM Template for WhatsApp",
     "dashboard": "Dashboard",
@@ -391,7 +398,7 @@
       },
       "loading": "Loading contacts...",
       "noContactsMatch": "No contacts match your filters.",
-      "noContactsYet": "No contacts yet.",
+      "noContactsYet": "No contacts yet. Anyone who messages you on WhatsApp shows up here on their own.",
       "addFirstContact": "Add your first contact",
       "unnamed": "Unnamed",
       "editAction": "Edit",
@@ -1078,9 +1085,16 @@
           "tag_presence": "Tag presence",
           "contact_field": "Contact field",
           "message_content": "Message content",
-          "time_of_day": "Time of day"
+          "time_of_day": "Time of day",
+          "business_hours": "Opening hours"
         },
         "operandLabel": "Operand",
+        "businessHours": {
+          "label": "When",
+          "closed": "Outside opening hours",
+          "open": "Inside opening hours",
+          "hint": "Uses the hours the company gave in the welcome questions (Help › First steps)."
+        },
         "placeholderTime": "HH:mm-HH:mm",
         "placeholderContact": "name / email / company",
         "placeholderTag": "tag id",
@@ -2371,27 +2385,40 @@
     "celebrateBody": "The essentials are set up. Help › First steps keeps what you can still get out of it.",
     "celebrateClose": "Close",
     "saveError": "Could not save. Try again.",
+    "welcomeRedo": "Want to change the opening hours or your welcome answers?",
+    "welcomeRedoAction": "Answer again",
+    "welcomeExempt": "This CRM existed before the welcome questions. They set the opening hours and build whatever is missing.",
+    "welcomeExemptAction": "Answer the questions",
     "steps": {
+      "empresa": {
+        "title": "Check your company details",
+        "why": "Five quick questions so the CRM starts the way you work.",
+        "action": "Answer"
+      },
       "whatsapp": {
         "title": "Connect WhatsApp",
         "why": "It is how your customers' conversations reach the CRM.",
-        "action": "Connect"
+        "action": "Connect",
+        "actionHere": "Connect"
       },
       "funil": {
         "title": "Check the pipeline",
         "why": "The stages each customer goes through, from first contact to the sale.",
         "action": "Open the pipeline",
+        "actionHere": "Review",
         "confirm": "It is fine as it is"
       },
       "equipe": {
         "title": "Invite the team",
         "why": "Each person signs in with their own login. Working alone? Leave it for later.",
-        "action": "Invite"
+        "action": "Invite",
+        "actionHere": "Invite"
       },
       "teste": {
         "title": "Run a test",
         "why": "Send a message from another phone to your number and watch the conversation arrive.",
-        "action": "Open the Inbox"
+        "action": "Open the Inbox",
+        "actionHere": "Run the test"
       },
       "automacoes": {
         "title": "Turn on automatic messages",
@@ -2423,6 +2450,245 @@
         "why": "Split the service by area, such as Front desk and Billing.",
         "action": "Create teams"
       }
+    },
+    "close": "Close",
+    "continue": "Continue",
+    "whatsappStep": {
+      "loading": "Checking this CRM's WhatsApp…",
+      "openSettings": "Open in Settings",
+      "manual": "On this server the official connection is made through a form.",
+      "connected": "WhatsApp connected",
+      "linkTitle": "Does someone else run the company's Facebook?",
+      "linkDesc": "Send them a link. They open it, click Connect with Facebook and that's it, with no CRM login needed.",
+      "qrHint": "The QR code is read by the phone that has the company's WhatsApp. Is the phone with someone else? Leave this step for later and do it together."
+    },
+    "funnelStep": {
+      "lead": "The stages of the “{name}” funnel, in the order each customer goes through them:",
+      "noStages": "The funnel has no stages yet.",
+      "accept": "It's fine as it is",
+      "adjust": "Adjust the stages",
+      "accepted": "Funnel reviewed"
+    },
+    "teamStep": {
+      "role": "What the person will be",
+      "roleHint": {
+        "agent": "Answers conversations and looks after customers. Does not change settings.",
+        "admin": "Does everything, including setting up the CRM and inviting people.",
+        "viewer": "Only sees. Does not answer or change anything."
+      },
+      "who": "Who it is for",
+      "whoPlaceholder": "e.g. Ana, front desk",
+      "whoHint": "Just so you remember who you sent it to.",
+      "create": "Create invite link",
+      "creating": "Creating…",
+      "byLink": "The invite is a link: you send it by WhatsApp or e-mail.",
+      "failed": "Could not create the invite. Try again.",
+      "created": "Invite ready. Whoever opens this link joins the CRM as {role}. Valid for {days} days.",
+      "once": "Copy or send it now: for safety, the link is not shown again.",
+      "another": "Invite someone else",
+      "finish": "Done",
+      "invited": "Invite created",
+      "thisCrm": "our CRM"
+    },
+    "testStep": {
+      "grab": "Take another phone, not the one with the company's WhatsApp.",
+      "sendTo": "Send a “hi” on WhatsApp to <b>{number}</b>.",
+      "sendToYours": "Send a “hi” on WhatsApp to the number you connected.",
+      "waiting": "Waiting for the message to arrive…",
+      "notYet": "Not here yet.",
+      "keepWaiting": "Keep waiting",
+      "ownPhone": "Sending from the company's own number does not count: only what customers send shows up here.",
+      "arrivedTitle": "It arrived!",
+      "arrivedBody": "The message is already in the Inbox. This is how each customer will show up for you.",
+      "openConversation": "Open the conversation",
+      "openInbox": "Open the Inbox"
+    },
+    "personWelcome": "Want to go over your name, “Receive conversations” and where everything is again?",
+    "personWelcomeAction": "See the welcome"
+  },
+  "Welcome": {
+    "pageTitle": "Welcome",
+    "eyebrow": "Welcome",
+    "later": "Set up later",
+    "close": "Close",
+    "loading": "Loading…",
+    "progress": "Question {step} of {total}",
+    "back": "Back",
+    "skip": "Skip",
+    "next": "Continue",
+    "build": "Build my CRM",
+    "building": "Building…",
+    "goPanel": "Go to the Dashboard",
+    "saveError": "Could not save. Try again.",
+    "loadError": "Could not load the questions.",
+    "retry": "Try again",
+    "company": {
+      "title": "Check your company",
+      "lead": "See if everything is right. The CRM gets ready for you from these details.",
+      "name": "Company name",
+      "nameRequired": "Enter the company name.",
+      "nameTooLong": "The name can have at most 80 characters.",
+      "niche": "Segment",
+      "nicheNone": "Choose a segment",
+      "nicheHint": "The segment picks the funnel and the messages that come ready.",
+      "timezone": "Time zone",
+      "timezoneHint": "Used for the opening hours and the automatic messages.",
+      "currency": "Currency",
+      "currencyHint": "To change it later: Settings › Deals and currency."
+    },
+    "hours": {
+      "title": "When are you open?",
+      "lead": "The CRM uses these hours for the out-of-hours notice and the calendar.",
+      "days": "Weekdays",
+      "opens": "Opens at",
+      "closes": "Closes at",
+      "needDay": "Tick at least one day.",
+      "sameTime": "Opening and closing time must be different.",
+      "overnight": "These hours cross midnight: from the evening of each ticked day into the next morning.",
+      "day": {
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat",
+        "7": "Sun"
+      },
+      "dayLong": {
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday",
+        "7": "Sunday"
+      }
+    },
+    "team": {
+      "title": "Who answers customers?",
+      "lead": "So the first-steps list only shows what makes sense for you.",
+      "solo": "Just me",
+      "soloHint": "You answer every conversation yourself.",
+      "team": "Me and a team",
+      "teamHint": "Each person signs in with their own login.",
+      "size": "How many people answer, counting you?",
+      "choose": "Pick one of the options, or skip this question."
+    },
+    "origins": {
+      "title": "Where do your customers come from?",
+      "lead": "Tick everything that applies.",
+      "whatsapp": "WhatsApp direct",
+      "whatsappHint": "The customer messages your number.",
+      "instagram": "Instagram",
+      "instagramHint": "Messages that arrive by direct.",
+      "site": "Website form",
+      "siteHint": "People who fill in a form on your page.",
+      "meta_ads": "Meta ads",
+      "meta_adsHint": "Lead forms from Facebook and Instagram ads.",
+      "quiz": "Quiz",
+      "quizHint": "Questions that qualify the customer before they talk to you."
+    },
+    "wants": {
+      "title": "What can the CRM do by itself?",
+      "lead": "Tick what you want. Everything starts turned off: you turn it on when you are ready.",
+      "welcome": "Welcome message",
+      "welcomeHint": "Answers right away whoever writes for the first time.",
+      "out_of_office": "Out-of-hours notice",
+      "out_of_officeHint": "Says when you are back, so nobody is left without an answer.",
+      "follow_up": "Follow-up reminder",
+      "follow_upHint": "Sends a reminder to whoever did not answer in 24 hours.",
+      "agenda": "Book appointments",
+      "agendaHint": "A calendar with your hours, to book customers.",
+      "ia": "AI answering first",
+      "iaHint": "An agent answers right away and hands over to a person when needed.",
+      "aiWarning": "Note: the AI does not answer while the out-of-hours notice or the follow-up reminder is on. Turn on one at a time, in Automations."
+    },
+    "summary": {
+      "title": "This is how I built your CRM",
+      "lead": "See what is ready. Everything can be changed later.",
+      "leadPrepared": "The agency had already prepared your CRM. See how it stands. Everything can be changed later.",
+      "funnel": "Funnel",
+      "quickReplies": "Quick replies",
+      "more": "and {count} more",
+      "automations": "Automatic messages",
+      "automationsNote": "The ones that are off are ready: turn them on in Automations whenever you want.",
+      "off": "Off",
+      "on": "On",
+      "calendars": "Calendar",
+      "hours": "Opening hours",
+      "hoursValue": "{days}, {opens} to {closes}",
+      "everyDay": "Every day",
+      "dayRange": "{from} to {to}",
+      "empty": "Your answers were saved. The next steps are on the Dashboard.",
+      "privacy": "The agency sees: {level}",
+      "privacyChange": "Change",
+      "start": "Start"
+    },
+    "person": {
+      "skip": "Skip",
+      "progress": "Step {step} of {total}",
+      "finish": "Go to the Inbox",
+      "finishViewer": "Go to the Dashboard",
+      "you": {
+        "title": "Welcome to the {crm} CRM",
+        "lead": "Start with you: this is how the team will see you in conversations and transfers.",
+        "nameLabel": "Your name",
+        "nameHint": "Your first name is enough.",
+        "addPhoto": "Add a photo",
+        "changePhoto": "Change photo",
+        "photoHint": "Optional. PNG, JPG, WEBP or GIF, up to 2 MB.",
+        "photoType": "Use a PNG, JPG, WEBP or GIF image.",
+        "photoSize": "The photo is over 2 MB. Pick a smaller one.",
+        "nameRequired": "Type your name to continue."
+      },
+      "receive": {
+        "title": "Receive conversations",
+        "lead": "When a new conversation arrives, the CRM hands it to whoever is receiving, one at a time.",
+        "leadViewer": "You joined as a viewer: you follow the CRM without answering.",
+        "switch": "I want to receive conversations",
+        "on": "On: new conversations come to you too.",
+        "off": "Off: you're out of the rotation and won't get new conversations.",
+        "pause": "Stepping out for lunch? Pause and come back from your photo menu, at the top.",
+        "readOnly": "This CRM is suspended: nothing can be changed for now.",
+        "viewerSees": "You see the conversations, the leads and the pipeline, but you don't reply or change anything.",
+        "viewerAsk": "If you need to answer, ask the owner or an admin of the CRM to change your access."
+      },
+      "places": {
+        "title": "Where everything is",
+        "lead": "Three places for everyday work, all in the menu on the left.",
+        "inbox": {
+          "name": "Inbox",
+          "body": "Where you answer WhatsApp conversations. Yours are under “Mine”.",
+          "bodyViewer": "Where the WhatsApp conversations are. You follow along; the team answers."
+        },
+        "leads": {
+          "name": "Leads",
+          "body": "People who came from ads and forms, with what they filled in."
+        },
+        "funnel": {
+          "name": "Pipelines",
+          "body": "Deals in progress, stage by stage. Drag the card when the deal moves on.",
+          "bodyViewer": "Deals in progress, stage by stage."
+        },
+        "menu": "On a phone, the menu opens from the button at the top.",
+        "extension": "Working on WhatsApp Web? The Chrome extension shows the CRM next to the chat.",
+        "extensionAction": "Install the extension"
+      }
+    }
+  },
+  "EmptyState": {
+    "inbox": {
+      "connectTitle": "Connect WhatsApp for conversations to show up here.",
+      "connectAction": "Connect WhatsApp",
+      "connectAsk": "Ask the owner or an admin of the CRM to connect WhatsApp.",
+      "emptyTitle": "No conversations yet.",
+      "emptyBody": "When a customer sends a message, the conversation shows up here on its own. To talk first, use New conversation."
+    },
+    "leads": {
+      "title": "No leads received yet.",
+      "body": "Leads arrive here on their own — from Facebook and Instagram ads, Google or a form — as soon as a source is connected.",
+      "action": "Connect a source",
+      "ask": "Sources are connected by the owner or an admin of the CRM."
     }
   }
 }

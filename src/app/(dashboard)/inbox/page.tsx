@@ -25,6 +25,7 @@ import {
   NewConversationButton,
   type StartedConversationInfo,
 } from "@/components/inbox/new-conversation-dialog";
+import { InboxEmptyState } from "@/components/inbox/inbox-empty-state";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -637,6 +638,12 @@ export default function InboxPage() {
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
             headerAction={<NewConversationButton onStarted={handleConversationStarted} />}
+            emptyState={
+              <InboxEmptyState
+                connected={whatsappConnected}
+                action={<NewConversationButton onStarted={handleConversationStarted} />}
+              />
+            }
           />
         </div>
 

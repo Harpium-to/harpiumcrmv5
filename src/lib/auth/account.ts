@@ -218,7 +218,7 @@ async function legacyAccountContext(
  * Resolve the caller's account context and enforce a minimum role.
  *
  * Throws `UnauthorizedError` / `ForbiddenError` as documented on
- * `getCurrentAccount`, plus `ForbiddenError("Insufficient role")`
+ * `getCurrentAccount`, plus a `ForbiddenError` saying who may do it
  * when the caller is below `min`.
  */
 export async function requireRole(min: AccountRole): Promise<AccountContext> {
@@ -231,9 +231,18 @@ export async function requireRole(min: AccountRole): Promise<AccountContext> {
     );
   }
   if (!hasMinRole(ctx.role, min)) {
-    throw new ForbiddenError(
-      `This action requires the '${min}' role or higher`,
-    );
+    throw new ForbiddenError(ROLE_NEEDED[min]);
   }
   return ctx;
 }
+
+/**
+ * Why someone below `min` is refused, in the words the screens show
+ * (the roles as the app names them: Proprietário, Administrador…).
+ */
+const ROLE_NEEDED: Record<AccountRole, string> = {
+  owner: "Só o proprietário do CRM pode fazer isto.",
+  admin: "Só o proprietário ou um administrador do CRM pode fazer isto.",
+  agent: "Seu acesso a este CRM é só de leitura.",
+  viewer: "Você não tem acesso a este CRM.",
+};

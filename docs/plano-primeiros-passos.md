@@ -1,6 +1,6 @@
 # Plano: Primeiros passos, o CRM que se configura junto com o cliente
 
-Data: 3 de dezembro de 2026. Status: **Fase 1 aprovada e feita no branch `feat/primeiros-passos`** (migration 083 ainda não aplicada, nada no ar). Fases 2 a 5 esperando a sua aprovação.
+Data: 3 de dezembro de 2026. Status: **Fase 1 no ar** desde 3 de dezembro de 2026 (PR #60, migration 083 aplicada). **Fases 2, 3 e 4 aprovadas e feitas no branch `feat/primeiros-passos-fase4`**, para subirem juntas num deploy só (migrations 084 e 085 ainda não aplicadas, nada no ar; a Fase 3 não tem migration). Fase 5 esperando a sua aprovação.
 
 ## O pedido
 
@@ -103,21 +103,25 @@ Depois das perguntas, uma tela de resumo: **"Montei seu CRM assim"**.
 
 ### 3. Fazer sem sair do passo a passo
 
-- **WhatsApp:** o QR code aparece dentro do passo. Se o celular está com outra pessoa, "Mandar o link de conexão".
-- **Equipe:** digitar o e-mail e escolher o papel ali mesmo.
+- **WhatsApp:** o QR code aparece dentro do passo. No caminho oficial, se o Facebook da empresa é de outra pessoa, "Mandar o link de conexão" (o link só existe no caminho oficial; o QR code precisa do celular por perto).
+- **Equipe:** escolher o papel e gerar o link de convite ali mesmo (o CRM convida por link, não por e-mail).
 - **Funil:** as etapas sugeridas aparecem com "Está bom assim" ou "Ajustar".
 - **Teste:** a tela pede para mandar uma mensagem de outro celular e espera. Quando a mensagem chega, avisa "Chegou!" e abre a conversa na Caixa de entrada. É o momento em que o cliente vê o CRM funcionando.
 
 ### 4. Boas-vindas do atendente
 
-- Só para quem entra como atendente ou leitor, uma vez por pessoa.
-- Três telas curtas: seu nome e foto, "Receber conversas" ligado, e onde fica cada coisa (Caixa de entrada, Leads, Funil).
-- Oferece a Extensão do Chrome no fim.
+- Só para quem entra como atendente ou leitor, uma vez por pessoa e por CRM (quem trabalha em dois CRMs vê em cada um). Abre sozinha na primeira visita, em `/boas-vindas/equipe`; "Pular" no alto.
+- Quem já era da equipe quando isto entrar no ar não é parado por ela; quem entrar depois vê, mesmo num CRM antigo. A agência, dentro do CRM do cliente, não vê.
+- Três telas curtas: seu nome e foto (salvos ali mesmo), "Receber conversas" (ligado, e já dá para pausar), e onde fica cada coisa (Caixa de entrada, Leads, Funis).
+- Para o leitor, a segunda tela explica o que o acesso dele permite e a quem pedir para atender.
+- Oferece a Extensão do Chrome no fim (para quem atende). "Ir para a Caixa de entrada" termina; o leitor vai para o Painel.
+- Dá para rever em Ajuda › Primeiros passos.
 
 ### 5. Telas vazias que ensinam
 
-- Caixa de entrada sem conversas e sem canal: "Conecte o WhatsApp para as conversas aparecerem aqui", com o botão.
-- O mesmo em Leads, Funil, Agenda e Contatos: uma frase e uma ação, em vez de uma tela em branco.
+- Caixa de entrada sem conversas e sem canal: "Conecte o WhatsApp para as conversas aparecerem aqui", com o botão para quem pode conectar e "peça ao proprietário ou a um administrador" para os outros. Com o canal ligado e nenhuma conversa: as conversas chegam sozinhas, e "Nova conversa" fala primeiro. Uma busca ou um filtro sem resultado continua só com "Nenhuma conversa encontrada".
+- Leads sem nenhum lead: de onde os leads chegam e "Conectar uma origem", que leva às origens no alto da página.
+- Funis, Agenda e Contatos já tinham uma frase e uma ação quando vazios; Contatos ganhou a frase "quem mandar mensagem no WhatsApp aparece aqui sozinho".
 
 ### 6. Para a agência
 
@@ -133,10 +137,10 @@ Depois das perguntas, uma tela de resumo: **"Montei seu CRM assim"**.
 |---|---|---|
 | 1 | `083_primeiros_passos.sql` | Tabela `account_setup`, uma linha por CRM: passos pulados, lista oculta, data em que os essenciais terminaram. Função que devolve, numa chamada, os sinais de cada passo. Moeda padrão dos CRMs novos passa a ser Real |
 | 2 | `084_boas_vindas.sql` | Em `account_setup`: respostas das perguntas, horário de atendimento e fuso. Função para o dono aplicar a pré-configuração no próprio CRM (hoje só a agência aplica modelo) |
-| 4 | `085_boas_vindas_pessoa.sql` | Em `account_members`: quando a pessoa viu as boas-vindas |
+| 4 | `085_boas_vindas_pessoa.sql` | Em `account_members`: quando a pessoa viu as boas-vindas (`welcomed_at`) e se já era da equipe antes delas (`welcome_exempt`). Função para a pessoa marcar a própria linha |
 | 5 | `086_primeiros_passos_agencia.sql` | Andamento no painel da agência e pedidos de ajuda |
 
-A produção está em 001 a 082. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
+A produção está em 001 a 083. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
 
 ## Fases
 

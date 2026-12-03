@@ -28,6 +28,8 @@ import { handoffInput, leadMatchesTrigger, type LeadEventContext } from '@/lib/l
 import { contactVariables, loadContactProfile } from '@/lib/contacts/profile'
 import { renderTemplate, usesContactVariables } from './variables'
 import { transferirConversa, type TransferTarget } from '@/lib/atendimento/transferir'
+import { loadCompanyHours } from '@/lib/setup/store'
+import { inClockWindow, matchesBusinessHours } from './time-conditions'
 
 // ------------------------------------------------------------
 // Public API
@@ -866,18 +868,16 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'time_of_day': {
       // operand form "HH:mm-HH:mm" — true if now is within that window
-      // (supports over-midnight ranges like "18:00-09:00").
-      const [from, to] = (cfg.operand ?? '').split('-')
-      if (!from || !to) return false
-      const now = new Date()
-      const mins = now.getHours() * 60 + now.getMinutes()
-      const parse = (s: string) => {
-        const [h, m] = s.split(':').map(Number)
-        return (h || 0) * 60 + (m || 0)
-      }
-      const f = parse(from)
-      const t = parse(to)
-      return f <= t ? mins >= f && mins < t : mins >= f || mins < t
+      // (supports over-midnight ranges like "18:00-09:00"), on the
+      // company's clock: the server's runs in UTC.
+      const { timezone } = await loadCompanyHours(db, args.automation.account_id)
+      return inClockWindow(cfg.operand, timezone, new Date())
+    }
+    case 'business_hours': {
+      // operand "closed" | "open", against the hours the company gave
+      // in the welcome (account_setup, 084).
+      const { hours, timezone } = await loadCompanyHours(db, args.automation.account_id)
+      return matchesBusinessHours(cfg.operand, hours, timezone, new Date())
     }
     default:
       return false

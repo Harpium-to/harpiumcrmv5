@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from '@/lib/deals/default-pipeline'
+
 // ---------------------------------------------------------------------------
 // The first-steps list over HTTP.
 //
@@ -49,11 +51,19 @@ const READY_CRM = {
 
 let caller: Caller | null = null
 let signals: Row | null = NEW_CRM
-/** null = the migration is not applied. */
+/** false = migration 083 is not applied. */
 let migrated = true
+/** false = 083 is applied, 084 (the welcome columns) is not. */
+let welcomeMigrated = false
 let row: Row | null = null
 let upserts: Row[] = []
 let refuseWrites = false
+/**
+ * The caller's own row in account_members, as far as the person's welcome
+ * goes (085). 'before-085' = the columns do not exist yet.
+ */
+let member: Row | null | 'before-085' = { welcomed_at: null, welcome_exempt: true }
+let memberReads = 0
 
 function fakeSsrClient() {
   return {
@@ -82,14 +92,34 @@ function fakeSsrClient() {
       return { data: null, error: null }
     },
     from(table: string) {
+      if (table === 'account_members') {
+        memberReads += 1
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () =>
+            member === 'before-085'
+              ? { data: null, error: { code: '42703', message: 'column account_members.welcomed_at does not exist' } }
+              : { data: member, error: null },
+        }
+        return chain
+      }
       if (table !== 'account_setup') throw new Error(`unexpected table ${table}`)
       return {
-        select: () => ({
+        select: (columns: string) => ({
           eq: () => ({
-            maybeSingle: async () =>
-              migrated
-                ? { data: row, error: null }
-                : { data: null, error: { code: 'PGRST205', message: 'table not found' } },
+            maybeSingle: async () => {
+              if (!migrated) {
+                return { data: null, error: { code: 'PGRST205', message: 'table not found' } }
+              }
+              if (!welcomeMigrated && columns.includes('welcome_')) {
+                return {
+                  data: null,
+                  error: { code: '42703', message: 'column account_setup.welcome_answers does not exist' },
+                }
+              }
+              return { data: row, error: null }
+            },
           }),
         }),
         upsert: async (payload: Row) => {
@@ -120,9 +150,12 @@ beforeEach(() => {
   caller = { id: 'user-dona', role: 'owner' }
   signals = NEW_CRM
   migrated = true
+  welcomeMigrated = false
   row = null
   upserts = []
   refuseWrites = false
+  member = { welcomed_at: null, welcome_exempt: true }
+  memberReads = 0
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -305,5 +338,162 @@ describe('PATCH /api/setup', () => {
   it('before migration 083 it says the list is not there yet', async () => {
     migrated = false
     expect((await patch({ action: 'hide' })).status).toBe(409)
+  })
+})
+
+describe('with the welcome (migration 084)', () => {
+  beforeEach(() => {
+    welcomeMigrated = true
+  })
+
+  it('before 084 the list is the one from 083, with no welcome', async () => {
+    welcomeMigrated = false
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'unavailable', autoOpen: false })
+    expect(setup.total).toBe(4)
+  })
+
+  it("sends the owner of a new CRM to the questions, and counts them as the first step", async () => {
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'open', autoOpen: true })
+    expect(setup.steps[0]).toMatchObject({ id: 'empresa', status: 'pending', href: '/boas-vindas' })
+    expect(setup.total).toBe(5)
+  })
+
+  it('does not send an administrator or the agency', async () => {
+    caller = { id: 'user-admin', role: 'admin' }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+  })
+
+  it('does not send anyone in a suspended CRM, where nothing could be saved', async () => {
+    caller = { id: 'user-dona', role: 'owner', status: 'suspended' }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+  })
+
+  it('leaves the CRMs that existed before the welcome as they were', async () => {
+    row = { welcome_exempt: true }
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'exempt', autoOpen: false })
+    expect(setup.total).toBe(4)
+  })
+
+  it('hides the steps the answers ruled out', async () => {
+    row = {
+      welcome_done_at: '2026-12-03T12:00:00Z',
+      welcome_answers: { team: 'solo', origins: ['whatsapp'], wants: ['ia'] },
+    }
+    const { setup } = await (await GET()).json()
+    const ids = setup.steps.map((s: { id: string }) => s.id)
+    expect(ids).toEqual(['empresa', 'whatsapp', 'funil', 'teste', 'ia', 'respostas'])
+    expect(setup.steps[0].status).toBe('done')
+  })
+
+  it('a choice about the list does not touch the welcome', async () => {
+    row = { welcome_later_at: '2026-12-03T12:00:00Z' }
+    const { setup } = await (await patch({ action: 'skip', step: 'empresa' })).json()
+    expect(setup.steps[0]).toMatchObject({ id: 'empresa', status: 'skipped' })
+    expect(Object.keys(upserts[0]).some((k) => k.startsWith('welcome'))).toBe(false)
+  })
+})
+
+describe('steps done in the list (Fase 3)', () => {
+  // The funnel the CRM seeds by itself: there, and still to be looked at.
+  const FUNNEL = {
+    name: DEFAULT_PIPELINE_NAME,
+    stages: DEFAULT_PIPELINE_STAGES.map((stage) => stage.name),
+  }
+  const SEEDED = { ...NEW_CRM, whatsapp_connected: true, pipelines: 1, single_pipeline: FUNNEL }
+  /** The steps still to do that open in place. */
+  const toDoHere = (setup: { steps: { id: string; inline: boolean; status: string }[] }) =>
+    setup.steps.filter((s) => s.inline && s.status === 'pending').map((s) => s.id)
+
+  it('tells the owner which steps open in place, and brings the funnel to review', async () => {
+    signals = SEEDED
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual(['funil', 'equipe', 'teste'])
+    expect(setup.funnel).toEqual(FUNNEL)
+  })
+
+  it('an attendant only watches the test, and is not sent the funnel', async () => {
+    signals = SEEDED
+    caller = { id: 'user-ana', role: 'agent' }
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual(['teste'])
+    expect(setup.funnel).toBeNull()
+  })
+
+  it('in a suspended CRM nothing that writes opens in place', async () => {
+    signals = { ...SEEDED, whatsapp_connected: false }
+    caller = { id: 'user-dona', role: 'owner', status: 'suspended' }
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual([])
+  })
+
+  it('accepting the funnel from the step ticks it, and the answer says what is next', async () => {
+    signals = SEEDED
+    const res = await patch({ action: 'confirm', step: 'funil' })
+    expect(res.status).toBe(200)
+    const { setup } = await res.json()
+    expect(setup.steps.find((s: { id: string }) => s.id === 'funil').status).toBe('done')
+    expect(toDoHere(setup)).toEqual(['equipe', 'teste'])
+  })
+})
+
+describe('the person\'s own welcome (Fase 4)', () => {
+  const read = async () => {
+    const res = await GET()
+    expect(res.status).toBe(200)
+    return (await res.json()).setup.person as { status: string; autoOpen: boolean }
+  }
+
+  it('opens by itself for a new attendant and a new viewer', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-bia', role: 'agent' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: true })
+    caller = { id: 'user-leo', role: 'viewer' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: true })
+  })
+
+  it('never for the owner or an admin: they have the list', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-dona', role: 'owner' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+    caller = { id: 'user-gerente', role: 'admin' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+  })
+
+  it('never twice, and never for who was already in the CRM', async () => {
+    caller = { id: 'user-bia', role: 'agent' }
+    member = { welcomed_at: '2026-12-03T12:00:00Z', welcome_exempt: false }
+    expect(await read()).toEqual({ status: 'seen', autoOpen: false })
+    member = { welcomed_at: null, welcome_exempt: true }
+    expect(await read()).toEqual({ status: 'exempt', autoOpen: false })
+  })
+
+  it('never in a suspended CRM', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-bia', role: 'agent', status: 'suspended' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+  })
+
+  it('the agency has no membership here, so no welcome — and nothing is read for it', async () => {
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    expect(await read()).toEqual({ status: 'unavailable', autoOpen: false })
+    expect(memberReads).toBe(0)
+  })
+
+  it('before migration 085 the list answers as before', async () => {
+    member = 'before-085'
+    caller = { id: 'user-bia', role: 'agent' }
+    expect(await read()).toEqual({ status: 'unavailable', autoOpen: false })
+  })
+
+  it('choices on the list carry it along too', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    const res = await patch({ action: 'skip', step: 'equipe' })
+    expect(res.status).toBe(200)
+    expect((await res.json()).setup.person).toEqual({ status: 'open', autoOpen: false })
   })
 })

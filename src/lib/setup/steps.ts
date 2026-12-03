@@ -20,6 +20,17 @@
 // all really done; only `complete` is written down, because that is
 // what the agency will read.
 //
+// Since Fase 2 (migration 084) the list also knows the welcome
+// questions (./welcome.ts): answering them is the first essential of
+// a new CRM, and what was answered hides the steps that do not apply
+// (nobody who attends alone is asked to invite a team). A question
+// that was skipped hides nothing.
+//
+// Since Fase 3 the steps a new CRM cannot work without are done
+// without leaving the list: the step opens in place (the QR code, the
+// invite, the funnel's stages, the wait for the first message). The
+// list says which steps can, for this person, right now (`inline`).
+//
 // Words (title, why, button) live in messages/*.json under `Setup`,
 // keyed by the step id.
 // ============================================================
@@ -27,7 +38,16 @@
 import { hasMinRole, type AccountRole } from '@/lib/auth/roles'
 import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from '@/lib/deals/default-pipeline'
 
+import { personWelcomeAutoOpen, type PersonWelcomeStatus } from './person'
+import {
+  EMPTY_WELCOME_ANSWERS,
+  parseWelcomeAnswers,
+  type WelcomeAnswers,
+  type WelcomeStatus,
+} from './welcome'
+
 export const SETUP_STEP_IDS = [
+  'empresa',
   'whatsapp',
   'funil',
   'equipe',
@@ -68,12 +88,19 @@ export interface SetupSignals {
   teams: number
 }
 
+/** The welcome questions of a CRM: where they stand and what was said. */
+export interface WelcomeState {
+  status: WelcomeStatus
+  answers: WelcomeAnswers
+}
+
 /** What people decided about the list (one row of account_setup). */
 export interface SetupState {
   skipped: SetupStepId[]
   confirmed: SetupStepId[]
   hiddenAt: string | null
   essentialsDoneAt: string | null
+  welcome: WelcomeState
 }
 
 export const EMPTY_SETUP_STATE: SetupState = {
@@ -81,12 +108,21 @@ export const EMPTY_SETUP_STATE: SetupState = {
   confirmed: [],
   hiddenAt: null,
   essentialsDoneAt: null,
+  // Until 084 is applied there is no welcome, and the list is Fase 1's.
+  welcome: { status: 'unavailable', answers: EMPTY_WELCOME_ANSWERS },
 }
 
 export interface SetupViewer {
   role: AccountRole
   /** The agency inside a client CRM: checking the setup is why it came. */
   viaAgency: boolean
+  /** A suspended CRM: nothing can be saved, so nothing opens by itself. */
+  readOnly?: boolean
+  /**
+   * Where this person's own welcome stands (./person.ts, migration
+   * 085). Absent reads as "unavailable": there is none to show.
+   */
+  person?: PersonWelcomeStatus
 }
 
 interface StepDef {
@@ -106,8 +142,21 @@ interface StepDef {
   /** Pointless until this other step is done. */
   needs?: SetupStepId
   /** Absent means it always applies. */
-  applies?: (s: SetupSignals) => boolean
+  applies?: (s: SetupSignals, state: SetupState) => boolean
   done: (s: SetupSignals, state: SetupState) => boolean
+}
+
+/**
+ * What the welcome was told, once it was finished. `null` before that:
+ * nothing is hidden on the strength of a question nobody answered.
+ */
+function answered(state: SetupState): WelcomeAnswers | null {
+  return state.welcome.status === 'done' ? state.welcome.answers : null
+}
+
+/** The question was answered and none of these was ticked. */
+function ruledOut<T extends string>(ticked: T[] | null | undefined, ...any: T[]): boolean {
+  return !!ticked && !any.some((id) => ticked.includes(id))
 }
 
 /** The one funnel is still exactly what the CRM seeds on its own. */
@@ -131,6 +180,17 @@ export function funnelCustomized(s: SetupSignals): boolean {
 
 // Order is the order on screen: the path a new CRM walks.
 const STEPS: readonly StepDef[] = [
+  {
+    id: 'empresa',
+    group: 'essencial',
+    href: '/boas-vindas',
+    minutes: 3,
+    minRole: 'admin',
+    // CRMs from before the welcome keep the list they had (they can
+    // still answer, from Ajuda); once answered it shows as done.
+    applies: (_s, state) => ['open', 'later', 'done'].includes(state.welcome.status),
+    done: (_s, state) => state.welcome.status === 'done',
+  },
   {
     id: 'whatsapp',
     group: 'essencial',
@@ -159,6 +219,9 @@ const STEPS: readonly StepDef[] = [
     href: '/settings?tab=members',
     minutes: 2,
     minRole: 'admin',
+    // "Só eu": not asked to invite anyone — unless they already did.
+    applies: (s, state) =>
+      answered(state)?.team !== 'solo' || s.members > 1 || s.pendingInvites > 0,
     done: (s) => s.members > 1 || s.pendingInvites > 0,
   },
   {
@@ -176,6 +239,9 @@ const STEPS: readonly StepDef[] = [
     href: '/automations',
     minutes: 5,
     minRole: 'admin',
+    applies: (s, state) =>
+      s.activeAutomations > 0 ||
+      !ruledOut(answered(state)?.wants, 'welcome', 'out_of_office', 'follow_up'),
     done: (s) => s.activeAutomations > 0,
   },
   {
@@ -184,6 +250,8 @@ const STEPS: readonly StepDef[] = [
     href: '/leads',
     minutes: 5,
     minRole: 'admin',
+    applies: (s, state) =>
+      s.hasLeads || s.leadSourceOn || !ruledOut(answered(state)?.origins, 'site', 'meta_ads', 'quiz'),
     done: (s) => s.hasLeads || s.leadSourceOn,
   },
   {
@@ -192,6 +260,7 @@ const STEPS: readonly StepDef[] = [
     href: '/agenda',
     minutes: 5,
     minRole: 'admin',
+    applies: (s, state) => s.calendarReady || !ruledOut(answered(state)?.wants, 'agenda'),
     done: (s) => s.calendarReady,
   },
   {
@@ -200,6 +269,7 @@ const STEPS: readonly StepDef[] = [
     href: '/agents?tab=setup',
     minutes: 10,
     minRole: 'admin',
+    applies: (s, state) => s.aiReady || !ruledOut(answered(state)?.wants, 'ia'),
     done: (s) => s.aiReady,
   },
   {
@@ -216,13 +286,34 @@ const STEPS: readonly StepDef[] = [
     href: '/settings?tab=atendimento',
     minutes: 5,
     minRole: 'admin',
-    // Setores only help once there is someone to split the work with.
-    applies: (s) => s.members >= 3 || s.teams > 0,
+    // Setores only help once there is someone to split the work with:
+    // three people here, or a team of three on its way.
+    applies: (s, state) => {
+      const a = answered(state)
+      return (
+        s.members >= 3 || s.teams > 0 || (a?.team === 'team' && (a.teamSize ?? 0) >= 3)
+      )
+    },
     done: (s) => s.teams > 0,
   },
 ]
 
 const CONFIRMABLE = new Set<SetupStepId>(STEPS.filter((d) => d.confirmable).map((d) => d.id))
+
+/**
+ * The steps done without leaving the list (Fase 3), and when each one
+ * can be: connecting, inviting and accepting the funnel write to the
+ * CRM, so they are for who may (never in a suspended CRM); the test
+ * only watches, but has nothing to watch before WhatsApp is connected.
+ */
+const INLINE: Partial<
+  Record<SetupStepId, (c: { canWrite: boolean; waits: boolean; canConfirm: boolean }) => boolean>
+> = {
+  whatsapp: (c) => c.canWrite,
+  funil: (c) => c.canWrite && c.canConfirm,
+  equipe: (c) => c.canWrite,
+  teste: (c) => !c.waits,
+}
 
 export interface SetupStep {
   id: SetupStepId
@@ -234,6 +325,14 @@ export interface SetupStep {
   waitsFor: SetupStepId | null
   /** "Já está bom assim" is on offer right now. */
   canConfirm: boolean
+  /** This person can do it right here, without leaving the list. */
+  inline: boolean
+}
+
+/** The one funnel of the CRM, as the funnel step shows it for review. */
+export interface SetupFunnel {
+  name: string
+  stages: string[]
 }
 
 export interface SetupSummary {
@@ -254,6 +353,25 @@ export interface SetupSummary {
   showCard: boolean
   /** This person may leave steps for later, confirm and hide the list. */
   canManage: boolean
+  /** What "Conferir o funil" reviews; null when there is nothing to accept. */
+  funnel: SetupFunnel | null
+  welcome: {
+    status: WelcomeStatus
+    /**
+     * Take this person to the questions now: the owner's first entry
+     * in a new CRM. Never the agency, never an admin, never twice.
+     */
+    autoOpen: boolean
+  }
+  /**
+   * The person's own welcome (Fase 4): three screens for whoever comes
+   * in as an attendant or a viewer. `autoOpen` takes them there on the
+   * first visit, once.
+   */
+  person: {
+    status: PersonWelcomeStatus
+    autoOpen: boolean
+  }
 }
 
 export function computeSetup(
@@ -262,7 +380,7 @@ export function computeSetup(
   viewer: SetupViewer,
 ): SetupSummary {
   const skipped = new Set(state.skipped)
-  const all = STEPS.filter((d) => !d.applies || d.applies(signals)).map((d) => {
+  const all = STEPS.filter((d) => !d.applies || d.applies(signals, state)).map((d) => {
     const done = d.done(signals, state)
     const status: SetupStatus = done ? 'done' : skipped.has(d.id) ? 'skipped' : 'pending'
     return { def: d, done, status }
@@ -276,15 +394,22 @@ export function computeSetup(
   const canManage = hasMinRole(viewer.role, 'admin')
   const visible = all.filter((x) => viewer.viaAgency || hasMinRole(viewer.role, x.def.minRole))
 
-  const steps: SetupStep[] = visible.map(({ def, status }) => ({
-    id: def.id,
-    group: def.group,
-    status,
-    href: def.href,
-    minutes: def.minutes,
-    waitsFor: status === 'pending' && def.needs && !doneIds.has(def.needs) ? def.needs : null,
-    canConfirm: status !== 'done' && !!def.confirmable?.(signals),
-  }))
+  const canWrite = canManage && !viewer.readOnly
+  const steps: SetupStep[] = visible.map(({ def, status }) => {
+    const waitsFor =
+      status === 'pending' && def.needs && !doneIds.has(def.needs) ? def.needs : null
+    const canConfirm = status !== 'done' && !!def.confirmable?.(signals)
+    return {
+      id: def.id,
+      group: def.group,
+      status,
+      href: def.href,
+      minutes: def.minutes,
+      waitsFor,
+      canConfirm,
+      inline: INLINE[def.id]?.({ canWrite, waits: waitsFor !== null, canConfirm }) ?? false,
+    }
+  })
 
   const counted = steps.filter((s) => s.group === 'essencial' && s.status !== 'skipped')
   const pending = counted.filter((s) => s.status === 'pending')
@@ -302,7 +427,33 @@ export function computeSetup(
     showCard:
       (canManage || viewer.viaAgency) && !hidden && !resolved && state.essentialsDoneAt === null,
     canManage,
+    funnel: canManage ? signals.singlePipeline : null,
+    welcome: {
+      status: state.welcome.status,
+      autoOpen:
+        state.welcome.status === 'open' &&
+        viewer.role === 'owner' &&
+        !viewer.viaAgency &&
+        !viewer.readOnly,
+    },
+    person: {
+      status: viewer.person ?? 'unavailable',
+      autoOpen: personWelcomeAutoOpen(viewer.person ?? 'unavailable', viewer),
+    },
   }
+}
+
+/**
+ * Where the list goes after a step is finished in place: the next
+ * essential still pending that can be done here too. Null when the
+ * rest needs another screen, or nothing is left.
+ */
+export function nextInlineStepId(steps: SetupStep[]): SetupStepId | null {
+  return (
+    steps.find(
+      (s) => s.group === 'essencial' && s.status === 'pending' && s.inline && s.waitsFor === null,
+    )?.id ?? null
+  )
 }
 
 // ------------------------------------------------------------
@@ -348,15 +499,33 @@ const stepIds = (v: unknown): SetupStepId[] =>
 
 const isoOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
-/** A row of account_setup → SetupState. No row is the empty state. */
-export function parseSetupState(row: unknown): SetupState {
-  if (!row || typeof row !== 'object') return EMPTY_SETUP_STATE
-  const r = row as Record<string, unknown>
+/**
+ * Where the welcome stands. Done wins over everything (a CRM from
+ * before the welcome may still answer it); a CRM with no row yet is
+ * a new one, waiting for its owner.
+ */
+function welcomeStatus(r: Record<string, unknown>): WelcomeStatus {
+  if (isoOrNull(r.welcome_done_at)) return 'done'
+  if (r.welcome_exempt === true) return 'exempt'
+  if (isoOrNull(r.welcome_later_at)) return 'later'
+  return 'open'
+}
+
+/**
+ * A row of account_setup → SetupState. No row is the empty state.
+ * `welcomeAvailable` says the row was read with the welcome columns
+ * (migration 084 is applied); without it there is no welcome.
+ */
+export function parseSetupState(row: unknown, welcomeAvailable = false): SetupState {
+  const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
   return {
     skipped: stepIds(r.skipped),
     confirmed: stepIds(r.confirmed).filter((id) => CONFIRMABLE.has(id)),
     hiddenAt: isoOrNull(r.hidden_at),
     essentialsDoneAt: isoOrNull(r.essentials_done_at),
+    welcome: welcomeAvailable
+      ? { status: welcomeStatus(r), answers: parseWelcomeAnswers(r.welcome_answers) }
+      : EMPTY_SETUP_STATE.welcome,
   }
 }
 

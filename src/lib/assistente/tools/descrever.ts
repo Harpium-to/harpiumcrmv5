@@ -115,6 +115,11 @@ export function describeStep(step: StepLike, names: NameMaps): string {
       if (subject === 'contact_field') return `Se o campo ${quote(c.operand, 30)} for ${quote(c.value, 30)}`
       if (subject === 'message_content') return `Se a mensagem contém ${quote(c.value, 40)}`
       if (subject === 'time_of_day') return `Se for entre ${String(c.operand ?? '?')}`
+      if (subject === 'business_hours') {
+        return c.operand === 'open'
+          ? 'Se for dentro do horário de atendimento'
+          : 'Se for fora do horário de atendimento'
+      }
       return `Se ${subject}`
     }
     case 'send_webhook':

@@ -18,7 +18,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'dashboard', 'inbox', 'contacts', 'leads', 'canais', 'pipelines', 'agenda', 'broadcasts',
   'automations', 'flows', 'agents', 'relatorios', 'ferramentas', 'notifications', 'settings',
   'agencia', 'aguardando', 'ajuda', 'conectar-google',
-  'conectar-whatsapp', 'abrir', 'radar',
+  'conectar-whatsapp', 'abrir', 'radar', 'boas-vindas',
 ])
 const RESERVED = RESERVED_SLUGS
 

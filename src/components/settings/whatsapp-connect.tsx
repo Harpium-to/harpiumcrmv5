@@ -78,9 +78,82 @@ declare global {
   }
 }
 
+const NO_EMBEDDED_SIGNUP: EmbeddedSignupInfo = {
+  enabled: false,
+  app_id: null,
+  config_id: null,
+  graph_version: null,
+  can_manage: false,
+};
+
+/** What this server has for the Embedded Signup. Null while it is asked. */
+function useEmbeddedSignupInfo(): EmbeddedSignupInfo | null {
+  const [info, setInfo] = useState<EmbeddedSignupInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/whatsapp/embedded-signup', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: EmbeddedSignupInfo | null) => {
+        if (alive) setInfo(data ?? NO_EMBEDDED_SIGNUP);
+      })
+      .catch(() => {
+        if (alive) setInfo(NO_EMBEDDED_SIGNUP);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return info;
+}
+
+/**
+ * The official connection on its own, for anywhere outside Settings
+ * (the WhatsApp step of the first-steps list): the same card, with the
+ * button that opens Meta's popup, and nothing of the Settings page
+ * around it. `unavailable` is shown when this server has no Embedded
+ * Signup, where the only way is the manual form in Settings.
+ */
+export function WhatsAppOfficialConnect({
+  onChanged,
+  unavailable,
+  children,
+}: {
+  /** Called after a connection, a PIN or a disconnection went through. */
+  onChanged?: () => void;
+  unavailable: React.ReactNode;
+  /** Shown under the card, only where the Embedded Signup exists. */
+  children?: React.ReactNode;
+}) {
+  const t = useTranslations('Settings.whatsappConnect');
+  const info = useEmbeddedSignupInfo();
+
+  if (!info) {
+    return (
+      <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" /> {t('statusChecking')}
+      </p>
+    );
+  }
+  if (!info.enabled || !info.app_id || !info.config_id || !info.graph_version) {
+    return <>{unavailable}</>;
+  }
+  return (
+    <>
+      <WhatsAppConnectCard
+        appId={info.app_id}
+        configId={info.config_id}
+        graphVersion={info.graph_version}
+        canManage={info.can_manage}
+        onChanged={onChanged}
+      />
+      {children}
+    </>
+  );
+}
+
 export function WhatsAppSettings() {
   const t = useTranslations('Settings.whatsappConnect');
-  const [info, setInfo] = useState<EmbeddedSignupInfo | null>(null);
+  const info = useEmbeddedSignupInfo();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { accountId } = useAuth();
@@ -111,21 +184,6 @@ export function WhatsAppSettings() {
       .catch(() => toast.error(t('linkWrongCrm')));
   }, [intent.switchTo, router, searchParams, t]);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    fetch('/api/whatsapp/embedded-signup', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: EmbeddedSignupInfo | null) => {
-        if (alive) setInfo(data ?? { enabled: false, app_id: null, config_id: null, graph_version: null, can_manage: false });
-      })
-      .catch(() => {
-        if (alive) setInfo({ enabled: false, app_id: null, config_id: null, graph_version: null, can_manage: false });
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   if (!info) {
     return (
@@ -225,6 +283,8 @@ interface CardProps {
   canManage: boolean;
   /** Opened from the agency's connect link: point at the button. */
   highlight?: boolean;
+  /** The connection changed (connected, registered, disconnected). */
+  onChanged?: () => void;
 }
 
 function WhatsAppConnectCard({
@@ -233,6 +293,7 @@ function WhatsAppConnectCard({
   graphVersion,
   canManage,
   highlight = false,
+  onChanged,
 }: CardProps) {
   const t = useTranslations('Settings.whatsappConnect');
   const [state, setState] = useState<ConnectionState | null>(null);
@@ -353,6 +414,7 @@ function WhatsAppConnectCard({
       // connection.
       void fetch('/api/whatsapp/templates/sync', { method: 'POST' }).catch(() => {});
       await loadState();
+      onChanged?.();
     } catch {
       toast.error(t('connectFailed'));
     } finally {
@@ -400,6 +462,7 @@ function WhatsAppConnectCard({
       }
       toast.success(t('disconnected'));
       await loadState();
+      onChanged?.();
     } catch {
       toast.error(t('disconnectFailed'));
     } finally {
@@ -445,6 +508,7 @@ function WhatsAppConnectCard({
       toast.success(t('pinDone'));
       setPin('');
       await loadState();
+      onChanged?.();
     } catch {
       toast.error(t('connectFailed'));
     } finally {
