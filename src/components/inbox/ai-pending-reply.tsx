@@ -24,7 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type OpenStatus = "writing" | "waiting" | "sending";
 
-interface PendingRow {
+export interface PendingRow {
   id: string;
   status: string;
   agent_name: string | null;
@@ -107,13 +107,6 @@ export function AiPendingReply({
 
   const row = state?.conversationId === conversationId ? state.row : null;
   if (!row) return null;
-  const status = row.status as OpenStatus;
-  const startedAt = Date.parse(row.created_at);
-  const sendAt = row.send_at ? Date.parse(row.send_at) : null;
-  if (status === "writing" && now - startedAt > STALE_MS) return null;
-  if (status === "waiting" && sendAt !== null && now - sendAt > STALE_MS) return null;
-
-  const who = row.agent_name?.trim() || "A IA";
 
   const act = async (action: "cancel" | "take_over") => {
     setBusy(action);
@@ -141,6 +134,29 @@ export function AiPendingReply({
       setBusy(null);
     }
   };
+
+  return <PendingReplyView row={row} now={now} busy={busy} onAct={(a) => void act(a)} />;
+}
+
+/** What the conversation shows for one reply on its way. */
+export function PendingReplyView({
+  row,
+  now,
+  busy,
+  onAct,
+}: {
+  row: PendingRow;
+  now: number;
+  busy: "cancel" | "take_over" | null;
+  onAct: (action: "cancel" | "take_over") => void;
+}) {
+  const status = row.status as OpenStatus;
+  const startedAt = Date.parse(row.created_at);
+  const sendAt = row.send_at ? Date.parse(row.send_at) : null;
+  if (status === "writing" && now - startedAt > STALE_MS) return null;
+  if (status === "waiting" && sendAt !== null && now - sendAt > STALE_MS) return null;
+
+  const who = row.agent_name?.trim() || "A IA";
 
   if (status !== "waiting") {
     return (
@@ -180,7 +196,7 @@ export function AiPendingReply({
           size="sm"
           variant="outline"
           disabled={busy !== null || seconds === 0}
-          onClick={() => void act("cancel")}
+          onClick={() => onAct("cancel")}
           title="A mensagem não sai e a IA continua ligada nesta conversa"
         >
           {busy === "cancel" ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
@@ -190,7 +206,7 @@ export function AiPendingReply({
           type="button"
           size="sm"
           disabled={busy !== null || seconds === 0}
-          onClick={() => void act("take_over")}
+          onClick={() => onAct("take_over")}
           title="A mensagem não sai, a IA pausa nesta conversa e ela fica com você"
         >
           {busy === "take_over" ? <Loader2 className="size-3.5 animate-spin" /> : <Hand className="size-3.5" />}

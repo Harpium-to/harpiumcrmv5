@@ -94,6 +94,7 @@ export function ModelPicker({
           ariaLabel="Modelo"
           disabled={disabled}
           className="flex-1"
+          contentClassName="w-auto min-w-(--anchor-width) max-w-[min(36rem,var(--available-width))]"
           onChange={(next) => {
             if (next === OTHER) {
               setTyping(true);

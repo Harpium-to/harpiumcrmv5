@@ -27,7 +27,7 @@ export const MODEL_OPTIONS: Record<AiProvider, ModelOption[]> = {
     {
       id: 'claude-haiku-5-5',
       label: 'Claude Haiku 5.5',
-      hint: 'Rápido e o mais barato (US$ 0,10 / 0,50)',
+      hint: 'Rápido e barato (US$ 0,10 / 0,50)',
       recommended: true,
     },
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', hint: 'Equilíbrio (US$ 2 / 10)' },
