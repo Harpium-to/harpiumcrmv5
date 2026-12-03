@@ -8,6 +8,7 @@ import { useSetup } from "@/hooks/use-setup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { LazySetupStepPanel } from "./setup-step-panel-lazy";
 import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
 
 /**
@@ -16,16 +17,24 @@ import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
  * when the essentials are done or declined, and can be hidden — the
  * list stays in Ajuda › Primeiros passos either way.
  *
+ * Since Fase 3 the essentials are done right here: a step opens in
+ * place (the QR code, the invite, the funnel, the first message). While
+ * one is open the card stays, even after the CRM ticks its last step:
+ * what the step is showing is not taken from under the person.
+ *
  * Renders nothing for a CRM that never needed it (and before
  * migration 083), so an established CRM's Painel is unchanged.
  */
 export function SetupCard() {
   const t = useTranslations("Setup");
-  const { setup, celebrating, dismissCelebration, saving, act } = useSetup();
+  const { setup, celebrating, dismissCelebration, saving, act, openStep, setOpenStep } = useSetup();
   const [moreOpen, setMoreOpen] = useState(false);
   const [laterOpen, setLaterOpen] = useState(false);
 
-  if (celebrating) {
+  // A step open in place holds the card: the party waits for it.
+  const holding = setup?.steps.some((s) => s.id === openStep && s.inline) === true;
+
+  if (celebrating && !holding) {
     return (
       <section
         aria-live="polite"
@@ -45,7 +54,7 @@ export function SetupCard() {
     );
   }
 
-  if (!setup?.showCard) return null;
+  if (!setup || (!setup.showCard && !holding)) return null;
 
   const essentials = setup.steps.filter((s) => s.group === "essencial" && s.status !== "skipped");
   const later = setup.steps.filter((s) => s.group === "essencial" && s.status === "skipped");
@@ -88,6 +97,9 @@ export function SetupCard() {
           saving={saving}
           onAct={act}
           allowLater
+          openId={openStep}
+          onOpen={setOpenStep}
+          panel={(step) => <LazySetupStepPanel step={step} />}
         />
       </div>
 

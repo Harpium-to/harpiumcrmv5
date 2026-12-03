@@ -1,6 +1,6 @@
 # Plano: Primeiros passos, o CRM que se configura junto com o cliente
 
-Data: 3 de dezembro de 2026. Status: **Fase 1 no ar** desde 3 de dezembro de 2026 (PR #60, migration 083 aplicada). **Fase 2 aprovada e feita no branch `feat/primeiros-passos-fase2`** (migration 084 ainda não aplicada, nada no ar). Fases 3 a 5 esperando a sua aprovação.
+Data: 3 de dezembro de 2026. Status: **Fase 1 no ar** desde 3 de dezembro de 2026 (PR #60, migration 083 aplicada). **Fases 2 e 3 aprovadas e feitas no branch `feat/primeiros-passos-fase3`**, para subirem juntas num deploy só (migration 084 ainda não aplicada, nada no ar; a Fase 3 não tem migration). Fases 4 e 5 esperando a sua aprovação.
 
 ## O pedido
 
@@ -103,8 +103,8 @@ Depois das perguntas, uma tela de resumo: **"Montei seu CRM assim"**.
 
 ### 3. Fazer sem sair do passo a passo
 
-- **WhatsApp:** o QR code aparece dentro do passo. Se o celular está com outra pessoa, "Mandar o link de conexão".
-- **Equipe:** digitar o e-mail e escolher o papel ali mesmo.
+- **WhatsApp:** o QR code aparece dentro do passo. No caminho oficial, se o Facebook da empresa é de outra pessoa, "Mandar o link de conexão" (o link só existe no caminho oficial; o QR code precisa do celular por perto).
+- **Equipe:** escolher o papel e gerar o link de convite ali mesmo (o CRM convida por link, não por e-mail).
 - **Funil:** as etapas sugeridas aparecem com "Está bom assim" ou "Ajustar".
 - **Teste:** a tela pede para mandar uma mensagem de outro celular e espera. Quando a mensagem chega, avisa "Chegou!" e abre a conversa na Caixa de entrada. É o momento em que o cliente vê o CRM funcionando.
 

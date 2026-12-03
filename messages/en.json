@@ -2391,23 +2391,27 @@
       "whatsapp": {
         "title": "Connect WhatsApp",
         "why": "It is how your customers' conversations reach the CRM.",
-        "action": "Connect"
+        "action": "Connect",
+        "actionHere": "Connect"
       },
       "funil": {
         "title": "Check the pipeline",
         "why": "The stages each customer goes through, from first contact to the sale.",
         "action": "Open the pipeline",
+        "actionHere": "Review",
         "confirm": "It is fine as it is"
       },
       "equipe": {
         "title": "Invite the team",
         "why": "Each person signs in with their own login. Working alone? Leave it for later.",
-        "action": "Invite"
+        "action": "Invite",
+        "actionHere": "Invite"
       },
       "teste": {
         "title": "Run a test",
         "why": "Send a message from another phone to your number and watch the conversation arrive.",
-        "action": "Open the Inbox"
+        "action": "Open the Inbox",
+        "actionHere": "Run the test"
       },
       "automacoes": {
         "title": "Turn on automatic messages",
@@ -2439,6 +2443,58 @@
         "why": "Split the service by area, such as Front desk and Billing.",
         "action": "Create teams"
       }
+    },
+    "close": "Close",
+    "continue": "Continue",
+    "whatsappStep": {
+      "loading": "Checking this CRM's WhatsApp…",
+      "openSettings": "Open in Settings",
+      "manual": "On this server the official connection is made through a form.",
+      "connected": "WhatsApp connected",
+      "linkTitle": "Does someone else run the company's Facebook?",
+      "linkDesc": "Send them a link. They open it, click Connect with Facebook and that's it, with no CRM login needed.",
+      "qrHint": "The QR code is read by the phone that has the company's WhatsApp. Is the phone with someone else? Leave this step for later and do it together."
+    },
+    "funnelStep": {
+      "lead": "The stages of the “{name}” funnel, in the order each customer goes through them:",
+      "noStages": "The funnel has no stages yet.",
+      "accept": "It's fine as it is",
+      "adjust": "Adjust the stages",
+      "accepted": "Funnel reviewed"
+    },
+    "teamStep": {
+      "role": "What the person will be",
+      "roleHint": {
+        "agent": "Answers conversations and looks after customers. Does not change settings.",
+        "admin": "Does everything, including setting up the CRM and inviting people.",
+        "viewer": "Only sees. Does not answer or change anything."
+      },
+      "who": "Who it is for",
+      "whoPlaceholder": "e.g. Ana, front desk",
+      "whoHint": "Just so you remember who you sent it to.",
+      "create": "Create invite link",
+      "creating": "Creating…",
+      "byLink": "The invite is a link: you send it by WhatsApp or e-mail.",
+      "failed": "Could not create the invite. Try again.",
+      "created": "Invite ready. Whoever opens this link joins the CRM as {role}. Valid for {days} days.",
+      "once": "Copy or send it now: for safety, the link is not shown again.",
+      "another": "Invite someone else",
+      "finish": "Done",
+      "invited": "Invite created",
+      "thisCrm": "our CRM"
+    },
+    "testStep": {
+      "grab": "Take another phone, not the one with the company's WhatsApp.",
+      "sendTo": "Send a “hi” on WhatsApp to <b>{number}</b>.",
+      "sendToYours": "Send a “hi” on WhatsApp to the number you connected.",
+      "waiting": "Waiting for the message to arrive…",
+      "notYet": "Not here yet.",
+      "keepWaiting": "Keep waiting",
+      "ownPhone": "Sending from the company's own number does not count: only what customers send shows up here.",
+      "arrivedTitle": "It arrived!",
+      "arrivedBody": "The message is already in the Inbox. This is how each customer will show up for you.",
+      "openConversation": "Open the conversation",
+      "openInbox": "Open the Inbox"
     }
   },
   "Welcome": {

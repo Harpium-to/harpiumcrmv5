@@ -16,8 +16,9 @@ import {
 import { EMPTY_WELCOME_ANSWERS, type WelcomeStatus } from '@/lib/setup/welcome';
 
 import { SetupCard } from './setup-card';
+import { SetupChip } from './setup-chip';
 import { SetupHelp } from './setup-help';
-import { nextStepId } from './setup-steps';
+import { nextStepId, SetupSteps } from './setup-steps';
 
 // The three places the first-steps list shows, rendered from the real
 // rules with sample CRMs. What a step is and when it is done is tested
@@ -67,6 +68,10 @@ function context(
     dismissCelebration: () => {},
     saving: null,
     act: async () => {},
+    openStep: null,
+    setOpenStep: () => {},
+    refresh: async () => {},
+    advance: async () => {},
     ...extra,
   };
 }
@@ -106,9 +111,13 @@ describe('SetupCard (Painel)', () => {
     ]) {
       expect(html).toContain(title);
     }
-    expect(html).toContain('href="/settings?tab=whatsapp"');
+    // Connecting and inviting are done right here (Fase 3): a button
+    // that opens the step, not a link to another screen.
+    expect(html).not.toContain('href="/settings?tab=whatsapp"');
+    expect(html).not.toContain('href="/settings?tab=members"');
+    expect(html.match(/aria-controls="passo-/g)).toHaveLength(2);
+    // No funnel to review yet, no WhatsApp to test: those still link.
     expect(html).toContain('href="/pipelines"');
-    expect(html).toContain('href="/settings?tab=members"');
     expect(html).toContain('href="/inbox"');
     // Every essential can be declined, and the list can be hidden.
     expect(html.match(/Deixar para depois/g)).toHaveLength(4);
@@ -127,9 +136,15 @@ describe('SetupCard (Painel)', () => {
     expect(html.match(/Deixar para depois/g)).toHaveLength(3);
   });
 
-  it('offers "Já está bom assim" only when there is a funnel to accept', () => {
-    expect(render(context(NEW), <SetupCard />)).not.toContain('Já está bom assim');
-    expect(render(context(SEEDED_FUNNEL), <SetupCard />)).toContain('Já está bom assim');
+  it('the funnel is reviewed in the step itself once there is one to accept', () => {
+    const empty = render(context(NEW), <SetupCard />);
+    expect(empty).toContain('Abrir o funil');
+    expect(empty).not.toContain('Já está bom assim');
+    const seeded = render(context(SEEDED_FUNNEL), <SetupCard />);
+    expect(seeded).toContain('>Conferir<');
+    expect(seeded).not.toContain('href="/pipelines"');
+    // Accepting moved into the open step: no second way beside the title.
+    expect(seeded).not.toContain('Já está bom assim');
   });
 
   it('what was left for later moves under its own heading and out of the count', () => {
@@ -281,5 +296,107 @@ describe('the step to do now', () => {
 
   it('is nothing when everything is done or declined', () => {
     expect(nextStepId([])).toBeNull();
+  });
+});
+
+describe('doing a step without leaving the list (Fase 3)', () => {
+  const list = (signals: SetupSignals, viewer: SetupViewer = OWNER) =>
+    computeSetup(signals, EMPTY_SETUP_STATE, viewer);
+  const steps = (
+    setup: ReturnType<typeof computeSetup>,
+    props: Partial<React.ComponentProps<typeof SetupSteps>> = {},
+  ) =>
+    render(
+      context(null),
+      <SetupSteps
+        steps={setup.steps.filter((s) => s.group === 'essencial')}
+        canManage={setup.canManage}
+        saving={null}
+        onAct={() => {}}
+        {...props}
+      />,
+    );
+
+  it('an open step shows its panel under the row, and the button closes it', () => {
+    const html = steps(list(NEW), {
+      openId: 'whatsapp',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).toContain('painel de whatsapp');
+    expect(html).not.toContain('painel de equipe');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-controls="passo-whatsapp"');
+    expect(html).toContain('id="passo-whatsapp"');
+    expect(html).toContain('>Fechar<');
+  });
+
+  it('a step the CRM ticked while it was open keeps its panel', () => {
+    const html = steps(list(SEEDED_FUNNEL), {
+      openId: 'whatsapp',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).toContain('painel de whatsapp');
+    expect(html).toContain('Feito');
+  });
+
+  it('a step that cannot be done here is never opened, even if asked', () => {
+    // A new CRM has no funnel to review: that step is a link.
+    const html = steps(list(NEW), {
+      openId: 'funil',
+      onOpen: () => {},
+      panel: (step) => <p>painel de {step.id}</p>,
+    });
+    expect(html).not.toContain('painel de funil');
+    expect(html).toContain('href="/pipelines"');
+  });
+
+  it('with WhatsApp connected the test is done here too', () => {
+    const html = steps(list(SEEDED_FUNNEL), { onOpen: () => {}, panel: () => null });
+    expect(html).toContain('>Fazer o teste<');
+    expect(html).not.toContain('href="/inbox"');
+  });
+
+  it('a list with no room for a step sends it to the Painel', () => {
+    // The chip's popover: same steps, no panel.
+    const html = steps(list(NEW), { onOpen: () => {}, dense: true });
+    expect(html.match(/href="\/dashboard#primeiros-passos"/g)).toHaveLength(2);
+    expect(html).not.toContain('aria-controls="passo-');
+  });
+
+  it('without a way to open steps the list is the one from before', () => {
+    const html = steps(list(NEW));
+    expect(html).toContain('href="/settings?tab=whatsapp"');
+    expect(html).toContain('href="/settings?tab=members"');
+  });
+
+  it('an attendant only ever gets the test, and only to watch it', () => {
+    const setup = list(SEEDED_FUNNEL, AGENT);
+    expect(setup.steps.filter((s) => s.inline).map((s) => s.id)).toEqual(['teste']);
+  });
+
+  it('the card stays while a step is open, even with the essentials done', () => {
+    const done: SetupSignals = { ...SEEDED_FUNNEL, dealsMoved: true, members: 2, customerMessage: true };
+    const finished = { ...EMPTY_SETUP_STATE, essentialsDoneAt: '2026-12-03T12:00:00.000Z' };
+    expect(render(context(done, OWNER, finished), <SetupCard />)).toBe('');
+    // "Chegou!" is on screen: neither the party nor an empty Painel takes it away.
+    const held = render(
+      context(done, OWNER, finished, { openStep: 'teste', celebrating: true }),
+      <SetupCard />,
+    );
+    expect(held).toContain('Fazer um teste');
+    expect(held).not.toContain('Seu CRM está pronto');
+  });
+
+  it('the chip in the top bar offers the same steps', () => {
+    // Closed, the popover renders nothing but its trigger.
+    expect(render(context(NEW), <SetupChip />)).toContain('0/4');
+  });
+
+  it('Ajuda opens steps in place as well', () => {
+    const html = render(context(NEW), <SetupHelp fallback={null} />);
+    expect(html).toContain('aria-controls="passo-whatsapp"');
+    expect(html).not.toContain('href="/settings?tab=whatsapp"');
   });
 });

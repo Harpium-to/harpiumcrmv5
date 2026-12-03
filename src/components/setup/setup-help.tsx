@@ -7,6 +7,7 @@ import { CheckCircle2 } from "lucide-react";
 import { useSetup } from "@/hooks/use-setup";
 import { Button, buttonVariants } from "@/components/ui/button";
 
+import { LazySetupStepPanel } from "./setup-step-panel-lazy";
 import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
 
 /**
@@ -20,7 +21,7 @@ import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
  */
 export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
   const t = useTranslations("Setup");
-  const { setup, saving, act } = useSetup();
+  const { setup, saving, act, openStep, setOpenStep } = useSetup();
 
   if (!setup) return <>{fallback}</>;
 
@@ -52,6 +53,9 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
         saving={saving}
         onAct={act}
         allowLater
+        openId={openStep}
+        onOpen={setOpenStep}
+        panel={(step) => <LazySetupStepPanel step={step} />}
       />
 
       {more.length > 0 ? (

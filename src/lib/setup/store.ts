@@ -159,3 +159,52 @@ export async function deferWelcome(
     .upsert({ account_id: accountId, welcome_later_at: nowIso }, { onConflict: 'account_id' })
   if (error) throw error
 }
+
+/** What the "Fazer um teste" step watches while it waits. */
+export interface TestWatch {
+  /** The conversation of the last message a customer sent, if any. */
+  conversationId: string | null
+  /**
+   * The number to send the test to, in digits, when this CRM is paired
+   * by QR code. The official number is not kept here (Meta has it).
+   */
+  number: string | null
+}
+
+/**
+ * Has a customer's message arrived, and where. Read as the person
+ * asking (RLS): a conversation they cannot open is not offered to them.
+ * Never throws: a failed read is "nothing yet", and the next one tries
+ * again.
+ */
+export async function loadTestWatch(
+  supabase: SupabaseClient,
+  accountId: string,
+): Promise<TestWatch> {
+  const [message, paired] = await Promise.all([
+    supabase
+      .from('messages')
+      .select('conversation_id, conversations!inner(account_id)')
+      .eq('conversations.account_id', accountId)
+      .eq('sender_type', 'customer')
+      .order('created_at', { ascending: false })
+      .limit(1),
+    supabase
+      .from('uazapi_config')
+      .select('paired_phone, enabled')
+      .eq('account_id', accountId)
+      .maybeSingle(),
+  ])
+  if (message.error) console.error('[setup] could not look for the first message:', message.error)
+
+  const first = (message.data as { conversation_id?: unknown }[] | null)?.[0]
+  const row = paired.data as { paired_phone?: unknown; enabled?: unknown } | null
+  const digits =
+    row?.enabled === true && typeof row.paired_phone === 'string'
+      ? row.paired_phone.replace(/\D/g, '')
+      : ''
+  return {
+    conversationId: typeof first?.conversation_id === 'string' ? first.conversation_id : null,
+    number: digits || null,
+  }
+}

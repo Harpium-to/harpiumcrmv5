@@ -8,6 +8,7 @@ import {
   EMPTY_SETUP_STATE,
   funnelCustomized,
   isDefaultPipeline,
+  nextInlineStepId,
   parseSetupAction,
   parseSetupSignals,
   parseSetupState,
@@ -689,5 +690,97 @@ describe('what a person can ask of the list', () => {
     const before = state({ skipped: ['equipe'] })
     applySetupAction(before, { type: 'skip', step: 'teste' }, NOW)
     expect(before.skipped).toEqual(['equipe'])
+  })
+})
+
+describe('doing a step without leaving the list (Fase 3)', () => {
+  const inline = (s: ReturnType<typeof computeSetup>) =>
+    s.steps.filter((x) => x.inline).map((x) => x.id)
+  const SEEDED: SetupSignals = { ...NEW, pipelines: 1, singlePipeline: DEFAULT_FUNNEL }
+  const CONNECTED: SetupSignals = { ...SEEDED, whatsappConnected: true }
+
+  it('a new CRM connects WhatsApp and invites right in the list', () => {
+    // No funnel to review yet, and nothing to test before WhatsApp.
+    expect(inline(computeSetup(NEW, state(), OWNER))).toEqual(['whatsapp', 'equipe'])
+  })
+
+  it('the funnel is reviewed here once there is one to accept', () => {
+    expect(inline(computeSetup(SEEDED, state(), OWNER))).toEqual(['whatsapp', 'funil', 'equipe'])
+  })
+
+  it('the test is done here once WhatsApp is connected', () => {
+    const s = computeSetup(CONNECTED, state(), OWNER)
+    expect(s.steps.find((x) => x.id === 'teste')).toMatchObject({ inline: true, waitsFor: null })
+    expect(computeSetup(SEEDED, state(), OWNER).steps.find((x) => x.id === 'teste')).toMatchObject({
+      inline: false,
+      waitsFor: 'whatsapp',
+    })
+  })
+
+  it('no other step is done in the list', () => {
+    const all = computeSetup(CONNECTED, state(), OWNER)
+    expect(inline(all).every((id) => ['whatsapp', 'funil', 'equipe', 'teste'].includes(id))).toBe(true)
+    expect(all.steps.filter((x) => x.group === 'recomendado').some((x) => x.inline)).toBe(false)
+  })
+
+  it('an administrator does them too, and so does the agency with full access', () => {
+    expect(inline(computeSetup(SEEDED, state(), ADMIN))).toEqual(['whatsapp', 'funil', 'equipe'])
+    expect(inline(computeSetup(SEEDED, state(), AGENCY_FULL))).toEqual(['whatsapp', 'funil', 'equipe'])
+  })
+
+  it('who cannot change the CRM only watches the test', () => {
+    for (const viewer of [AGENT, VIEWER]) {
+      expect(inline(computeSetup(CONNECTED, state(), viewer))).toEqual(['teste'])
+    }
+    // The agency on read-only consent sees every step and writes none.
+    expect(inline(computeSetup(CONNECTED, state(), AGENCY_READ))).toEqual(['teste'])
+    expect(inline(computeSetup(SEEDED, state(), AGENCY_READ))).toEqual([])
+  })
+
+  it('a suspended CRM saves nothing, so nothing that writes opens in place', () => {
+    const s = computeSetup(CONNECTED, state(), { ...OWNER, readOnly: true })
+    expect(inline(s)).toEqual(['teste'])
+  })
+
+  it('the funnel to review goes with the list, for who may accept it', () => {
+    expect(computeSetup(SEEDED, state(), OWNER).funnel).toEqual(DEFAULT_FUNNEL)
+    expect(computeSetup(SEEDED, state(), AGENCY_FULL).funnel).toEqual(DEFAULT_FUNNEL)
+    expect(computeSetup(NEW, state(), OWNER).funnel).toBeNull()
+    for (const viewer of [AGENT, VIEWER, AGENCY_READ]) {
+      expect(computeSetup(SEEDED, state(), viewer).funnel).toBeNull()
+    }
+  })
+
+  describe('where the list goes after a step is finished', () => {
+    const next = (signals: SetupSignals, st: SetupState = state(), viewer = OWNER) =>
+      nextInlineStepId(computeSetup(signals, st, viewer).steps)
+
+    it('walks the essentials in order: WhatsApp, funnel, team, test', () => {
+      expect(next(SEEDED)).toBe('whatsapp')
+      expect(next(CONNECTED)).toBe('funil')
+      expect(next(CONNECTED, state({ confirmed: ['funil'] }))).toBe('equipe')
+      expect(next({ ...CONNECTED, pendingInvites: 1 }, state({ confirmed: ['funil'] }))).toBe('teste')
+    })
+
+    it('skips what was left for later and what needs another screen', () => {
+      expect(next(SEEDED, state({ skipped: ['whatsapp'] }))).toBe('funil')
+      // No funnel to accept: the funnel step is a link, so it is passed over.
+      expect(next({ ...NEW, whatsappConnected: true })).toBe('equipe')
+    })
+
+    it('never opens a step that waits for another', () => {
+      // WhatsApp left for later: the test cannot be done here.
+      const st = state({ skipped: ['whatsapp'], confirmed: ['funil'] })
+      expect(next({ ...SEEDED, pendingInvites: 1 }, st)).toBeNull()
+    })
+
+    it('is nothing when the essentials are done', () => {
+      expect(next(READY)).toBeNull()
+    })
+
+    it('an attendant is taken to the test and nowhere else', () => {
+      expect(next(CONNECTED, state(), AGENT)).toBe('teste')
+      expect(next(SEEDED, state(), AGENT)).toBeNull()
+    })
   })
 })

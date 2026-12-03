@@ -2391,23 +2391,27 @@
       "whatsapp": {
         "title": "Conectar o WhatsApp",
         "why": "É por ele que as conversas dos seus clientes chegam ao CRM.",
-        "action": "Conectar"
+        "action": "Conectar",
+        "actionHere": "Conectar"
       },
       "funil": {
         "title": "Conferir o funil",
         "why": "São as etapas por onde cada cliente passa, do primeiro contato até a venda.",
         "action": "Abrir o funil",
+        "actionHere": "Conferir",
         "confirm": "Já está bom assim"
       },
       "equipe": {
         "title": "Convidar a equipe",
         "why": "Cada pessoa entra com o próprio login. Atende sozinho? Deixe para depois.",
-        "action": "Convidar"
+        "action": "Convidar",
+        "actionHere": "Convidar"
       },
       "teste": {
         "title": "Fazer um teste",
         "why": "Mande uma mensagem de outro celular para o seu número e veja a conversa chegar.",
-        "action": "Abrir a Caixa de entrada"
+        "action": "Abrir a Caixa de entrada",
+        "actionHere": "Fazer o teste"
       },
       "automacoes": {
         "title": "Ligar as mensagens automáticas",
@@ -2439,6 +2443,58 @@
         "why": "Divida o atendimento por área, como Recepção e Financeiro.",
         "action": "Criar setores"
       }
+    },
+    "close": "Fechar",
+    "continue": "Continuar",
+    "whatsappStep": {
+      "loading": "Vendo como está o WhatsApp deste CRM…",
+      "openSettings": "Abrir em Configurações",
+      "manual": "Neste servidor a conexão oficial é feita por um formulário.",
+      "connected": "WhatsApp conectado",
+      "linkTitle": "O Facebook da empresa é de outra pessoa?",
+      "linkDesc": "Mande um link para ela. Ela abre, clica em Conectar com o Facebook e pronto, sem precisar de login no CRM.",
+      "qrHint": "O QR code é lido pelo celular que tem o WhatsApp da empresa. O celular está com outra pessoa? Deixe este passo para depois e faça junto com ela."
+    },
+    "funnelStep": {
+      "lead": "As etapas do funil “{name}”, na ordem em que cada cliente passa por elas:",
+      "noStages": "O funil ainda não tem etapas.",
+      "accept": "Está bom assim",
+      "adjust": "Ajustar as etapas",
+      "accepted": "Funil conferido"
+    },
+    "teamStep": {
+      "role": "O que a pessoa vai ser",
+      "roleHint": {
+        "agent": "Atende as conversas e cuida dos clientes. Não mexe nas configurações.",
+        "admin": "Faz tudo, inclusive configurar o CRM e convidar pessoas.",
+        "viewer": "Só vê. Não responde nem altera nada."
+      },
+      "who": "Para quem é",
+      "whoPlaceholder": "ex.: Ana, da recepção",
+      "whoHint": "Só para você lembrar a quem mandou.",
+      "create": "Gerar link de convite",
+      "creating": "Gerando…",
+      "byLink": "O convite é um link: você manda por WhatsApp ou e-mail.",
+      "failed": "Não deu para criar o convite. Tente de novo.",
+      "created": "Convite pronto. Quem abrir este link entra no CRM como {role}. Vale por {days} dias.",
+      "once": "Copie ou envie agora: por segurança, o link não aparece de novo.",
+      "another": "Convidar outra pessoa",
+      "finish": "Pronto",
+      "invited": "Convite criado",
+      "thisCrm": "nosso CRM"
+    },
+    "testStep": {
+      "grab": "Pegue outro celular, que não seja o do WhatsApp da empresa.",
+      "sendTo": "Mande um “oi” pelo WhatsApp para <b>{number}</b>.",
+      "sendToYours": "Mande um “oi” pelo WhatsApp para o número que você conectou.",
+      "waiting": "Esperando a mensagem chegar…",
+      "notYet": "Ainda não chegou.",
+      "keepWaiting": "Continuar esperando",
+      "ownPhone": "Não vale mandar do próprio número da empresa: aqui só aparece o que os clientes enviam.",
+      "arrivedTitle": "Chegou!",
+      "arrivedBody": "A mensagem já está na Caixa de entrada. É assim que cada cliente vai aparecer para você.",
+      "openConversation": "Abrir a conversa",
+      "openInbox": "Abrir a Caixa de entrada"
     }
   },
   "Welcome": {

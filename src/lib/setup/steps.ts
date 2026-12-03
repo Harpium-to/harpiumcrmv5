@@ -26,6 +26,11 @@
 // (nobody who attends alone is asked to invite a team). A question
 // that was skipped hides nothing.
 //
+// Since Fase 3 the steps a new CRM cannot work without are done
+// without leaving the list: the step opens in place (the QR code, the
+// invite, the funnel's stages, the wait for the first message). The
+// list says which steps can, for this person, right now (`inline`).
+//
 // Words (title, why, button) live in messages/*.json under `Setup`,
 // keyed by the step id.
 // ============================================================
@@ -289,6 +294,21 @@ const STEPS: readonly StepDef[] = [
 
 const CONFIRMABLE = new Set<SetupStepId>(STEPS.filter((d) => d.confirmable).map((d) => d.id))
 
+/**
+ * The steps done without leaving the list (Fase 3), and when each one
+ * can be: connecting, inviting and accepting the funnel write to the
+ * CRM, so they are for who may (never in a suspended CRM); the test
+ * only watches, but has nothing to watch before WhatsApp is connected.
+ */
+const INLINE: Partial<
+  Record<SetupStepId, (c: { canWrite: boolean; waits: boolean; canConfirm: boolean }) => boolean>
+> = {
+  whatsapp: (c) => c.canWrite,
+  funil: (c) => c.canWrite && c.canConfirm,
+  equipe: (c) => c.canWrite,
+  teste: (c) => !c.waits,
+}
+
 export interface SetupStep {
   id: SetupStepId
   group: SetupGroup
@@ -299,6 +319,14 @@ export interface SetupStep {
   waitsFor: SetupStepId | null
   /** "Já está bom assim" is on offer right now. */
   canConfirm: boolean
+  /** This person can do it right here, without leaving the list. */
+  inline: boolean
+}
+
+/** The one funnel of the CRM, as the funnel step shows it for review. */
+export interface SetupFunnel {
+  name: string
+  stages: string[]
 }
 
 export interface SetupSummary {
@@ -319,6 +347,8 @@ export interface SetupSummary {
   showCard: boolean
   /** This person may leave steps for later, confirm and hide the list. */
   canManage: boolean
+  /** What "Conferir o funil" reviews; null when there is nothing to accept. */
+  funnel: SetupFunnel | null
   welcome: {
     status: WelcomeStatus
     /**
@@ -349,15 +379,22 @@ export function computeSetup(
   const canManage = hasMinRole(viewer.role, 'admin')
   const visible = all.filter((x) => viewer.viaAgency || hasMinRole(viewer.role, x.def.minRole))
 
-  const steps: SetupStep[] = visible.map(({ def, status }) => ({
-    id: def.id,
-    group: def.group,
-    status,
-    href: def.href,
-    minutes: def.minutes,
-    waitsFor: status === 'pending' && def.needs && !doneIds.has(def.needs) ? def.needs : null,
-    canConfirm: status !== 'done' && !!def.confirmable?.(signals),
-  }))
+  const canWrite = canManage && !viewer.readOnly
+  const steps: SetupStep[] = visible.map(({ def, status }) => {
+    const waitsFor =
+      status === 'pending' && def.needs && !doneIds.has(def.needs) ? def.needs : null
+    const canConfirm = status !== 'done' && !!def.confirmable?.(signals)
+    return {
+      id: def.id,
+      group: def.group,
+      status,
+      href: def.href,
+      minutes: def.minutes,
+      waitsFor,
+      canConfirm,
+      inline: INLINE[def.id]?.({ canWrite, waits: waitsFor !== null, canConfirm }) ?? false,
+    }
+  })
 
   const counted = steps.filter((s) => s.group === 'essencial' && s.status !== 'skipped')
   const pending = counted.filter((s) => s.status === 'pending')
@@ -375,6 +412,7 @@ export function computeSetup(
     showCard:
       (canManage || viewer.viaAgency) && !hidden && !resolved && state.essentialsDoneAt === null,
     canManage,
+    funnel: canManage ? signals.singlePipeline : null,
     welcome: {
       status: state.welcome.status,
       autoOpen:
@@ -384,6 +422,19 @@ export function computeSetup(
         !viewer.readOnly,
     },
   }
+}
+
+/**
+ * Where the list goes after a step is finished in place: the next
+ * essential still pending that can be done here too. Null when the
+ * rest needs another screen, or nothing is left.
+ */
+export function nextInlineStepId(steps: SetupStep[]): SetupStepId | null {
+  return (
+    steps.find(
+      (s) => s.group === 'essencial' && s.status === 'pending' && s.inline && s.waitsFor === null,
+    )?.id ?? null
+  )
 }
 
 // ------------------------------------------------------------

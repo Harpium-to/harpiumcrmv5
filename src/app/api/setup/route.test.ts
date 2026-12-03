@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from '@/lib/deals/default-pipeline'
+
 // ---------------------------------------------------------------------------
 // The first-steps list over HTTP.
 //
@@ -373,5 +375,48 @@ describe('with the welcome (migration 084)', () => {
     const { setup } = await (await patch({ action: 'skip', step: 'empresa' })).json()
     expect(setup.steps[0]).toMatchObject({ id: 'empresa', status: 'skipped' })
     expect(Object.keys(upserts[0]).some((k) => k.startsWith('welcome'))).toBe(false)
+  })
+})
+
+describe('steps done in the list (Fase 3)', () => {
+  // The funnel the CRM seeds by itself: there, and still to be looked at.
+  const FUNNEL = {
+    name: DEFAULT_PIPELINE_NAME,
+    stages: DEFAULT_PIPELINE_STAGES.map((stage) => stage.name),
+  }
+  const SEEDED = { ...NEW_CRM, whatsapp_connected: true, pipelines: 1, single_pipeline: FUNNEL }
+  /** The steps still to do that open in place. */
+  const toDoHere = (setup: { steps: { id: string; inline: boolean; status: string }[] }) =>
+    setup.steps.filter((s) => s.inline && s.status === 'pending').map((s) => s.id)
+
+  it('tells the owner which steps open in place, and brings the funnel to review', async () => {
+    signals = SEEDED
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual(['funil', 'equipe', 'teste'])
+    expect(setup.funnel).toEqual(FUNNEL)
+  })
+
+  it('an attendant only watches the test, and is not sent the funnel', async () => {
+    signals = SEEDED
+    caller = { id: 'user-ana', role: 'agent' }
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual(['teste'])
+    expect(setup.funnel).toBeNull()
+  })
+
+  it('in a suspended CRM nothing that writes opens in place', async () => {
+    signals = { ...SEEDED, whatsapp_connected: false }
+    caller = { id: 'user-dona', role: 'owner', status: 'suspended' }
+    const { setup } = await (await GET()).json()
+    expect(toDoHere(setup)).toEqual([])
+  })
+
+  it('accepting the funnel from the step ticks it, and the answer says what is next', async () => {
+    signals = SEEDED
+    const res = await patch({ action: 'confirm', step: 'funil' })
+    expect(res.status).toBe(200)
+    const { setup } = await res.json()
+    expect(setup.steps.find((s: { id: string }) => s.id === 'funil').status).toBe('done')
+    expect(toDoHere(setup)).toEqual(['equipe', 'teste'])
   })
 })
