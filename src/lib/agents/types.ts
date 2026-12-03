@@ -19,6 +19,20 @@ export type AgentStatus =
   | 'error'
 
 /** One agent, as stored. Mirrors the `agents` table. */
+/**
+ * Who an agent answers, by the contact's tags (090):
+ *   todos          — everyone (the default)
+ *   com_etiquetas  — only contacts with at least one of the tags
+ *   sem_etiquetas  — everyone except contacts with any of the tags
+ */
+export type AgentAudienceMode = 'todos' | 'com_etiquetas' | 'sem_etiquetas'
+
+export const AGENT_AUDIENCE_MODES: readonly AgentAudienceMode[] = [
+  'todos',
+  'com_etiquetas',
+  'sem_etiquetas',
+]
+
 export interface Agent {
   id: string
   accountId: string
@@ -58,7 +72,17 @@ export interface Agent {
   /** Takes any inbound no keyword matched. At most one per account. */
   isFallback: boolean
   isActive: boolean
-  maxRepliesPerConversation: number
+  /** null → no cap (090); the anti-loop rule still applies. */
+  maxRepliesPerConversation: number | null
+  /** Long replies go as up to 4 messages (090). */
+  splitReplies: boolean
+  /** Seconds the reply waits before going, 0–30 (090). */
+  replyDelaySeconds: number
+  /** "Digitando…" on the customer's WhatsApp meanwhile (090). */
+  showTyping: boolean
+  /** Who it answers, by the contact's tags (090). */
+  audienceMode: AgentAudienceMode
+  audienceTagIds: string[]
   /** Human this agent hands off to; null → the shared queue. */
   handoffAgentId: string | null
   createdAt: string

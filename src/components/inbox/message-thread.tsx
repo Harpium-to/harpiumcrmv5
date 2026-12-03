@@ -51,6 +51,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { AiPendingReply } from "./ai-pending-reply";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
@@ -1216,6 +1217,15 @@ export function MessageThread({
           </div>
         )}
       </div>
+
+      {/* The AI reply on its way (090): "escrevendo…", then the text
+          with "Envia em N s", Cancelar and Assumir. */}
+      <AiPendingReply
+        conversationId={conversation.id}
+        onTakenOver={() => {
+          if (user?.id) onAssignChange(conversation.id, user.id);
+        }}
+      />
 
       {/* AI auto-reply banner — take over an active bot, resume it
           after a handoff, and see why its last reply failed. Renders

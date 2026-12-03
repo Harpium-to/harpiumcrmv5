@@ -37,6 +37,9 @@ const config = {
   isActive: true,
   autoReplyEnabled: false,
   autoReplyMaxPerConversation: 5,
+  splitReplies: false,
+  replyDelaySeconds: 0,
+  showTyping: false,
   handoffAgentId: null,
   embeddingsApiKey: null,
 }

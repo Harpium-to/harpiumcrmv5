@@ -31,7 +31,7 @@ export const DEFAULT_HANDOFF_NOTICE =
  * → "…depois de 10 respostas (limite da conversa)." The default
  * (`model`) leaves the why out.
  */
-export type HandoffReason = 'model' | 'reply_cap'
+export type HandoffReason = 'model' | 'reply_cap' | 'reply_loop'
 
 export function buildHandoffSummary(args: {
   messages: ChatMessage[]
@@ -49,7 +49,12 @@ export function buildHandoffSummary(args: {
       ? 'sem responder'
       : `depois de ${replyCount} ${replyCount === 1 ? 'resposta' : 'respostas'}`
 
-  const why = reason === 'reply_cap' ? ' (limite da conversa)' : ''
+  const why =
+    reason === 'reply_cap'
+      ? ' (limite da conversa)'
+      : reason === 'reply_loop'
+        ? ' (respostas demais em poucos minutos: pode ser um robô do outro lado)'
+        : ''
 
   const base = `🤖 A IA passou a conversa para a equipe ${replies}${why}.`
 
@@ -82,6 +87,9 @@ export function buildHandoffNote(args: {
   const quote = lastCustomer ? `“${truncate(lastCustomer.content.trim(), 120)}”` : null
   if (reason === 'reply_cap') {
     return quote ? `Limite de respostas da IA · ${quote}` : 'Limite de respostas da IA'
+  }
+  if (reason === 'reply_loop') {
+    return quote ? `IA pausada: respostas demais seguidas · ${quote}` : 'IA pausada: respostas demais seguidas'
   }
   return quote
 }

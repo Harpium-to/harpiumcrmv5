@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { AGENT_COLUMNS, mapAgentRow } from '@/lib/agents/store'
+import { withAgentColumns, mapAgentRow } from '@/lib/agents/store'
 
 /**
  * What a copy inherits: the configuration, and nothing else.
@@ -130,18 +130,30 @@ export async function POST(
       values.handoff_team_id = handoff.handoff_team_id
     }
 
-    const { data, error } = await supabase
+    // How it delivers and who it answers (090), read apart like the
+    // handoff so a database without 090 still duplicates.
+    const { data: extras, error: extrasError } = await supabase
       .from('agents')
-      .insert({
-        ...values,
-        name,
-        account_id: accountId,
-        created_by: userId,
-        is_fallback: false,
-        is_active: false,
-      })
-      .select(AGENT_COLUMNS)
-      .single()
+      .select('split_replies, reply_delay_seconds, show_typing, audience_mode, audience_tag_ids')
+      .eq('id', id)
+      .eq('account_id', accountId)
+      .maybeSingle<Record<string, unknown>>()
+    if (!extrasError && extras) Object.assign(values, extras)
+
+    const { data, error } = await withAgentColumns((columns) =>
+      supabase
+        .from('agents')
+        .insert({
+          ...values,
+          name,
+          account_id: accountId,
+          created_by: userId,
+          is_fallback: false,
+          is_active: false,
+        })
+        .select(columns)
+        .single(),
+    )
 
     if (error) {
       console.error('[agents duplicate] insert error:', error)
@@ -151,7 +163,7 @@ export async function POST(
       )
     }
 
-    return NextResponse.json({ agent: mapAgentRow(data) }, { status: 201 })
+    return NextResponse.json({ agent: mapAgentRow(data as unknown as Parameters<typeof mapAgentRow>[0]) }, { status: 201 })
   } catch (err) {
     return toErrorResponse(err)
   }

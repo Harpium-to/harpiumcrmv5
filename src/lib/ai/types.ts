@@ -20,7 +20,14 @@ export interface AiConfig {
   systemPrompt: string | null
   isActive: boolean
   autoReplyEnabled: boolean
-  autoReplyMaxPerConversation: number
+  /** null → no cap (090); the anti-loop rule still applies. */
+  autoReplyMaxPerConversation: number | null
+  /** Long replies go as up to 4 messages (090). */
+  splitReplies: boolean
+  /** Seconds the reply waits before going, 0–30 (090). */
+  replyDelaySeconds: number
+  /** "Digitando…" on the customer's WhatsApp meanwhile (090). */
+  showTyping: boolean
   /** Where auto-reply hands a conversation off when the model bails: an
    *  agent's `auth.users.id`, or null to leave it unassigned (drop into
    *  the shared queue). */
