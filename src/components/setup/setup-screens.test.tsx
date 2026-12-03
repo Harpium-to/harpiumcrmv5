@@ -400,3 +400,24 @@ describe('doing a step without leaving the list (Fase 3)', () => {
     expect(html).not.toContain('href="/settings?tab=whatsapp"');
   });
 });
+
+describe("Ajuda › each person's welcome (Fase 4)", () => {
+  const FALLBACK = <p>passos escritos</p>;
+
+  it('an attendant can see theirs again', () => {
+    for (const person of ['seen', 'exempt', 'open'] as const) {
+      const html = render(context(NEW, { ...AGENT, person }), <SetupHelp fallback={FALLBACK} />);
+      expect(html).toContain('Ver as boas-vindas');
+      expect(html).toContain('href="/boas-vindas/equipe"');
+    }
+  });
+
+  it('not before migration 085, and not for who manages the CRM', () => {
+    expect(render(context(NEW, AGENT), <SetupHelp fallback={FALLBACK} />)).not.toContain(
+      'Ver as boas-vindas',
+    );
+    expect(
+      render(context(NEW, { ...OWNER, person: 'seen' }), <SetupHelp fallback={FALLBACK} />),
+    ).not.toContain('Ver as boas-vindas');
+  });
+});

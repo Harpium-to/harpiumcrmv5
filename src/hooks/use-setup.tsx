@@ -13,6 +13,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { PERSON_WELCOME_PATH } from "@/lib/setup/person";
 import {
   nextInlineStepId,
   type SetupAction,
@@ -31,8 +32,9 @@ import {
 // phone, say). Once there is nothing left to watch it stops asking.
 //
 // It is also what takes the owner of a new CRM to the welcome
-// questions on the first entry (Fase 2): the list knows where the
-// welcome stands, and says when it should open by itself.
+// questions on the first entry (Fase 2), and a new attendant to their
+// own three screens (Fase 4): the list knows where each welcome stands,
+// and says when one should open by itself.
 //
 // Since Fase 3 a step can be done without leaving the list: it opens
 // in place. Which one is open lives here, so the chip in the top bar
@@ -132,6 +134,12 @@ export function SetupProvider({
       // this for good — the server stops saying so.
       if (next.welcome?.autoOpen) {
         router.replace("/boas-vindas");
+        return;
+      }
+      // An attendant's (or a viewer's) first visit: three short screens
+      // about them and where things are (Fase 4). Once, per person.
+      if (next.person?.autoOpen) {
+        router.replace(PERSON_WELCOME_PATH);
         return;
       }
       // The card leaving the Painel with steps still open (the last one

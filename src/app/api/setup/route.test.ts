@@ -58,6 +58,12 @@ let welcomeMigrated = false
 let row: Row | null = null
 let upserts: Row[] = []
 let refuseWrites = false
+/**
+ * The caller's own row in account_members, as far as the person's welcome
+ * goes (085). 'before-085' = the columns do not exist yet.
+ */
+let member: Row | null | 'before-085' = { welcomed_at: null, welcome_exempt: true }
+let memberReads = 0
 
 function fakeSsrClient() {
   return {
@@ -86,6 +92,18 @@ function fakeSsrClient() {
       return { data: null, error: null }
     },
     from(table: string) {
+      if (table === 'account_members') {
+        memberReads += 1
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () =>
+            member === 'before-085'
+              ? { data: null, error: { code: '42703', message: 'column account_members.welcomed_at does not exist' } }
+              : { data: member, error: null },
+        }
+        return chain
+      }
       if (table !== 'account_setup') throw new Error(`unexpected table ${table}`)
       return {
         select: (columns: string) => ({
@@ -136,6 +154,8 @@ beforeEach(() => {
   row = null
   upserts = []
   refuseWrites = false
+  member = { welcomed_at: null, welcome_exempt: true }
+  memberReads = 0
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -418,5 +438,62 @@ describe('steps done in the list (Fase 3)', () => {
     const { setup } = await res.json()
     expect(setup.steps.find((s: { id: string }) => s.id === 'funil').status).toBe('done')
     expect(toDoHere(setup)).toEqual(['equipe', 'teste'])
+  })
+})
+
+describe('the person\'s own welcome (Fase 4)', () => {
+  const read = async () => {
+    const res = await GET()
+    expect(res.status).toBe(200)
+    return (await res.json()).setup.person as { status: string; autoOpen: boolean }
+  }
+
+  it('opens by itself for a new attendant and a new viewer', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-bia', role: 'agent' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: true })
+    caller = { id: 'user-leo', role: 'viewer' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: true })
+  })
+
+  it('never for the owner or an admin: they have the list', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-dona', role: 'owner' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+    caller = { id: 'user-gerente', role: 'admin' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+  })
+
+  it('never twice, and never for who was already in the CRM', async () => {
+    caller = { id: 'user-bia', role: 'agent' }
+    member = { welcomed_at: '2026-12-03T12:00:00Z', welcome_exempt: false }
+    expect(await read()).toEqual({ status: 'seen', autoOpen: false })
+    member = { welcomed_at: null, welcome_exempt: true }
+    expect(await read()).toEqual({ status: 'exempt', autoOpen: false })
+  })
+
+  it('never in a suspended CRM', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    caller = { id: 'user-bia', role: 'agent', status: 'suspended' }
+    expect(await read()).toEqual({ status: 'open', autoOpen: false })
+  })
+
+  it('the agency has no membership here, so no welcome — and nothing is read for it', async () => {
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    expect(await read()).toEqual({ status: 'unavailable', autoOpen: false })
+    expect(memberReads).toBe(0)
+  })
+
+  it('before migration 085 the list answers as before', async () => {
+    member = 'before-085'
+    caller = { id: 'user-bia', role: 'agent' }
+    expect(await read()).toEqual({ status: 'unavailable', autoOpen: false })
+  })
+
+  it('choices on the list carry it along too', async () => {
+    member = { welcomed_at: null, welcome_exempt: false }
+    const res = await patch({ action: 'skip', step: 'equipe' })
+    expect(res.status).toBe(200)
+    expect((await res.json()).setup.person).toEqual({ status: 'open', autoOpen: false })
   })
 })

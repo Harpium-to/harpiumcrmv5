@@ -1,7 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { avatarPathFromUrl, removeReplacedAvatar } from './avatars';
+import {
+  AVATAR_MAX_BYTES,
+  avatarPathFromUrl,
+  avatarProblem,
+  ProfileSaveError,
+  removeReplacedAvatar,
+  saveNameAndPhoto,
+} from './avatars';
 
 const BASE = 'https://proj.supabase.co';
 const url = (path: string) => `${BASE}/storage/v1/object/public/avatars/${path}`;
@@ -94,5 +101,111 @@ describe('removeReplacedAvatar', () => {
     const { db, remove } = fakeDb({ agentsError: { code: 'PGRST205' } });
     expect(await removeReplacedAvatar(db, url('u1/avatar-1.png'), null, { userId: 'u1' }, BASE)).toBe(true);
     expect(remove).toHaveBeenCalledOnce();
+  });
+});
+
+describe('avatarProblem', () => {
+  it('accepts the picture formats a browser shows, up to 2 MB', () => {
+    expect(avatarProblem({ type: 'image/png', size: 10 })).toBeNull();
+    expect(avatarProblem({ type: 'image/webp', size: AVATAR_MAX_BYTES })).toBeNull();
+  });
+
+  it('says what is wrong with anything else', () => {
+    expect(avatarProblem({ type: 'application/pdf', size: 10 })).toBe('type');
+    expect(avatarProblem({ type: 'image/heic', size: 10 })).toBe('type');
+    expect(avatarProblem({ type: 'image/jpeg', size: AVATAR_MAX_BYTES + 1 })).toBe('size');
+  });
+});
+
+/**
+ * A client that records what saving a profile does to storage and to
+ * the `profiles` row. Cleanup lookups find nothing else using a file.
+ */
+function profileDb(fail: { upload?: string; update?: string } = {}) {
+  const calls: string[] = [];
+  const remove = vi.fn(async (paths: string[]) => {
+    calls.push(`remove ${paths.join(',')}`);
+    return { data: [], error: null };
+  });
+  const upload = vi.fn(async (path: string) => {
+    calls.push(`upload ${path}`);
+    return { data: null, error: fail.upload ? { message: fail.upload } : null };
+  });
+  const updates: unknown[] = [];
+  const table = () => {
+    const result = { data: [], error: null };
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      neq: () => builder,
+      limit: () => builder,
+      update: (values: unknown) => {
+        updates.push(values);
+        calls.push('update');
+        return { eq: async () => ({ error: fail.update ? { message: fail.update } : null }) };
+      },
+      then: <T,>(resolve: (r: typeof result) => T) => Promise.resolve(resolve(result)),
+    };
+    return builder;
+  };
+  const db = {
+    from: table,
+    storage: {
+      from: () => ({ upload, remove, getPublicUrl: (path: string) => ({ data: { publicUrl: url(path) } }) }),
+    },
+  } as unknown as SupabaseClient;
+  return { db, calls, updates, upload, remove };
+}
+
+const photo = (name = 'eu.JPG', type = 'image/jpeg') => ({ name, type, size: 100 }) as unknown as File;
+
+describe('saveNameAndPhoto', () => {
+  it('saves only the name when no photo was picked, and keeps the photo', async () => {
+    const { db, updates, upload } = profileDb();
+    const saved = await saveNameAndPhoto(db, {
+      userId: 'u1',
+      name: 'Bia Souza',
+      photo: null,
+      currentAvatarUrl: url('u1/avatar-1.png'),
+    });
+    expect(saved).toBe(url('u1/avatar-1.png'));
+    expect(upload).not.toHaveBeenCalled();
+    expect(updates).toEqual([{ full_name: 'Bia Souza', avatar_url: url('u1/avatar-1.png') }]);
+  });
+
+  it('uploads the new photo under the person, then points the row at it', async () => {
+    const { db, calls, updates } = profileDb();
+    const saved = await saveNameAndPhoto(
+      db,
+      { userId: 'u1', name: 'Bia', photo: photo(), currentAvatarUrl: null },
+      () => 42,
+    );
+    expect(saved).toBe(url('u1/avatar-42.jpg'));
+    expect(calls.slice(0, 2)).toEqual(['upload u1/avatar-42.jpg', 'update']);
+    expect(updates).toEqual([{ full_name: 'Bia', avatar_url: url('u1/avatar-42.jpg') }]);
+  });
+
+  it('a failed upload saves nothing', async () => {
+    const { db, updates } = profileDb({ upload: 'bucket cheio' });
+    const err = await saveNameAndPhoto(db, {
+      userId: 'u1',
+      name: 'Bia',
+      photo: photo(),
+      currentAvatarUrl: null,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProfileSaveError);
+    expect((err as ProfileSaveError).stage).toBe('upload');
+    expect(updates).toEqual([]);
+  });
+
+  it('a failed save takes the new file back out', async () => {
+    const { db, remove } = profileDb({ update: 'sem permissão' });
+    const err = await saveNameAndPhoto(
+      db,
+      { userId: 'u1', name: 'Bia', photo: photo('a.png', 'image/png'), currentAvatarUrl: null },
+      () => 7,
+    ).catch((e: unknown) => e);
+    expect((err as ProfileSaveError).stage).toBe('save');
+    expect(remove).toHaveBeenCalledWith(['u1/avatar-7.png']);
   });
 });

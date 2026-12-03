@@ -5,7 +5,11 @@ import { toast } from 'sonner';
 import { Loader2, Upload, Trash2, Mail, CircleAlert } from 'lucide-react';
 
 import { createClient } from '@/lib/supabase/client';
-import { removeReplacedAvatar, removeUploadedAvatar } from '@/lib/storage/avatars';
+import {
+  avatarProblem,
+  removeReplacedAvatar,
+  removeUploadedAvatar,
+} from '@/lib/storage/avatars';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,13 +23,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useTranslations } from 'next-intl';
 import { SettingsPanelHead } from './settings-panel-head';
 
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-const ALLOWED_MIME = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-]);
 
 // Rough email shape check — the real validator is Supabase Auth, which
 // rejects anything malformed when we call updateUser({ email }). We
@@ -72,13 +69,15 @@ export function ProfileForm() {
     e.target.value = ''; // reset so the same file can be re-picked
     if (!file) return;
 
-    if (!ALLOWED_MIME.has(file.type)) {
+    // The same limits as the attendant's welcome (lib/storage/avatars).
+    const problem = avatarProblem(file);
+    if (problem === 'type') {
       toast.error(t('unsupportedImage'), {
         description: t('unsupportedImageDesc'),
       });
       return;
     }
-    if (file.size > MAX_AVATAR_BYTES) {
+    if (problem === 'size') {
       toast.error(t('imageTooLarge'), {
         description: t('imageTooLargeDesc'),
       });

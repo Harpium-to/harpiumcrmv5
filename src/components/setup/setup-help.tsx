@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { CheckCircle2 } from "lucide-react";
 
 import { useSetup } from "@/hooks/use-setup";
+import { PERSON_WELCOME_PATH } from "@/lib/setup/person";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 import { LazySetupStepPanel } from "./setup-step-panel-lazy";
@@ -29,6 +30,7 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
   const more = setup.steps.filter((s) => s.group === "recomendado");
   const open = essentials.filter((s) => s.status !== "skipped");
   const welcome = setup.welcome?.status;
+  const person = setup.person?.status;
 
   return (
     <div className="space-y-4">
@@ -89,6 +91,20 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
           </span>
           <Link href="/boas-vindas" className={buttonVariants({ size: "sm", variant: "outline" })}>
             {welcome === "done" ? t("welcomeRedoAction") : t("welcomeExemptAction")}
+          </Link>
+        </div>
+      ) : null}
+
+      {/* Each person's own welcome (Fase 4), to see again: for the people
+          it is made for, once there is one for them here. */}
+      {!setup.canManage && (person === "seen" || person === "exempt" || person === "open") ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-foreground/5 px-3.5 py-2.5 text-sm text-muted-foreground">
+          <span className="min-w-0 flex-1">{t("personWelcome")}</span>
+          <Link
+            href={PERSON_WELCOME_PATH}
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+          >
+            {t("personWelcomeAction")}
           </Link>
         </div>
       ) : null}

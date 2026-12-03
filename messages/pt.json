@@ -391,7 +391,7 @@
       },
       "loading": "Carregando contatos...",
       "noContactsMatch": "Nenhum contato corresponde aos seus filtros.",
-      "noContactsYet": "Nenhum contato ainda.",
+      "noContactsYet": "Nenhum contato ainda. Quem mandar mensagem no WhatsApp aparece aqui sozinho.",
       "addFirstContact": "Adicione seu primeiro contato",
       "unnamed": "Sem nome",
       "editAction": "Editar",
@@ -2495,7 +2495,9 @@
       "arrivedBody": "A mensagem já está na Caixa de entrada. É assim que cada cliente vai aparecer para você.",
       "openConversation": "Abrir a conversa",
       "openInbox": "Abrir a Caixa de entrada"
-    }
+    },
+    "personWelcome": "Quer rever seu nome, o “Receber conversas” e onde fica cada coisa?",
+    "personWelcomeAction": "Ver as boas-vindas"
   },
   "Welcome": {
     "pageTitle": "Boas-vindas",
@@ -2614,6 +2616,72 @@
       "privacy": "A agência vê: {level}",
       "privacyChange": "Alterar",
       "start": "Começar"
+    },
+    "person": {
+      "skip": "Pular",
+      "progress": "Passo {step} de {total}",
+      "finish": "Ir para a Caixa de entrada",
+      "finishViewer": "Ir para o Painel",
+      "you": {
+        "title": "Boas-vindas ao CRM {crm}",
+        "lead": "Comece por você: é assim que a equipe vai te ver nas conversas e nas transferências.",
+        "nameLabel": "Seu nome",
+        "nameHint": "Pode ser só o primeiro nome.",
+        "addPhoto": "Pôr uma foto",
+        "changePhoto": "Trocar a foto",
+        "photoHint": "Opcional. PNG, JPG, WEBP ou GIF, até 2 MB.",
+        "photoType": "Use uma imagem PNG, JPG, WEBP ou GIF.",
+        "photoSize": "A foto passa de 2 MB. Escolha uma menor.",
+        "nameRequired": "Escreva seu nome para continuar."
+      },
+      "receive": {
+        "title": "Receber conversas",
+        "lead": "Quando chega uma conversa nova, o CRM passa para quem está recebendo, um de cada vez.",
+        "leadViewer": "Você entrou como visualizador: acompanha o CRM sem precisar atender.",
+        "switch": "Quero receber conversas",
+        "on": "Ligado: as conversas novas também chegam para você.",
+        "off": "Desligado: você fica fora do rodízio e não recebe conversas novas.",
+        "pause": "Vai sair para o almoço? Pause e volte pelo menu da sua foto, no canto de cima.",
+        "readOnly": "Este CRM está suspenso: por enquanto nada pode ser mudado.",
+        "viewerSees": "Você vê as conversas, os leads e o funil, mas não responde nem muda nada.",
+        "viewerAsk": "Se precisar atender, peça ao proprietário ou a um administrador do CRM para mudar seu acesso."
+      },
+      "places": {
+        "title": "Onde fica cada coisa",
+        "lead": "Três lugares para o dia a dia, todos no menu à esquerda.",
+        "inbox": {
+          "name": "Caixa de entrada",
+          "body": "Onde você responde as conversas do WhatsApp. As que são suas ficam em “Minhas”.",
+          "bodyViewer": "Onde ficam as conversas do WhatsApp. Você acompanha; quem responde é a equipe."
+        },
+        "leads": {
+          "name": "Leads",
+          "body": "Quem chegou pelos anúncios e formulários, com o que a pessoa preencheu."
+        },
+        "funnel": {
+          "name": "Funis",
+          "body": "Os negócios em andamento, etapa por etapa. Arraste o card quando a negociação avança.",
+          "bodyViewer": "Os negócios em andamento, etapa por etapa."
+        },
+        "menu": "No celular, o menu abre pelo botão no canto de cima.",
+        "extension": "Atende pelo WhatsApp Web? A extensão do Chrome mostra o CRM ao lado da conversa.",
+        "extensionAction": "Instalar a extensão"
+      }
+    }
+  },
+  "EmptyState": {
+    "inbox": {
+      "connectTitle": "Conecte o WhatsApp para as conversas aparecerem aqui.",
+      "connectAction": "Conectar o WhatsApp",
+      "connectAsk": "Peça ao proprietário ou a um administrador do CRM para conectar o WhatsApp.",
+      "emptyTitle": "Nenhuma conversa ainda.",
+      "emptyBody": "Quando um cliente mandar mensagem, a conversa aparece aqui sozinha. Para falar primeiro, use Nova conversa."
+    },
+    "leads": {
+      "title": "Nenhum lead recebido ainda.",
+      "body": "Os leads chegam aqui sozinhos — dos anúncios do Facebook e do Instagram, do Google ou de um formulário — assim que uma origem estiver conectada.",
+      "action": "Conectar uma origem",
+      "ask": "Quem conecta as origens é o proprietário ou um administrador do CRM."
     }
   }
 }

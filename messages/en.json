@@ -391,7 +391,7 @@
       },
       "loading": "Loading contacts...",
       "noContactsMatch": "No contacts match your filters.",
-      "noContactsYet": "No contacts yet.",
+      "noContactsYet": "No contacts yet. Anyone who messages you on WhatsApp shows up here on their own.",
       "addFirstContact": "Add your first contact",
       "unnamed": "Unnamed",
       "editAction": "Edit",
@@ -2495,7 +2495,9 @@
       "arrivedBody": "The message is already in the Inbox. This is how each customer will show up for you.",
       "openConversation": "Open the conversation",
       "openInbox": "Open the Inbox"
-    }
+    },
+    "personWelcome": "Want to go over your name, “Receive conversations” and where everything is again?",
+    "personWelcomeAction": "See the welcome"
   },
   "Welcome": {
     "pageTitle": "Welcome",
@@ -2614,6 +2616,72 @@
       "privacy": "The agency sees: {level}",
       "privacyChange": "Change",
       "start": "Start"
+    },
+    "person": {
+      "skip": "Skip",
+      "progress": "Step {step} of {total}",
+      "finish": "Go to the Inbox",
+      "finishViewer": "Go to the Dashboard",
+      "you": {
+        "title": "Welcome to the {crm} CRM",
+        "lead": "Start with you: this is how the team will see you in conversations and transfers.",
+        "nameLabel": "Your name",
+        "nameHint": "Your first name is enough.",
+        "addPhoto": "Add a photo",
+        "changePhoto": "Change photo",
+        "photoHint": "Optional. PNG, JPG, WEBP or GIF, up to 2 MB.",
+        "photoType": "Use a PNG, JPG, WEBP or GIF image.",
+        "photoSize": "The photo is over 2 MB. Pick a smaller one.",
+        "nameRequired": "Type your name to continue."
+      },
+      "receive": {
+        "title": "Receive conversations",
+        "lead": "When a new conversation arrives, the CRM hands it to whoever is receiving, one at a time.",
+        "leadViewer": "You joined as a viewer: you follow the CRM without answering.",
+        "switch": "I want to receive conversations",
+        "on": "On: new conversations come to you too.",
+        "off": "Off: you're out of the rotation and won't get new conversations.",
+        "pause": "Stepping out for lunch? Pause and come back from your photo menu, at the top.",
+        "readOnly": "This CRM is suspended: nothing can be changed for now.",
+        "viewerSees": "You see the conversations, the leads and the pipeline, but you don't reply or change anything.",
+        "viewerAsk": "If you need to answer, ask the owner or an admin of the CRM to change your access."
+      },
+      "places": {
+        "title": "Where everything is",
+        "lead": "Three places for everyday work, all in the menu on the left.",
+        "inbox": {
+          "name": "Inbox",
+          "body": "Where you answer WhatsApp conversations. Yours are under “Mine”.",
+          "bodyViewer": "Where the WhatsApp conversations are. You follow along; the team answers."
+        },
+        "leads": {
+          "name": "Leads",
+          "body": "People who came from ads and forms, with what they filled in."
+        },
+        "funnel": {
+          "name": "Pipelines",
+          "body": "Deals in progress, stage by stage. Drag the card when the deal moves on.",
+          "bodyViewer": "Deals in progress, stage by stage."
+        },
+        "menu": "On a phone, the menu opens from the button at the top.",
+        "extension": "Working on WhatsApp Web? The Chrome extension shows the CRM next to the chat.",
+        "extensionAction": "Install the extension"
+      }
+    }
+  },
+  "EmptyState": {
+    "inbox": {
+      "connectTitle": "Connect WhatsApp for conversations to show up here.",
+      "connectAction": "Connect WhatsApp",
+      "connectAsk": "Ask the owner or an admin of the CRM to connect WhatsApp.",
+      "emptyTitle": "No conversations yet.",
+      "emptyBody": "When a customer sends a message, the conversation shows up here on its own. To talk first, use New conversation."
+    },
+    "leads": {
+      "title": "No leads received yet.",
+      "body": "Leads arrive here on their own — from Facebook and Instagram ads, Google or a form — as soon as a source is connected.",
+      "action": "Connect a source",
+      "ask": "Sources are connected by the owner or an admin of the CRM."
     }
   }
 }

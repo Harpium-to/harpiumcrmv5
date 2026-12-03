@@ -137,7 +137,8 @@ describe('084 — which CRMs get the welcome', () => {
       [old],
     )
     expect(row).toEqual({ skipped: ['equipe'], welcome_exempt: true })
-  })
+    // Builds a database of its own, migration by migration.
+  }, 120_000)
 })
 
 describe('084 — opening hours', () => {

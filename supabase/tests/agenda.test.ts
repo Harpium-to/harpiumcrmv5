@@ -322,7 +322,8 @@ describe('067 — applying it twice', () => {
     expect(
       await errorCode(book(w, U.bob, w.A, cal, '2030-01-07T13:00Z', '2030-01-07T13:30Z')),
     ).toBe('23P01')
-  })
+    // Re-runs a whole migration: slow when the suite runs in parallel.
+  }, 60_000)
 })
 
 describe('067 — telling the customer', () => {

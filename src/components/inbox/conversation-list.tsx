@@ -46,6 +46,11 @@ interface ConversationListProps {
   resyncToken?: number;
   /** Shown next to the search box (the inbox's "Nova conversa" button). */
   headerAction?: ReactNode;
+  /**
+   * Shown when this CRM has no conversation at all (not when a search
+   * or a filter hides them): what to do so the first one arrives.
+   */
+  emptyState?: ReactNode;
 }
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
@@ -97,6 +102,7 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
   headerAction,
+  emptyState,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
@@ -624,6 +630,8 @@ export function ConversationList({
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
+        ) : conversations.length === 0 && emptyState ? (
+          emptyState
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
             <p className="text-sm text-muted-foreground">{t("noConversations")}</p>

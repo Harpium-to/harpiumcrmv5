@@ -117,3 +117,80 @@ export async function removeUploadedAvatar(db: SupabaseClient, path: string): Pr
   const { error } = await db.storage.from(AVATAR_BUCKET).remove([path]);
   if (error) console.warn('[avatars] could not remove unsaved upload:', error.message);
 }
+
+// ============================================================
+// A person's photo: what it may be and how it is saved. Shared by
+// Configurações › Seu perfil and the attendant's welcome, so the two
+// never disagree on what a valid photo is.
+// ============================================================
+
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+export const AVATAR_MIME: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+/** Why a picked file cannot be a photo, or null when it can. */
+export function avatarProblem(file: { type: string; size: number }): 'type' | 'size' | null {
+  if (!AVATAR_MIME.has(file.type)) return 'type';
+  if (file.size > AVATAR_MAX_BYTES) return 'size';
+  return null;
+}
+
+/** Which half of saving a person's name and photo failed. */
+export class ProfileSaveError extends Error {
+  constructor(
+    readonly stage: 'upload' | 'save',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ProfileSaveError';
+  }
+}
+
+/**
+ * Save a person's own name and, when one was picked, a new photo.
+ * Upload first, then the row, then the old file: a failed save never
+ * leaves the new file behind, and the old one is only removed once the
+ * row points elsewhere. Returns the photo's URL as it now stands.
+ */
+export async function saveNameAndPhoto(
+  db: SupabaseClient,
+  input: {
+    userId: string;
+    name: string;
+    /** A newly picked file; null keeps the photo as it is. */
+    photo: File | null;
+    currentAvatarUrl: string | null;
+  },
+  now: () => number = Date.now,
+): Promise<string | null> {
+  let avatarUrl = input.currentAvatarUrl;
+  let uploadedPath: string | null = null;
+
+  if (input.photo) {
+    const ext = input.photo.name.split('.').pop()?.toLowerCase() || 'png';
+    const path = `${input.userId}/avatar-${now()}.${ext}`;
+    const { error } = await db.storage.from(AVATAR_BUCKET).upload(path, input.photo, {
+      cacheControl: '3600',
+      upsert: true,
+      contentType: input.photo.type,
+    });
+    if (error) throw new ProfileSaveError('upload', error.message);
+    uploadedPath = path;
+    avatarUrl = db.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+  }
+
+  const { error } = await db
+    .from('profiles')
+    .update({ full_name: input.name, avatar_url: avatarUrl })
+    .eq('user_id', input.userId);
+  if (error) {
+    if (uploadedPath) void removeUploadedAvatar(db, uploadedPath);
+    throw new ProfileSaveError('save', error.message);
+  }
+  void removeReplacedAvatar(db, input.currentAvatarUrl, avatarUrl, { userId: input.userId });
+  return avatarUrl;
+}

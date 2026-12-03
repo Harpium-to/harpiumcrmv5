@@ -38,6 +38,7 @@
 import { hasMinRole, type AccountRole } from '@/lib/auth/roles'
 import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from '@/lib/deals/default-pipeline'
 
+import { personWelcomeAutoOpen, type PersonWelcomeStatus } from './person'
 import {
   EMPTY_WELCOME_ANSWERS,
   parseWelcomeAnswers,
@@ -117,6 +118,11 @@ export interface SetupViewer {
   viaAgency: boolean
   /** A suspended CRM: nothing can be saved, so nothing opens by itself. */
   readOnly?: boolean
+  /**
+   * Where this person's own welcome stands (./person.ts, migration
+   * 085). Absent reads as "unavailable": there is none to show.
+   */
+  person?: PersonWelcomeStatus
 }
 
 interface StepDef {
@@ -357,6 +363,15 @@ export interface SetupSummary {
      */
     autoOpen: boolean
   }
+  /**
+   * The person's own welcome (Fase 4): three screens for whoever comes
+   * in as an attendant or a viewer. `autoOpen` takes them there on the
+   * first visit, once.
+   */
+  person: {
+    status: PersonWelcomeStatus
+    autoOpen: boolean
+  }
 }
 
 export function computeSetup(
@@ -420,6 +435,10 @@ export function computeSetup(
         viewer.role === 'owner' &&
         !viewer.viaAgency &&
         !viewer.readOnly,
+    },
+    person: {
+      status: viewer.person ?? 'unavailable',
+      autoOpen: personWelcomeAutoOpen(viewer.person ?? 'unavailable', viewer),
     },
   }
 }

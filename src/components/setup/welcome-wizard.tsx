@@ -20,6 +20,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 
 import { SetupProgress } from "./setup-steps";
+import { WelcomeMain as Main, WelcomeShell as Shell } from "./welcome-shell";
 import { WelcomeQuestion } from "./welcome-questions";
 import { WelcomeSummary } from "./welcome-summary";
 
@@ -301,31 +302,5 @@ export function WelcomeWizard() {
         </form>
       </Main>
     </Shell>
-  );
-}
-
-/** The full screen: a thin top row and the question in the middle. */
-function Shell({ action, children }: { action?: React.ReactNode; children: React.ReactNode }) {
-  const t = useTranslations("Welcome");
-  return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-5">
-        <span className="text-sm font-medium text-muted-foreground">{t("eyebrow")}</span>
-        {action}
-      </header>
-      {children}
-    </div>
-  );
-}
-
-function Main({ wide = false, children }: { wide?: boolean; children: React.ReactNode }) {
-  return (
-    <main
-      className={`mx-auto flex w-full flex-1 flex-col justify-center px-5 py-8 sm:py-12 ${
-        wide ? "max-w-2xl" : "max-w-xl"
-      }`}
-    >
-      {children}
-    </main>
   );
 }

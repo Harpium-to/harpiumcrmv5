@@ -784,3 +784,29 @@ describe('doing a step without leaving the list (Fase 3)', () => {
     })
   })
 })
+
+describe("each person's own welcome rides on the list (Fase 4)", () => {
+  it('a new attendant or viewer is taken to it', () => {
+    expect(computeSetup(NEW, state(), { ...AGENT, person: 'open' }).person).toEqual({
+      status: 'open',
+      autoOpen: true,
+    })
+    expect(computeSetup(NEW, state(), { ...VIEWER, person: 'open' }).person.autoOpen).toBe(true)
+  })
+
+  it('the owner gets the questions instead, never both', () => {
+    const s = computeSetup(NEW, state(), { ...OWNER, person: 'open' })
+    expect(s.person.autoOpen).toBe(false)
+  })
+
+  it('no status reads as none: the list does not depend on 085', () => {
+    expect(computeSetup(NEW, state(), AGENT).person).toEqual({ status: 'unavailable', autoOpen: false })
+  })
+
+  it('does not change what the list shows', () => {
+    const without = computeSetup(NEW, state(), AGENT)
+    const withIt = computeSetup(NEW, state(), { ...AGENT, person: 'open' })
+    expect(withIt.steps).toEqual(without.steps)
+    expect(withIt.showCard).toBe(without.showCard)
+  })
+})
