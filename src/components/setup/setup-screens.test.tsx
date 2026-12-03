@@ -421,3 +421,42 @@ describe("Ajuda › each person's welcome (Fase 4)", () => {
     ).not.toContain('Ver as boas-vindas');
   });
 });
+
+describe('"Pedir ajuda da agência" (Fase 5)', () => {
+  const steps = (viewer: SetupViewer) => {
+    const setup = computeSetup(NEW, EMPTY_SETUP_STATE, viewer);
+    return render(
+      context(null),
+      <SetupSteps
+        steps={setup.steps.filter((s) => s.group === 'essencial')}
+        canManage={setup.canManage}
+        saving={null}
+        onAct={() => {}}
+        help={setup.help}
+      />,
+    );
+  };
+
+  it('the owner can ask on each pending step; a step already asked about says so', () => {
+    const html = steps({ ...OWNER, help: { available: true, asked: ['whatsapp'] } });
+    expect(html).toContain('Pedido enviado à agência');
+    // whatsapp is asked; equipe, funil and empresa are not.
+    expect(html.match(/Pedir ajuda da agência/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('before migration 086, for an attendant and for the agency there is no button', () => {
+    expect(steps(OWNER)).not.toContain('Pedir ajuda da agência');
+    expect(steps({ ...AGENT, help: { available: true, asked: [] } })).not.toContain(
+      'Pedir ajuda da agência',
+    );
+    expect(
+      steps({ role: 'admin', viaAgency: true, help: { available: true, asked: [] } }),
+    ).not.toContain('Pedir ajuda da agência');
+  });
+
+  it('in a suspended CRM nobody is offered to ask', () => {
+    expect(
+      steps({ ...OWNER, readOnly: true, help: { available: true, asked: [] } }),
+    ).not.toContain('Pedir ajuda da agência');
+  });
+});

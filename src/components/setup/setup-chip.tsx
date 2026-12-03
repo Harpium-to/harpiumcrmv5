@@ -57,6 +57,7 @@ export function SetupChip({ className }: { className?: string }) {
           // No room here to do a step: its button opens it on the Painel.
           onOpen={setOpenStep}
           dense
+          help={setup.help}
         />
         <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-xs">
           <Link

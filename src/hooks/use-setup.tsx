@@ -220,6 +220,12 @@ export function SetupProvider({
         if (!res.ok || !json?.setup) throw new Error(json?.error ?? t("saveError"));
         const next = json.setup;
         accept(next);
+        // Asking the agency for help leaves the step as it was, open or
+        // not: the person may still try it while the agency answers.
+        if (action.type === "help") {
+          toast.success(t("helpSent"));
+          return;
+        }
         // Acted on the step that was open: accepting it goes on to the
         // next one, leaving it for later just closes it. Hiding the
         // list closes whatever was open in it.

@@ -179,6 +179,8 @@ export type AlertKind =
   | 'overdue'
   | 'team_queue'
   | 'radar'
+  /** The client asked for help with a first step (086; ./primeiros-passos.ts). */
+  | 'help_request'
 
 export interface CrmAlert {
   kind: AlertKind

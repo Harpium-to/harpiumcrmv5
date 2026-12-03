@@ -100,6 +100,7 @@ export function SetupCard() {
           openId={openStep}
           onOpen={setOpenStep}
           panel={(step) => <LazySetupStepPanel step={step} />}
+          help={setup.help}
         />
       </div>
 
@@ -110,7 +111,7 @@ export function SetupCard() {
           open={laterOpen}
           onToggle={() => setLaterOpen((o) => !o)}
         >
-          <SetupSteps steps={later} canManage={setup.canManage} saving={saving} onAct={act} />
+          <SetupSteps steps={later} canManage={setup.canManage} saving={saving} onAct={act} help={setup.help} />
         </Fold>
       ) : null}
 
@@ -121,7 +122,7 @@ export function SetupCard() {
           open={moreOpen}
           onToggle={() => setMoreOpen((o) => !o)}
         >
-          <SetupSteps steps={more} canManage={setup.canManage} saving={saving} onAct={act} />
+          <SetupSteps steps={more} canManage={setup.canManage} saving={saving} onAct={act} help={setup.help} />
         </Fold>
       ) : null}
 

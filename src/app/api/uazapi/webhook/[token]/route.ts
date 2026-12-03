@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server'
 
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { dispatchInboundToEngines } from '@/lib/channels/inbound-dispatch'
+import { refreshContactAvatars } from '@/lib/contacts/avatar'
 import { resolveWhatsAppProvider } from '@/lib/channels/whatsapp-route'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { parseUazapiConnection, parseUazapiInbound } from '@/lib/uazapi/parse'
@@ -113,6 +114,7 @@ export async function POST(
   after(async () => {
     // Bots answer only when replies leave through this connection.
     const provider = await resolveWhatsAppProvider(admin, accountId)
+    const contactIds: string[] = []
     for (const msg of messages) {
       try {
         const stored = await ingestUazapiInbound(
@@ -125,6 +127,7 @@ export async function POST(
               : undefined,
           },
         )
+        if (stored) contactIds.push(stored.contactId)
         if (!stored || msg.fromMe || provider !== 'uazapi') continue
         await dispatchInboundToEngines({
           accountId,
@@ -141,6 +144,11 @@ export async function POST(
       } catch (err) {
         console.error('[uazapi webhook] ingest failed:', err)
       }
+    }
+    // Last, so it never holds up a reply: the person's WhatsApp picture,
+    // at most once a week per contact (087, src/lib/contacts/avatar.ts).
+    if (srv && contactIds.length > 0) {
+      await refreshContactAvatars(admin, accountId, srv, contactIds)
     }
   })
 

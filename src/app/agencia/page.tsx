@@ -29,6 +29,12 @@ import { PeriodTabs } from './ui'
 import { PlatformSettings } from './platform-settings'
 import { CrmTable } from './crm-table'
 import { loadWhatsAppStatuses } from '@/lib/agencia/whatsapp'
+import {
+  loadRequesterNames,
+  loadSetupProgress,
+  readyToActivate,
+} from '@/lib/agencia/primeiros-passos'
+import { HelpRequestsList, ReadyToActivateList, helpItems } from './setup-sections'
 
 // Reads live account data through the service role on every request.
 export const dynamic = 'force-dynamic'
@@ -43,8 +49,8 @@ export default async function AgenciaHomePage({
   const filters = parsePanelFilters(sp)
   // Defence in depth: the layout already gated, but a page can execute
   // even as the layout redirects, so we re-verify and get the client.
-  const { admin, role } = await requireAgencia()
-  const [accounts, rawOverview, pendingSignups, platform, usage, access, whatsapp] =
+  const { admin, role, userId } = await requireAgencia()
+  const [accounts, rawOverview, pendingSignups, platform, usage, access, whatsapp, setup] =
     await Promise.all([
       listAccountsOverview(admin),
       getAgencyOverview(admin, windowDays),
@@ -53,10 +59,18 @@ export default async function AgenciaHomePage({
       loadPlatformUsage(admin),
       loadConsentLevels(admin),
       loadWhatsAppStatuses(admin),
+      // Primeiros passos (086): null before it, and the panel is as it was.
+      loadSetupProgress(admin),
     ])
 
   const now = new Date()
-  const allRows = buildPanelRows(accounts, usage, access, now)
+  const allRows = buildPanelRows(accounts, usage, access, now, setup)
+  // Someone is waiting on the agency: the requests come first of all.
+  const help = helpItems(allRows, await loadRequesterNames(admin, setup?.values() ?? []))
+  const ready = allRows.filter((r) => readyToActivate(r.status, r.setup))
+  const canActivate = (accountId: string) =>
+    role === 'super_admin' ||
+    (role === 'manager' && allRows.find((r) => r.id === accountId)?.managerUserId === userId)
   const rows = applyPanelFilters(allRows, filters)
   const totals = panelTotals(allRows)
   const { most, least } = usageExtremes(allRows)
@@ -142,6 +156,20 @@ export default async function AgenciaHomePage({
         <Tile label="Mensagens (7 dias)" value={usage ? totals.messages7d : '—'} />
         <Tile label="Ganhos (30 dias)" value={formatAmount(usage ? totals.wonValue30d : overview.wonDealValue30d)} />
       </div>
+
+      {/* Pedidos de ajuda (Primeiros passos, Fase 5) */}
+      {help.length > 0 && (
+        <Section title={`Pedidos de ajuda · ${help.length}`}>
+          <HelpRequestsList items={help} />
+        </Section>
+      )}
+
+      {/* Prontos para virar Ativo */}
+      {ready.length > 0 && (
+        <Section title={`Prontos para ativar · ${ready.length}`}>
+          <ReadyToActivateList rows={ready} canActivate={canActivate} />
+        </Section>
+      )}
 
       {/* Aguardando liberação */}
       {pendingSignups.length > 0 && (

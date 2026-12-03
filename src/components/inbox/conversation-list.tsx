@@ -726,6 +726,7 @@ export function ConversationItem({
           <img
             src={contact.avatar_url}
             alt={displayName}
+            loading="lazy"
             className="h-10 w-10 rounded-full object-cover"
           />
         ) : (

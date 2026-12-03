@@ -64,13 +64,21 @@ let refuseWrites = false
  */
 let member: Row | null | 'before-085' = { welcomed_at: null, welcome_exempt: true }
 let memberReads = 0
+/** false = migration 086 (help requests) is not applied. */
+let helpMigrated = true
+/** Open requests of this CRM (setup_help_requests). */
+let helpRows: Row[] = []
+/** What account_setup_request_help() was asked. */
+let helpCalls: Row[] = []
+/** An error account_setup_request_help() answers with. */
+let helpError: Row | null = null
 
 function fakeSsrClient() {
   return {
     auth: {
       getUser: async () => ({ data: { user: caller ? { id: caller.id } : null }, error: null }),
     },
-    rpc: async (fn: string) => {
+    rpc: async (fn: string, args: Row = {}) => {
       if (fn === 'current_account_context') {
         if (!caller) return { data: null, error: null }
         return {
@@ -83,6 +91,13 @@ function fakeSsrClient() {
           },
           error: null,
         }
+      }
+      if (fn === 'account_setup_request_help') {
+        if (!helpMigrated) return { data: null, error: { code: 'PGRST202', message: 'function not found' } }
+        if (helpError) return { data: null, error: helpError }
+        helpCalls.push(args)
+        if (!helpRows.some((h) => h.step === args.p_step)) helpRows.push({ step: args.p_step })
+        return { data: '2026-12-03T12:00:00Z', error: null }
       }
       if (fn === 'account_setup_signals') {
         return migrated
@@ -101,6 +116,17 @@ function fakeSsrClient() {
             member === 'before-085'
               ? { data: null, error: { code: '42703', message: 'column account_members.welcomed_at does not exist' } }
               : { data: member, error: null },
+        }
+        return chain
+      }
+      if (table === 'setup_help_requests') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          is: async () =>
+            helpMigrated
+              ? { data: helpRows, error: null }
+              : { data: null, error: { code: 'PGRST205', message: 'table not found' } },
         }
         return chain
       }
@@ -156,6 +182,10 @@ beforeEach(() => {
   refuseWrites = false
   member = { welcomed_at: null, welcome_exempt: true }
   memberReads = 0
+  helpMigrated = true
+  helpRows = []
+  helpCalls = []
+  helpError = null
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -495,5 +525,64 @@ describe('the person\'s own welcome (Fase 4)', () => {
     const res = await patch({ action: 'skip', step: 'equipe' })
     expect(res.status).toBe(200)
     expect((await res.json()).setup.person).toEqual({ status: 'open', autoOpen: false })
+  })
+})
+
+describe('asking the agency for help (Fase 5)', () => {
+  const help = async () => ((await (await GET()).json()) as { setup: { help: unknown } }).setup.help
+
+  it('the owner may ask; the steps already asked about come along', async () => {
+    expect(await help()).toEqual({ canAsk: true, asked: [] })
+    helpRows = [{ step: 'whatsapp' }, { step: 'not-a-step' }]
+    expect(await help()).toEqual({ canAsk: true, asked: ['whatsapp'] })
+  })
+
+  it('an attendant, the agency itself and a suspended CRM are not offered to ask', async () => {
+    caller = { id: 'user-bia', role: 'agent' }
+    expect(await help()).toMatchObject({ canAsk: false })
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    expect(await help()).toMatchObject({ canAsk: false })
+    caller = { id: 'user-dona', role: 'owner', status: 'suspended' }
+    expect(await help()).toMatchObject({ canAsk: false })
+  })
+
+  it('before migration 086 nobody is offered to ask, and the list carries on', async () => {
+    helpMigrated = false
+    const res = await GET()
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.setup.help).toEqual({ canAsk: false, asked: [] })
+    expect(json.setup.total).toBeGreaterThan(0)
+  })
+
+  it('asking sends the step, changes nothing on the list, and answers with it asked', async () => {
+    const res = await patch({ action: 'help', step: 'whatsapp' })
+    expect(res.status).toBe(200)
+    expect(helpCalls).toEqual([{ p_account_id: CRM, p_step: 'whatsapp' }])
+    expect(upserts).toEqual([])
+    expect((await res.json()).setup.help).toEqual({ canAsk: true, asked: ['whatsapp'] })
+  })
+
+  it('the agency inside the CRM is told plainly, and nothing is sent', async () => {
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    const res = await patch({ action: 'help', step: 'whatsapp' })
+    expect(res.status).toBe(400)
+    expect(helpCalls).toEqual([])
+  })
+
+  it('an attendant cannot ask, and a step that is not one is refused', async () => {
+    caller = { id: 'user-bia', role: 'agent' }
+    expect((await patch({ action: 'help', step: 'whatsapp' })).status).toBe(403)
+    caller = { id: 'user-dona', role: 'owner' }
+    expect((await patch({ action: 'help', step: 'nada' })).status).toBe(400)
+    expect(helpCalls).toEqual([])
+  })
+
+  it('before migration 086 asking answers 409; a refusal from the database answers 403', async () => {
+    helpMigrated = false
+    expect((await patch({ action: 'help', step: 'whatsapp' })).status).toBe(409)
+    helpMigrated = true
+    helpError = { code: '42501', message: 'Este CRM está suspenso' }
+    expect((await patch({ action: 'help', step: 'whatsapp' })).status).toBe(403)
   })
 })

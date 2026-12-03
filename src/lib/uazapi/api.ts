@@ -313,6 +313,25 @@ export async function downloadUazapiMedia(
   return { fileUrl, mimetype: typeof j?.mimetype === 'string' ? j.mimetype : null }
 }
 
+/**
+ * A temporary link to a contact's WhatsApp profile picture (the small
+ * preview), or null when there is none to show: no picture, hidden by
+ * the person's privacy, or a server too old to have `/chat/avatar`.
+ * The link expires, so callers copy the file (src/lib/contacts/avatar.ts).
+ */
+export async function getUazapiAvatar(srv: UazapiServer, number: string): Promise<string | null> {
+  const res = await fetch(endpoint(srv.baseUrl, 'chat/avatar'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', token: srv.token },
+    body: JSON.stringify({ number, preview: true }),
+  })
+  // An older server without the endpoint: same as no picture.
+  if (res.status === 404 || res.status === 405) return null
+  if (!res.ok) await failure(res, 'Falha ao buscar a foto do contato')
+  const j = await res.json().catch(() => ({}))
+  return typeof j?.url === 'string' && j.url.trim() ? j.url.trim() : null
+}
+
 // ------------------------------------------------------------
 // History: what the phone sent to the instance when it paired (UAZAPI
 // keeps ~90 days by default). Used by the "bring the old chats" import.

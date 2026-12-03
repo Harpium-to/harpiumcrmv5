@@ -1,6 +1,6 @@
 # Plano: Primeiros passos, o CRM que se configura junto com o cliente
 
-Data: 3 de dezembro de 2026. Status: **Fase 1 no ar** desde 3 de dezembro de 2026 (PR #60, migration 083 aplicada). **Fases 2, 3 e 4 aprovadas e feitas no branch `feat/primeiros-passos-fase4`**, para subirem juntas num deploy só (migrations 084 e 085 ainda não aplicadas, nada no ar; a Fase 3 não tem migration). Fase 5 esperando a sua aprovação.
+Data: 3 de dezembro de 2026. Status: **Fases 1 a 4 no ar** desde 3 de dezembro de 2026 (PR #60 com a 083; PR #61 com a 084 e a 085, todas aplicadas). **Fase 5 feita no branch `feat/primeiros-passos-fase5`**: migration 086 ainda não aplicada, nada no ar.
 
 ## O pedido
 
@@ -138,9 +138,9 @@ Depois das perguntas, uma tela de resumo: **"Montei seu CRM assim"**.
 | 1 | `083_primeiros_passos.sql` | Tabela `account_setup`, uma linha por CRM: passos pulados, lista oculta, data em que os essenciais terminaram. Função que devolve, numa chamada, os sinais de cada passo. Moeda padrão dos CRMs novos passa a ser Real |
 | 2 | `084_boas_vindas.sql` | Em `account_setup`: respostas das perguntas, horário de atendimento e fuso. Função para o dono aplicar a pré-configuração no próprio CRM (hoje só a agência aplica modelo) |
 | 4 | `085_boas_vindas_pessoa.sql` | Em `account_members`: quando a pessoa viu as boas-vindas (`welcomed_at`) e se já era da equipe antes delas (`welcome_exempt`). Função para a pessoa marcar a própria linha |
-| 5 | `086_primeiros_passos_agencia.sql` | Andamento no painel da agência e pedidos de ajuda |
+| 5 | `086_primeiros_passos_agencia.sql` | Tabela `setup_help_requests` (um pedido aberto por passo, a agência marca como resolvido). Função para o dono ou administrador pedir ajuda. `agencia_setup_progress()`, só no servidor: os mesmos sinais da lista para todos os CRMs, em números |
 
-A produção está em 001 a 083. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
+A produção está em 001 a 085. Cada migration é aplicada à mão no Supabase, como hoje, antes do merge.
 
 ## Fases
 
@@ -189,6 +189,13 @@ A produção está em 001 a 083. Cada migration é aplicada à mão no Supabase,
 - "Pedir ajuda da agência" e a sugestão de ativar o CRM.
 - No Harpi: selo "faltam N passos" e a pergunta "o que falta configurar?".
 - **Pronto quando:** a agência sabe, sem entrar no CRM, qual cliente travou e em qual passo.
+- **O que foi feito:**
+  - na lista do CRM, cada passo pendente tem "Pedir ajuda da agência" para o dono e os administradores (não para atendente, leitor, nem para a agência em modo suporte). Depois do pedido, o passo mostra "Pedido enviado à agência";
+  - no painel da agência: seções "Pedidos de ajuda" (com "Resolvido") e "Prontos para ativar" (com "Mudar para Ativo", para super admin ou o gestor do CRM); na tabela, "Passos: 2 de 4 · parou em Conectar o WhatsApp"; o alerta "Em implantação há X dias" diz onde parou, e o pedido de ajuda vira o primeiro alerta;
+  - na página de cada CRM da agência, o cartão "Primeiros passos" com os essenciais e os recomendados;
+  - a API da plataforma (Agency OS) traz o mesmo andamento em `GET /crms` (docs/api-plataforma.md);
+  - no Harpi: o selo "Faltam N passos para o CRM ficar pronto" (só enquanto o Painel mostra a lista), a sugestão "O que falta configurar no CRM?" e a ferramenta que responde com a lista.
+  - Antes da 086 tudo isso some sem erro: o painel mostra o que mostrava, e o botão de ajuda não aparece.
 
 ### Depois (fora deste plano)
 

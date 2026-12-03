@@ -58,12 +58,13 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
         openId={openStep}
         onOpen={setOpenStep}
         panel={(step) => <LazySetupStepPanel step={step} />}
+        help={setup.help}
       />
 
       {more.length > 0 ? (
         <div>
           <h3 className="text-sm font-semibold text-foreground">{t("groupRecommended")}</h3>
-          <SetupSteps steps={more} canManage={setup.canManage} saving={saving} onAct={act} />
+          <SetupSteps steps={more} canManage={setup.canManage} saving={saving} onAct={act} help={setup.help} />
         </div>
       ) : null}
 

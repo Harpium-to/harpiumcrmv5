@@ -1,5 +1,5 @@
 // ============================================================
-// The first-steps list: reading and writing it (migrations 083–085).
+// The first-steps list: reading and writing it (migrations 083–086).
 //
 // The rules are in ./steps.ts; this file only talks to the database,
 // always with the caller's own session, so RLS decides who may write.
@@ -17,7 +17,15 @@ import {
   type PersonWelcomeData,
   type PersonWelcomeStatus,
 } from './person'
-import { parseSetupSignals, parseSetupState, type SetupSignals, type SetupState } from './steps'
+import {
+  isSetupStepId,
+  parseSetupSignals,
+  parseSetupState,
+  type SetupHelpState,
+  type SetupSignals,
+  type SetupState,
+  type SetupStepId,
+} from './steps'
 
 export interface SetupData {
   signals: SetupSignals
@@ -299,6 +307,60 @@ export async function markPersonWelcomed(
   accountId: string,
 ): Promise<boolean> {
   const { error } = await supabase.rpc('account_member_mark_welcomed', { p_account_id: accountId })
+  if (!error) return true
+  if (isMissingFunction(error)) return false
+  throw error
+}
+
+// ------------------------------------------------------------
+// "Pedir ajuda da agência" (Fase 5, migration 086)
+// ------------------------------------------------------------
+
+const NO_HELP: SetupHelpState = { available: false, asked: [] }
+
+/**
+ * The steps this CRM asked the agency about and the agency has not
+ * resolved yet. Never throws: before 086 (or on a failed read) nobody
+ * is offered to ask, and the list itself carries on.
+ */
+export async function loadSetupHelp(
+  supabase: SupabaseClient,
+  accountId: string,
+): Promise<SetupHelpState> {
+  try {
+    const { data, error } = await supabase
+      .from('setup_help_requests')
+      .select('step')
+      .eq('account_id', accountId)
+      .is('resolved_at', null)
+    if (error) {
+      if (!isMissingTable(error)) console.error('[setup] could not read the help requests:', error)
+      return NO_HELP
+    }
+    const asked = ((data ?? []) as { step?: unknown }[])
+      .map((r) => r.step)
+      .filter(isSetupStepId)
+    return { available: true, asked }
+  } catch (err) {
+    console.error('[setup] could not read the help requests:', err)
+    return NO_HELP
+  }
+}
+
+/**
+ * Ask the agency for help with one step. Asking twice is the same
+ * request. False when the request does not exist yet (before 086); a
+ * refusal (an attendant, the agency itself, a suspended CRM) is thrown.
+ */
+export async function requestSetupHelp(
+  supabase: SupabaseClient,
+  accountId: string,
+  step: SetupStepId,
+): Promise<boolean> {
+  const { error } = await supabase.rpc('account_setup_request_help', {
+    p_account_id: accountId,
+    p_step: step,
+  })
   if (!error) return true
   if (isMissingFunction(error)) return false
   throw error

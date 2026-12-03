@@ -810,3 +810,35 @@ describe("each person's own welcome rides on the list (Fase 4)", () => {
     expect(withIt.showCard).toBe(without.showCard)
   })
 })
+
+describe('asking the agency for help (Fase 5)', () => {
+  const help = { available: true, asked: ['whatsapp'] as SetupStepId[] }
+
+  it("the CRM's owner and administrators may ask, and see what they asked", () => {
+    expect(computeSetup(NEW, EMPTY_SETUP_STATE, { ...OWNER, help }).help).toEqual({
+      canAsk: true,
+      asked: ['whatsapp'],
+    })
+    expect(computeSetup(NEW, EMPTY_SETUP_STATE, { ...ADMIN, help }).help.canAsk).toBe(true)
+  })
+
+  it('nobody else, not in a suspended CRM, and not before migration 086', () => {
+    expect(computeSetup(NEW, EMPTY_SETUP_STATE, { ...AGENT, help }).help.canAsk).toBe(false)
+    expect(
+      computeSetup(NEW, EMPTY_SETUP_STATE, { role: 'admin', viaAgency: true, help }).help.canAsk,
+    ).toBe(false)
+    expect(computeSetup(NEW, EMPTY_SETUP_STATE, { ...OWNER, readOnly: true, help }).help.canAsk).toBe(
+      false,
+    )
+    expect(computeSetup(NEW, EMPTY_SETUP_STATE, OWNER).help).toEqual({ canAsk: false, asked: [] })
+  })
+
+  it('"help" is an action on any step, and leaves the list as it was', () => {
+    expect(parseSetupAction({ action: 'help', step: 'ia' })).toEqual({ type: 'help', step: 'ia' })
+    expect(parseSetupAction({ action: 'help', step: 'nada' })).toBeNull()
+    const state: SetupState = { ...EMPTY_SETUP_STATE, skipped: ['equipe'] }
+    expect(applySetupAction(state, { type: 'help', step: 'whatsapp' }, '2026-12-03T12:00:00Z')).toBe(
+      state,
+    )
+  })
+})
