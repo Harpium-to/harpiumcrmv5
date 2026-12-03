@@ -88,6 +88,7 @@ function FreeSlots({
     const slots = freeSlots({
       hours: hours ?? [],
       slotMinutes: calendar.slot_minutes,
+      stepMinutes: calendar.start_step_minutes ?? null,
       timezone: calendar.timezone,
       busy: current.busy,
       fromDay: dayKeyOf(now, calendar.timezone),

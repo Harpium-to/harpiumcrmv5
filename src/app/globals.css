@@ -1065,3 +1065,18 @@ html[data-mode="light"][data-theme="rose"] {
     background: radial-gradient(50% 50% at 50% 50%, oklch(0.86 0.06 80) 0%, transparent 70%);
   }
 }
+
+/* ============================================================
+ * Agenda — "Imprimir o dia": the team's sheet, one column per
+ * professional, printed lying down like the studio's paper one.
+ * ============================================================ */
+@page agenda-dia {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  .agenda-print {
+    page: agenda-dia;
+  }
+}

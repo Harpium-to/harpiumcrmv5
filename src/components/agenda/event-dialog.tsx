@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, CalendarPlus, ExternalLink, Loader2, Trash2 } from 'lucide-react';
+import { CalendarCheck, CalendarPlus, ExternalLink, Loader2, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -26,14 +26,39 @@ import {
   formatDuration,
   SLOT_OPTIONS,
 } from '@/lib/agenda/status';
-import type { EventWrite, WriteError } from '@/lib/agenda/store';
+import {
+  describeRule,
+  describeSeries,
+  presetRule,
+  type RepeatPreset,
+  type RepeatRule,
+} from '@/lib/agenda/recurrence';
+import type {
+  EventWrite,
+  SeriesAction,
+  SeriesInput,
+  SeriesPatch,
+  SeriesScope,
+  WriteError,
+} from '@/lib/agenda/store';
 import { googleCalendarUrl } from '@/lib/tasks/calendar';
-import { formatDayShort, formatTime, fromLocalInput, dayKeyOf, parseClock, toLocalInput } from '@/lib/agenda/time';
+import {
+  formatDayAndMonth,
+  formatDayShort,
+  formatTime,
+  fromLocalInput,
+  dayKeyOf,
+  parseClock,
+  toLocalInput,
+  weekdayOf,
+  weekdayShort,
+} from '@/lib/agenda/time';
 import type {
   AgendaCalendar,
   AgendaEvent,
   AgendaEventKind,
   AgendaEventStatus,
+  AgendaSeries,
   GoogleBusyBlock,
 } from '@/types';
 
@@ -50,10 +75,19 @@ export interface EventSeed {
   start: Date;
   /** Blocks only; appointments take the agenda's slot length. */
   end?: Date;
+  /** How long a new appointment lasts (dragged across the grid); else the agenda's default. */
+  duration?: number;
   /** Booking from a contact's record or conversation: already chosen. */
   contact?: PickedContact;
 }
 
+/**
+ * What saving answered: an error, null (saved — the form says so),
+ * 'quiet' (saved, and the caller says what happened: a move it tells
+ * the customer about, a repeat it created) or 'stay' (nothing saved,
+ * the caller already said why; the form stays open).
+ */
+export type SaveOutcome = WriteError | 'quiet' | 'stay';
 
 interface EventDialogProps {
   seed: EventSeed | null;
@@ -65,9 +99,24 @@ interface EventDialogProps {
   accountId: string | null;
   /** Viewers open an event to read it; nothing is editable. */
   canBook: boolean;
-  onSave: (payload: EventWrite, id?: string) => Promise<WriteError>;
+  onSave: (payload: EventWrite, id?: string) => Promise<SaveOutcome>;
   onDelete: (id: string) => Promise<WriteError>;
+  /** Repeating appointments (089): offered when this is given. */
+  onCreateSeries?: (input: SeriesInput) => Promise<SaveOutcome>;
+  /** "Este e os próximos" / "Todos" of a series (089). */
+  onSeriesApply?: (
+    event: AgendaEvent,
+    scope: SeriesScope,
+    action: SeriesAction,
+    patch: SeriesPatch,
+  ) => Promise<SaveOutcome>;
+  /** The rules of the series on screen, by id, for "Repete toda segunda às 06:00". */
+  seriesById?: Record<string, AgendaSeries>;
 }
+
+const WEEKDAY_INITIALS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function EventDialog({ seed, onClose, ...rest }: EventDialogProps) {
   return (
@@ -90,6 +139,9 @@ function EventForm({
   canBook,
   onSave,
   onDelete,
+  onCreateSeries,
+  onSeriesApply,
+  seriesById = {},
 }: EventDialogProps & { seed: EventSeed }) {
   const editing = seed.event;
   const seedCalendar = calendars.find((c) => c.id === seed.calendarId);
@@ -109,7 +161,7 @@ function EventForm({
       const ms = new Date(editing.ends_at).getTime() - new Date(editing.starts_at).getTime();
       return Math.max(5, Math.round(ms / 60000));
     }
-    return seedCalendar?.slot_minutes ?? 30;
+    return seed.duration ?? seedCalendar?.slot_minutes ?? 30;
   });
   const [endLocal, setEndLocal] = useState(() =>
     toLocalInput(
@@ -119,6 +171,20 @@ function EventForm({
   );
   const [status, setStatus] = useState<AgendaEventStatus>(editing?.status ?? 'scheduled');
   const [busy, setBusy] = useState<'save' | 'cancel' | 'delete' | null>(null);
+  // Repeating (089), for a new appointment.
+  const [repeat, setRepeat] = useState<RepeatPreset>('none');
+  const [customDays, setCustomDays] = useState<number[]>(() => [
+    weekdayOf(dayKeyOf(seed.start, seedZone)),
+  ]);
+  const [customInterval, setCustomInterval] = useState(1);
+  const [ends, setEnds] = useState<'never' | 'until' | 'count'>('never');
+  const [untilDay, setUntilDay] = useState('');
+  const [times, setTimes] = useState(10);
+  // An occurrence of a series: which ones a change, a cancel or a delete is for.
+  const [askScope, setAskScope] = useState<
+    { action: 'save' | 'cancel' | 'delete'; status: AgendaEventStatus } | null
+  >(null);
+  const series = editing?.series_id ? (seriesById[editing.series_id] ?? null) : null;
 
   const calendar = calendars.find((c) => c.id === calendarId) ?? seedCalendar;
   const zone = calendar?.timezone ?? seedZone;
@@ -158,6 +224,95 @@ function EventForm({
         new Date(b.ends_at) > pickedStart,
     );
 
+  const canRepeat = !editing && !block && !!onCreateSeries;
+  const repeatRule: RepeatRule | null =
+    repeat === 'none' || startLocal.length < 16
+      ? null
+      : repeat === 'custom'
+        ? {
+            freq: 'weekly',
+            interval: customInterval,
+            weekdays: customDays.length > 0 ? customDays : [weekdayOf(startDay)],
+            until: null,
+            count: null,
+          }
+        : presetRule(repeat, startDay);
+  const repeatOptions =
+    startLocal.length >= 16
+      ? [
+          { value: 'none', label: 'Não se repete' },
+          ...(['weekly', 'biweekly', 'monthly'] as const).map((preset) => ({
+            value: preset,
+            label: capitalize(describeRule(presetRule(preset, startDay), startDay, startMinute)),
+          })),
+          { value: 'custom', label: 'Personalizar…' },
+        ]
+      : [{ value: 'none', label: 'Não se repete' }];
+  const repeatSummary = repeatRule
+    ? `${capitalize(describeRule(repeatRule, startDay, startMinute))}${
+        ends === 'until' && /^\d{4}-\d{2}-\d{2}$/.test(untilDay)
+          ? `, até ${formatDayAndMonth(untilDay)}`
+          : ends === 'count'
+            ? `, ${times} vezes`
+            : ''
+      }.${
+        ends === 'never'
+          ? ' Ficam marcadas as próximas 12 semanas, e o CRM vai marcando as seguintes.'
+          : ''
+      } Um dia que já estiver ocupado fica de fora: você vê quais antes de confirmar.`
+    : '';
+
+  function buildSeries(): SeriesInput | string {
+    if (!calendar || !repeatRule) return 'Escolha uma agenda.';
+    if (startLocal.length < 16) return 'Informe quando começa.';
+    if (!contact && !title.trim()) return 'Escolha um contato ou escreva um título.';
+    if (ends === 'until' && (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || untilDay < startDay)) {
+      return 'Escolha até quando repete (depois do primeiro dia).';
+    }
+    if (ends === 'count' && (!Number.isInteger(times) || times < 2 || times > 500)) {
+      return 'Quantas vezes: de 2 a 500.';
+    }
+    return {
+      calendar_id: calendar.id,
+      contact_id: contact?.id ?? null,
+      title: title.trim() || null,
+      notes: notes.trim() || null,
+      notify,
+      status: 'scheduled',
+      freq: repeatRule.freq,
+      interval_count: repeatRule.interval,
+      weekdays: repeatRule.freq === 'weekly' ? repeatRule.weekdays : [],
+      start_date: startDay,
+      start_time: startLocal.slice(11, 16),
+      duration_minutes: duration,
+      until_date: ends === 'until' ? untilDay : null,
+      max_count: ends === 'count' ? times : null,
+    };
+  }
+
+  /** What a change to this occurrence would also change in the series. */
+  function seriesPatch(payload: EventWrite): SeriesPatch | null {
+    if (!editing) return null;
+    const patch: SeriesPatch = {};
+    const delta = Math.round(
+      (new Date(payload.starts_at).getTime() - new Date(editing.starts_at).getTime()) / 60000,
+    );
+    const before = Math.round(
+      (new Date(editing.ends_at).getTime() - new Date(editing.starts_at).getTime()) / 60000,
+    );
+    const after = Math.round(
+      (new Date(payload.ends_at).getTime() - new Date(payload.starts_at).getTime()) / 60000,
+    );
+    if (delta !== 0) patch.delta_minutes = delta;
+    if (after !== before) patch.duration_minutes = after;
+    if (payload.calendar_id !== editing.calendar_id) patch.calendar_id = payload.calendar_id;
+    if ((payload.title ?? null) !== (editing.title ?? null)) patch.title = payload.title;
+    if ((payload.notes ?? null) !== (editing.notes ?? null)) patch.notes = payload.notes;
+    if ((payload.contact_id ?? null) !== (editing.contact_id ?? null)) patch.contact_id = payload.contact_id;
+    if (payload.notify !== editing.notify) patch.notify = payload.notify;
+    return Object.keys(patch).length > 0 ? patch : null;
+  }
+
   function build(nextStatus: AgendaEventStatus): EventWrite | string {
     if (!calendar) return 'Escolha uma agenda.';
     const start = fromLocalInput(startLocal, zone);
@@ -183,17 +338,62 @@ function EventForm({
     };
   }
 
-  async function save(nextStatus: AgendaEventStatus, action: 'save' | 'cancel') {
+  async function save(
+    nextStatus: AgendaEventStatus,
+    action: 'save' | 'cancel',
+    scope: SeriesScope | 'this' | null = null,
+  ) {
+    if (canRepeat && repeatRule && action === 'save') {
+      const input = buildSeries();
+      if (typeof input === 'string') {
+        toast.error(input);
+        return;
+      }
+      setBusy('save');
+      const outcome = await onCreateSeries!(input);
+      setBusy(null);
+      if (outcome === 'stay') return;
+      if (outcome && outcome !== 'quiet') {
+        toast.error(describeAgendaError(outcome, 'Não consegui marcar.'));
+        return;
+      }
+      if (outcome !== 'quiet') toast.success('Horários marcados.');
+      onClose();
+      return;
+    }
     const payload = build(nextStatus);
     if (typeof payload === 'string') {
       toast.error(payload);
       return;
     }
+    // An occurrence of a series: ask which ones, when the change is one
+    // the others could share (a new status is this one's alone).
+    if (editing?.series_id && onSeriesApply && scope === null && !awaiting && !cancelled) {
+      if (action === 'cancel' || seriesPatch(payload)) {
+        setAskScope({ action, status: nextStatus });
+        return;
+      }
+    }
     setBusy(action);
-    const error = await onSave(payload, editing?.id);
+    let outcome: SaveOutcome;
+    if (editing && scope && scope !== 'this') {
+      outcome = await onSeriesApply!(
+        editing,
+        scope,
+        action === 'cancel' ? 'cancel' : 'update',
+        action === 'cancel' ? {} : (seriesPatch(payload) ?? {}),
+      );
+    } else {
+      outcome = await onSave(payload, editing?.id);
+    }
     setBusy(null);
-    if (error) {
-      toast.error(describeAgendaError(error, 'Não consegui salvar.'));
+    if (outcome === 'stay') return;
+    if (outcome && outcome !== 'quiet') {
+      toast.error(describeAgendaError(outcome, 'Não consegui salvar.'));
+      return;
+    }
+    if (outcome === 'quiet') {
+      onClose();
       return;
     }
     toast.success(
@@ -212,14 +412,30 @@ function EventForm({
     onClose();
   }
 
-  async function remove() {
+  async function remove(scope: SeriesScope | 'this' | null = null) {
     if (!editing) return;
-    const question = block
-      ? 'Remover este bloqueio? O horário volta a ficar livre.'
-      : 'Apagar este agendamento de vez? Para manter o histórico, prefira cancelar.';
-    if (!window.confirm(question)) return;
+    if (editing.series_id && onSeriesApply && scope === null) {
+      setAskScope({ action: 'delete', status: editing.status });
+      return;
+    }
+    if (scope === null) {
+      const question = block
+        ? 'Remover este bloqueio? O horário volta a ficar livre.'
+        : 'Apagar este agendamento de vez? Para manter o histórico, prefira cancelar.';
+      if (!window.confirm(question)) return;
+    }
     setBusy('delete');
-    const error = await onDelete(editing.id);
+    let error: WriteError = null;
+    if (scope && scope !== 'this') {
+      const outcome = await onSeriesApply!(editing, scope, 'delete', {});
+      if (outcome === 'stay') {
+        setBusy(null);
+        return;
+      }
+      error = outcome === 'quiet' ? null : outcome;
+    } else {
+      error = await onDelete(editing.id);
+    }
     setBusy(null);
     if (error) {
       toast.error(describeAgendaError(error, 'Não consegui apagar.'));
@@ -376,6 +592,98 @@ function EventForm({
         )}
       </div>
 
+      {canRepeat ? (
+        <div className="grid gap-1.5">
+          <Label className="text-muted-foreground">Repetir</Label>
+          <OptionSelect
+            ariaLabel="Repetir"
+            value={repeat}
+            onChange={(v) => setRepeat(v as RepeatPreset)}
+            options={repeatOptions}
+          />
+          {repeat === 'custom' ? (
+            <div className="grid gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Dias da semana">
+                {WEEKDAY_INITIALS.map((initial, index) => {
+                  const weekday = index + 1;
+                  const on = customDays.includes(weekday);
+                  return (
+                    <button
+                      key={weekday}
+                      type="button"
+                      aria-label={weekdayShort(weekday)}
+                      aria-pressed={on}
+                      data-active={on}
+                      onClick={() =>
+                        setCustomDays((days) =>
+                          on ? days.filter((d) => d !== weekday) : [...days, weekday].sort(),
+                        )
+                      }
+                      className="chip size-8 justify-center p-0 text-xs"
+                    >
+                      {initial}
+                    </button>
+                  );
+                })}
+              </div>
+              <OptionSelect
+                ariaLabel="De quanto em quanto tempo"
+                value={String(customInterval)}
+                onChange={(v) => setCustomInterval(Number(v))}
+                options={[1, 2, 3, 4].map((n) => ({
+                  value: String(n),
+                  label: n === 1 ? 'Toda semana' : `A cada ${n} semanas`,
+                }))}
+              />
+            </div>
+          ) : null}
+          {repeatRule ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <OptionSelect
+                  ariaLabel="Até quando"
+                  value={ends}
+                  onChange={(v) => setEnds(v as typeof ends)}
+                  options={[
+                    { value: 'never', label: 'Sem data para acabar' },
+                    { value: 'until', label: 'Até uma data' },
+                    { value: 'count', label: 'Um número de vezes' },
+                  ]}
+                />
+                {ends === 'until' ? (
+                  <Input
+                    type="date"
+                    aria-label="Até o dia"
+                    value={untilDay}
+                    min={startDay}
+                    onChange={(e) => setUntilDay(e.target.value)}
+                    className={fieldClass}
+                  />
+                ) : ends === 'count' ? (
+                  <Input
+                    type="number"
+                    aria-label="Quantas vezes"
+                    min={2}
+                    max={500}
+                    value={times}
+                    onChange={(e) => setTimes(Number(e.target.value))}
+                    className={fieldClass}
+                  />
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">{repeatSummary}</p>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {editing?.series_id ? (
+        <p className="inline-flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Repeat className="mt-0.5 size-3 shrink-0" />
+          {series ? `Repete ${describeSeries(series)}.` : 'Faz parte de um horário que se repete.'}
+        </p>
+      ) : null}
+
       {overGoogle ? (
         <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
           Esse horário está ocupado no Google Agenda do profissional. Dá para marcar mesmo assim, como
@@ -390,7 +698,12 @@ function EventForm({
       ) : null}
 
       {/* Only where there is something to send, and someone to send it to. */}
-      {!block && contact && calendar && (calendar.confirm_enabled || calendar.reminder_enabled) ? (
+      {!block &&
+      contact &&
+      calendar &&
+      (calendar.confirm_enabled ||
+        calendar.reminder_enabled ||
+        (calendar.reschedule_mode !== undefined && calendar.reschedule_mode !== 'off')) ? (
         <div className="grid gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5">
           <label className="flex cursor-pointer items-center gap-3 text-sm">
             <Switch
@@ -408,11 +721,16 @@ function EventForm({
                   calendar.reminder_enabled
                     ? `lembrete ${calendar.reminder_hours}h antes`
                     : null,
+                  calendar.reschedule_mode === 'auto'
+                    ? 'aviso ao remarcar'
+                    : calendar.reschedule_mode === 'ask'
+                      ? 'aviso ao remarcar, se você quiser'
+                      : null,
                 ]
                   .filter(Boolean)
                   .join(' e ')
                   .replace(/^./, (c) => c.toUpperCase()) + '.'
-              : 'Este cliente não recebe confirmação nem lembrete deste horário.'}
+              : 'Este cliente não recebe mensagens sobre este horário.'}
           </p>
           {editing ? (
             <MessageLog event={editing} zone={zone} />
@@ -474,6 +792,56 @@ function EventForm({
         <p className="text-xs text-muted-foreground">
           Seu acesso é só de leitura: você vê a agenda, mas não marca nem altera.
         </p>
+      ) : askScope ? (
+        <div className="grid gap-2 rounded-xl border border-border bg-card px-3 py-3">
+          <p className="text-sm font-medium">
+            {askScope.action === 'delete'
+              ? 'Apagar só este ou também os próximos?'
+              : askScope.action === 'cancel'
+                ? 'Cancelar só este ou também os próximos?'
+                : 'Mudar só este ou os outros também?'}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {series ? `Este horário se repete ${describeSeries(series)}. ` : ''}
+            {askScope.action === 'save'
+              ? 'Os que já aconteceram ficam como estão.'
+              : 'Os anteriores ficam como estão, e o horário para de se repetir.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['this', 'Só este'],
+                ['following', 'Este e os próximos'],
+                ...(askScope.action === 'save' ? [['all', 'Todos'] as const] : []),
+              ] as const
+            ).map(([scope, label]) => (
+              <Button
+                key={scope}
+                type="button"
+                size="sm"
+                variant={scope === 'this' ? 'default' : 'outline'}
+                disabled={busy !== null}
+                onClick={() => {
+                  const chosen = askScope;
+                  setAskScope(null);
+                  if (chosen.action === 'delete') void remove(scope);
+                  else void save(chosen.status, chosen.action, scope);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => setAskScope(null)}
+            >
+              Voltar
+            </Button>
+          </div>
+        </div>
       ) : (
         <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <div className="flex gap-2">
@@ -581,6 +949,16 @@ function MessageLog({ event, zone }: { event: AgendaEvent; zone: string }) {
     return `${formatDayShort(dayKeyOf(date, zone))} às ${formatTime(date, zone)}`;
   };
   const lines: { text: string; failed: boolean }[] = [];
+  if (event.previous_starts_at) {
+    lines.push({ text: `Remarcado. Antes era ${when(event.previous_starts_at)}.`, failed: false });
+    if (event.reschedule_notice_at) {
+      lines.push(
+        event.reschedule_notice_error
+          ? { text: `O aviso de remarcação não foi entregue: ${event.reschedule_notice_error}`, failed: true }
+          : { text: `Aviso de remarcação enviado ${when(event.reschedule_notice_at)}.`, failed: false },
+      );
+    }
+  }
   if (event.confirmation_at) {
     lines.push(
       event.confirmation_error
