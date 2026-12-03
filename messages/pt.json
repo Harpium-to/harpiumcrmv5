@@ -402,7 +402,12 @@
       "readHint": "A IA lê as últimas mensagens e diz quem é a pessoa e o que ela quer",
       "showMore": "Ver mais",
       "showLess": "Ver menos",
-      "error": "Não foi possível ler a conversa agora."
+      "error": "Não foi possível ler a conversa agora.",
+      "suggestedTag": "Sugestão de etiqueta",
+      "applyTag": "Aplicar",
+      "applyTagHint": "Pôr esta etiqueta no contato",
+      "tagApplied": "Etiqueta “{name}” aplicada",
+      "tagApplyError": "Não consegui aplicar a etiqueta"
     }
   },
   "Contacts": {

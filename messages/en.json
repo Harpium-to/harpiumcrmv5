@@ -402,7 +402,12 @@
       "readHint": "AI reads the latest messages and says who the person is and what they want",
       "showMore": "Show more",
       "showLess": "Show less",
-      "error": "Couldn't read the conversation right now."
+      "error": "Couldn't read the conversation right now.",
+      "suggestedTag": "Suggested tag",
+      "applyTag": "Apply",
+      "applyTagHint": "Add this tag to the contact",
+      "tagApplied": "Tag “{name}” applied",
+      "tagApplyError": "Couldn't apply the tag"
     }
   },
   "Contacts": {

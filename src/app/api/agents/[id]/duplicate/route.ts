@@ -138,7 +138,11 @@ export async function POST(
       .eq('id', id)
       .eq('account_id', accountId)
       .maybeSingle<Record<string, unknown>>()
-    if (!extrasError && extras) Object.assign(values, extras)
+    if (!extrasError && extras) {
+      for (const column of ['split_replies', 'reply_delay_seconds', 'show_typing', 'audience_mode', 'audience_tag_ids']) {
+        if (column in extras) values[column] = extras[column]
+      }
+    }
 
     const { data, error } = await withAgentColumns((columns) =>
       supabase

@@ -4,6 +4,7 @@ import {
   AUTO_MAX_IDADE_MS,
   isSituacao,
   precisaLer,
+  RELER_MIN_MS,
   situacaoExibida,
   situacaoPelosDados,
   VOLTA_MS,
@@ -94,5 +95,36 @@ describe('precisaLer', () => {
     ]
     expect(VOLTA_MS).toBe(6 * 3600_000)
     expect(precisaLer({ contexto: lido, dados: 'cliente', ultimaDoCliente: at(1), depois, agora })).toBe(false)
+  })
+
+  describe('a button or a few messages since (090)', () => {
+    const min = (m: number) => new Date(agora - m * 60_000).toISOString()
+    // Read 20 minutes ago, right after "Oi".
+    const recente: ContextoGuardado = {
+      situacao: 'sem_historico',
+      situacao_dados: 'sem_historico',
+      ultima_mensagem_em: min(21),
+      gerado_em: min(20),
+    }
+
+    it('a tapped button ("Já sou cliente") reads again', () => {
+      const depois = [{ sender_type: 'customer', created_at: min(2), interactive_reply_id: 'ja_sou_cliente' }]
+      expect(precisaLer({ contexto: recente, dados: 'sem_historico', ultimaDoCliente: min(2), depois, agora })).toBe(true)
+    })
+
+    it('three customer messages read again; two do not', () => {
+      const tres = [min(5), min(4), min(3)].map((created_at) => ({ sender_type: 'customer', created_at }))
+      expect(precisaLer({ contexto: recente, dados: 'sem_historico', ultimaDoCliente: min(3), depois: tres, agora })).toBe(true)
+      expect(
+        precisaLer({ contexto: recente, dados: 'sem_historico', ultimaDoCliente: min(4), depois: tres.slice(0, 2), agora }),
+      ).toBe(false)
+    })
+
+    it('never more than once every 10 minutes', () => {
+      const lidoAgora = { ...recente, ultima_mensagem_em: min(6), gerado_em: min(5) }
+      const depois = [{ sender_type: 'customer', created_at: min(1), interactive_reply_id: 'x' }]
+      expect(RELER_MIN_MS).toBe(10 * 60_000)
+      expect(precisaLer({ contexto: lidoAgora, dados: 'sem_historico', ultimaDoCliente: min(1), depois, agora })).toBe(false)
+    })
   })
 })

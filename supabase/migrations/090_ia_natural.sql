@@ -30,6 +30,12 @@
 --      with agents.audience_tag_ids. An agent set to "only Cliente"
 --      never takes a contact without that tag, and the other way round.
 --
+-- 4. Etiqueta sugerida pelo Contexto (Fase 6)
+--    - conversation_contexts.etiqueta_sugerida_id: the one tag of the
+--      CRM that best fits the person, chosen by the AI among the tags
+--      that exist (never a new one). The card offers it with "Aplicar";
+--      nothing is tagged by itself.
+--
 -- Idempotent — safe to run more than once.
 -- ============================================================
 
@@ -194,3 +200,10 @@ ALTER TABLE public.agents ADD CONSTRAINT agents_audience_mode_check
 
 COMMENT ON COLUMN public.agents.audience_mode IS
   'Who the agent answers: todos, com_etiquetas (only contacts with one of audience_tag_ids), sem_etiquetas (everyone but them). 090.';
+
+-- ------------------------------------------------------------
+-- 4. Etiqueta sugerida pelo Contexto
+-- ------------------------------------------------------------
+
+ALTER TABLE public.conversation_contexts
+  ADD COLUMN IF NOT EXISTS etiqueta_sugerida_id UUID REFERENCES public.tags(id) ON DELETE SET NULL;

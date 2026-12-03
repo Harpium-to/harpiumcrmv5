@@ -416,6 +416,22 @@ export default function InboxPage() {
     setResyncToken((n) => n + 1);
   }, []);
 
+  /**
+   * The contact was edited from the conversation's panel (090): show the
+   * new name and data at once, then let the list catch up.
+   */
+  const handleContactUpdated = useCallback(async (contactId: string) => {
+    const { data } = await createClient()
+      .from("contacts")
+      .select("*")
+      .eq("id", contactId)
+      .maybeSingle();
+    if (data) {
+      setActiveContact((prev) => (prev?.id === contactId ? (data as Contact) : prev));
+    }
+    setResyncToken((n) => n + 1);
+  }, []);
+
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
       setConversations(loaded);
@@ -737,6 +753,7 @@ export default function InboxPage() {
             <ContactSidebar
               contact={activeContact}
               conversationId={activeConversation?.id ?? null}
+              onContactUpdated={handleContactUpdated}
             />
           </div>
         )}

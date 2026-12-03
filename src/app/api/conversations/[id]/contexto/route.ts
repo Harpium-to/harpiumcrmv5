@@ -46,7 +46,10 @@ export async function GET(_request: Request, { params }: Params) {
       iaLigada(supabase, accountId),
     ])
     const podeLer = ia && status !== 'suspended' && hasMinRole(role, 'agent')
-    return NextResponse.json(resposta(estado, podeLer))
+    return NextResponse.json({
+      ...resposta(estado, podeLer),
+      ...(await sugestao(supabase, conversation.contact_id, estado.contexto?.etiqueta_sugerida_id)),
+    })
   } catch (err) {
     return toErrorResponse(err)
   }
@@ -74,7 +77,12 @@ export async function POST(request: Request, { params }: Params) {
         conversationId: id,
         contactId: conversation.contact_id,
       })
-      if (!estado.ler) return NextResponse.json(resposta(estado, true))
+      if (!estado.ler) {
+        return NextResponse.json({
+          ...resposta(estado, true),
+          ...(await sugestao(supabase, conversation.contact_id, estado.contexto?.etiqueta_sugerida_id)),
+        })
+      }
     }
 
     const config = await loadAiConfig(supabase, accountId).catch((err) => {
@@ -117,8 +125,8 @@ export async function POST(request: Request, { params }: Params) {
       console.error('[contexto] usage log skipped:', logErr)
     }
 
-    return NextResponse.json(
-      resposta(
+    return NextResponse.json({
+      ...resposta(
         {
           situacao: situacaoExibida(dados, {
             situacao: contexto.situacao,
@@ -130,7 +138,8 @@ export async function POST(request: Request, { params }: Params) {
         },
         true,
       ),
-    )
+      ...(await sugestao(supabase, conversation.contact_id, contexto.etiqueta_sugerida_id)),
+    })
   } catch (err) {
     if (err instanceof SemMensagensError) {
       return NextResponse.json({ error: err.message, code: 'no_messages' }, { status: 400 })
@@ -174,6 +183,24 @@ async function iaLigada(supabase: Db, accountId: string): Promise<boolean> {
     .maybeSingle()
   const row = data as { is_active?: boolean; api_key?: string | null } | null
   return Boolean(row?.is_active && row.api_key)
+}
+
+/**
+ * The tag the reading suggests (090), unless the contact already has
+ * it: `{ contact_id, etiqueta_sugerida: { id, name, color } | null }`.
+ */
+async function sugestao(supabase: Db, contactId: string | null, tagId: string | null | undefined) {
+  const vazio = { contact_id: contactId, etiqueta_sugerida: null }
+  if (!contactId || !tagId) return vazio
+  const [tag, tem] = await Promise.all([
+    supabase.from('tags').select('id, name, color').eq('id', tagId).maybeSingle(),
+    supabase.from('contact_tags').select('id').eq('contact_id', contactId).eq('tag_id', tagId).limit(1),
+  ])
+  if (tag.error || !tag.data || tem.error || (tem.data ?? []).length > 0) return vazio
+  return {
+    contact_id: contactId,
+    etiqueta_sugerida: tag.data as { id: string; name: string; color: string },
+  }
 }
 
 function resposta(estado: EstadoDoContexto, podeLer: boolean) {

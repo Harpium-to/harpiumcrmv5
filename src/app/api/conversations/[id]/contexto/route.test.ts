@@ -109,6 +109,8 @@ describe('GET', () => {
       contexto: null,
       pode_ler: true,
       ler: true,
+      contact_id: 'ct-1',
+      etiqueta_sugerida: null,
     })
     expect(reads).toBe(0)
   })
@@ -150,6 +152,8 @@ describe('POST', () => {
       },
       pode_ler: true,
       ler: false,
+      contact_id: 'ct-1',
+      etiqueta_sugerida: null,
     })
     expect(reads).toBe(1)
     expect(logged.map((l) => l.mode)).toEqual(['context'])
