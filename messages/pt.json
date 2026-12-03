@@ -14,6 +14,13 @@
     "noAccount": "Não tem uma conta?",
     "createAccount": "Criar conta"
   },
+  "AppError": {
+    "title": "Esta tela não carregou",
+    "body": "Algo deu errado aqui. O resto do CRM continua funcionando: tente de novo ou vá para outra tela pelo menu.",
+    "retry": "Tentar de novo",
+    "goPanel": "Ir para o Painel",
+    "code": "Código do erro: {code}"
+  },
   "Sidebar": {
     "title": "CRM para WhatsApp",
     "dashboard": "Painel",
@@ -73,6 +80,7 @@
     "agentsNetwork": "Rede",
     "agentsRondas": "Rondas",
     "agentsMemory": "Memória",
+    "agentsSettings": "Ajustes",
     "notifications": "Notificações",
     "notificationsEmpty": "Nenhuma notificação ainda",
     "notificationsSeeAll": "Ver todas",
@@ -309,6 +317,7 @@
       "resumed": "IA retomada.",
       "updateError": "Não foi possível atualizar o assistente de IA.",
       "networkError": "Não foi possível conectar ao servidor.",
+      "loopPausedTitle": "A IA mandou respostas demais em poucos minutos e pausou (pode ser um robô do outro lado)",
       "capPausedTitle": "A IA atingiu o limite de respostas desta conversa e pausou",
       "failure": {
         "title": "A IA não conseguiu responder a última mensagem do cliente",
@@ -363,6 +372,42 @@
       "cancel": "Cancelar",
       "created": "Contato criado.",
       "failed": "Não foi possível abrir a conversa."
+    },
+    "context": {
+      "situacao": {
+        "cliente": "Cliente",
+        "negociacao": "Em negociação",
+        "quer_ser_cliente": "Quer ser cliente",
+        "nao_fechou": "Não fechou",
+        "outro_assunto": "Outro assunto",
+        "sem_historico": "Sem histórico"
+      },
+      "situacaoHint": {
+        "cliente": "Já comprou ou usa o serviço",
+        "negociacao": "Está negociando uma compra",
+        "quer_ser_cliente": "Quer comprar e ainda não negociou",
+        "nao_fechou": "Negociou antes e não fechou",
+        "outro_assunto": "Não é venda nem cliente: fornecedor, engano, pessoal",
+        "sem_historico": "Nenhum negócio nem lead"
+      },
+      "title": "Contexto",
+      "fromData": "Pelos negócios do CRM",
+      "reading": "Lendo a conversa…",
+      "history": "Histórico",
+      "howToTreat": "Como tratar",
+      "readAgo": "Lido pela IA {ago}",
+      "refresh": "Atualizar",
+      "refreshHint": "Ler a conversa de novo com a IA",
+      "read": "Ler a conversa",
+      "readHint": "A IA lê as últimas mensagens e diz quem é a pessoa e o que ela quer",
+      "showMore": "Ver mais",
+      "showLess": "Ver menos",
+      "error": "Não foi possível ler a conversa agora.",
+      "suggestedTag": "Sugestão de etiqueta",
+      "applyTag": "Aplicar",
+      "applyTagHint": "Pôr esta etiqueta no contato",
+      "tagApplied": "Etiqueta “{name}” aplicada",
+      "tagApplyError": "Não consegui aplicar a etiqueta"
     }
   },
   "Contacts": {
@@ -390,7 +435,7 @@
       },
       "loading": "Carregando contatos...",
       "noContactsMatch": "Nenhum contato corresponde aos seus filtros.",
-      "noContactsYet": "Nenhum contato ainda.",
+      "noContactsYet": "Nenhum contato ainda. Quem mandar mensagem no WhatsApp aparece aqui sozinho.",
       "addFirstContact": "Adicione seu primeiro contato",
       "unnamed": "Sem nome",
       "editAction": "Editar",
@@ -1050,6 +1095,7 @@
         "no": "Não"
       },
       "addStep": "Adicionar etapa",
+      "delete": "Excluir",
       "config": {
         "messageText": "Texto da mensagem",
         "placeholderMessageText": "Olá! Obrigado por entrar em contato…",
@@ -1077,9 +1123,16 @@
           "tag_presence": "Presença de etiqueta",
           "contact_field": "Campo do contato",
           "message_content": "Conteúdo da mensagem",
-          "time_of_day": "Hora do dia"
+          "time_of_day": "Hora do dia",
+          "business_hours": "Horário de atendimento"
         },
         "operandLabel": "Operando",
+        "businessHours": {
+          "label": "Quando",
+          "closed": "Fora do horário de atendimento",
+          "open": "Dentro do horário de atendimento",
+          "hint": "Usa o horário que a empresa informou nas perguntas de boas-vindas (Ajuda › Primeiros passos)."
+        },
         "placeholderTime": "HH:mm-HH:mm",
         "placeholderContact": "nome / email / empresa",
         "placeholderTag": "id da etiqueta",
@@ -1776,7 +1829,11 @@
       "api": "Chaves de API",
       "quick-replies": "Respostas rápidas",
       "agencia": "Acesso da agência",
-      "extensao": "Extensão do Chrome"
+      "extensao": "Extensão do Chrome",
+      "atendimento": "Atendimento e setores",
+      "agenda": "Agenda",
+      "radar": "Radar",
+      "assistente": "Harpi (assistente)"
     },
     "groups": {
       "account": "Conta",
@@ -1924,8 +1981,8 @@
       "enableAssistantDesc": "Interruptor principal. Ativa o botão “Redigir com IA” na caixa de entrada.",
       "autoReply": "Resposta automática a mensagens recebidas",
       "autoReplyDesc": "O bot responde automaticamente a novas mensagens recebidas (apenas quando nenhum fluxo as trata e nenhum atendente está atribuído). Transfere para um humano quando não consegue ajudar.",
-      "maxAutoReplies": "Máximo de respostas automáticas por conversa",
-      "maxAutoRepliesDesc": "Após esse número de respostas do bot em uma conversa, o bot fica em silêncio.",
+      "maxAutoReplies": "Respostas automáticas por conversa",
+      "maxAutoRepliesDesc": "Ao chegar no limite, a IA passa a conversa para uma pessoa. Com ou sem limite, se ela mandar respostas demais em poucos minutos (um robô do outro lado), pausa e chama alguém.",
       "handoffTo": "Transferir para",
       "handoffToDesc": "Quando o bot não consegue ajudar — ou atinge o limite de respostas — ele pausa e direciona a conversa para cá, com uma breve nota sobre o que aconteceu.",
       "handoffQueue": "Fila não atribuída (qualquer atendente pode assumir)",
@@ -2003,7 +2060,7 @@
     "formPriorityHint": "Maior número ganha quando dois agentes combinam com a mesma mensagem.",
     "formFallback": "Agente padrão",
     "formFallbackHint": "Assume quando nenhuma palavra-chave combina. Só um agente pode ser o padrão.",
-    "formMaxReplies": "Máximo de respostas por conversa",
+    "formMaxReplies": "Respostas por conversa",
     "save": "Salvar",
     "cancel": "Cancelar",
     "saved": "Agente salvo",
@@ -2343,5 +2400,340 @@
     "rules": "Funciona sem login, vale por 7 dias e para uma conexão só. Só liga o WhatsApp oficial: não dá acesso a conversas nem a contatos.",
     "settingsTitle": "Mandar link para outra pessoa conectar",
     "settingsDesc": "Para quem cuida do Facebook da empresa e não tem login no CRM: ela abre o link, clica em Conectar com o Facebook e pronto."
+  },
+  "Setup": {
+    "title": "Primeiros passos",
+    "progress": "{done} de {total} prontos",
+    "minutesLeft": "uns {minutes} min para terminar",
+    "lead": "O que falta para o seu CRM funcionar. Cada passo se marca sozinho quando fica pronto.",
+    "chipAria": "Primeiros passos: {done} de {total} prontos",
+    "groupRecommended": "Depois, para aproveitar mais",
+    "groupSkipped": "Deixei para depois",
+    "minutes": "{minutes} min",
+    "done": "Feito",
+    "later": "Deixar para depois",
+    "resume": "Retomar",
+    "waitsFor": "Faça depois de: {step}",
+    "hide": "Ocultar esta lista",
+    "hideHint": "Ela continua em Ajuda › Primeiros passos.",
+    "show": "Mostrar no Painel de novo",
+    "hiddenNote": "A lista está oculta no Painel.",
+    "stillInHelp": "A lista continua em Ajuda › Primeiros passos.",
+    "openOnPanel": "Ver no Painel",
+    "allSteps": "Todos os passos",
+    "readOnly": "Só o dono e os administradores alteram esta lista.",
+    "completedNote": "O essencial deste CRM está pronto.",
+    "celebrateTitle": "Seu CRM está pronto",
+    "celebrateBody": "O essencial está configurado. Em Ajuda › Primeiros passos fica o que ainda dá para aproveitar.",
+    "celebrateClose": "Fechar",
+    "saveError": "Não deu para salvar. Tente de novo.",
+    "helpAsk": "Pedir ajuda da agência",
+    "helpAsked": "Pedido enviado à agência",
+    "helpSent": "Pedido enviado. A agência vai falar com você.",
+    "welcomeRedo": "Quer mudar o horário de atendimento ou as respostas das boas-vindas?",
+    "welcomeRedoAction": "Refazer as perguntas",
+    "welcomeExempt": "Este CRM já existia antes das perguntas de boas-vindas. Elas ajustam o horário de atendimento e montam o que faltar.",
+    "welcomeExemptAction": "Responder as perguntas",
+    "steps": {
+      "empresa": {
+        "title": "Conferir os dados da empresa",
+        "why": "Cinco perguntas rápidas para o CRM já ficar do seu jeito.",
+        "action": "Responder"
+      },
+      "whatsapp": {
+        "title": "Conectar o WhatsApp",
+        "why": "É por ele que as conversas dos seus clientes chegam ao CRM.",
+        "action": "Conectar",
+        "actionHere": "Conectar"
+      },
+      "funil": {
+        "title": "Conferir o funil",
+        "why": "São as etapas por onde cada cliente passa, do primeiro contato até a venda.",
+        "action": "Abrir o funil",
+        "actionHere": "Conferir",
+        "confirm": "Já está bom assim"
+      },
+      "equipe": {
+        "title": "Convidar a equipe",
+        "why": "Cada pessoa entra com o próprio login. Atende sozinho? Deixe para depois.",
+        "action": "Convidar",
+        "actionHere": "Convidar"
+      },
+      "teste": {
+        "title": "Fazer um teste",
+        "why": "Mande uma mensagem de outro celular para o seu número e veja a conversa chegar.",
+        "action": "Abrir a Caixa de entrada",
+        "actionHere": "Fazer o teste"
+      },
+      "automacoes": {
+        "title": "Ligar as mensagens automáticas",
+        "why": "Boas-vindas, aviso fora do horário e lembrete de retorno, sem ninguém digitar.",
+        "action": "Ver automações"
+      },
+      "leads": {
+        "title": "Receber leads do site, da Meta ou do quiz",
+        "why": "Quem preenche um formulário ou um anúncio cai direto no CRM.",
+        "action": "Abrir Leads"
+      },
+      "agenda": {
+        "title": "Organizar a agenda",
+        "why": "Marque horários com os clientes ou deixe que eles agendem por um link.",
+        "action": "Abrir a Agenda"
+      },
+      "ia": {
+        "title": "Colocar a IA para responder",
+        "why": "Um agente responde na hora e passa para uma pessoa quando precisa.",
+        "action": "Configurar a IA"
+      },
+      "respostas": {
+        "title": "Cadastrar respostas rápidas",
+        "why": "As mensagens que vocês repetem todo dia, prontas para enviar.",
+        "action": "Criar respostas"
+      },
+      "setores": {
+        "title": "Criar setores",
+        "why": "Divida o atendimento por área, como Recepção e Financeiro.",
+        "action": "Criar setores"
+      }
+    },
+    "close": "Fechar",
+    "continue": "Continuar",
+    "whatsappStep": {
+      "loading": "Vendo como está o WhatsApp deste CRM…",
+      "openSettings": "Abrir em Configurações",
+      "manual": "Neste servidor a conexão oficial é feita por um formulário.",
+      "connected": "WhatsApp conectado",
+      "linkTitle": "O Facebook da empresa é de outra pessoa?",
+      "linkDesc": "Mande um link para ela. Ela abre, clica em Conectar com o Facebook e pronto, sem precisar de login no CRM.",
+      "qrHint": "O QR code é lido pelo celular que tem o WhatsApp da empresa. O celular está com outra pessoa? Deixe este passo para depois e faça junto com ela."
+    },
+    "funnelStep": {
+      "lead": "As etapas do funil “{name}”, na ordem em que cada cliente passa por elas:",
+      "noStages": "O funil ainda não tem etapas.",
+      "accept": "Está bom assim",
+      "adjust": "Ajustar as etapas",
+      "accepted": "Funil conferido"
+    },
+    "teamStep": {
+      "role": "O que a pessoa vai ser",
+      "roleHint": {
+        "agent": "Atende as conversas e cuida dos clientes. Não mexe nas configurações.",
+        "admin": "Faz tudo, inclusive configurar o CRM e convidar pessoas.",
+        "viewer": "Só vê. Não responde nem altera nada."
+      },
+      "who": "Para quem é",
+      "whoPlaceholder": "ex.: Ana, da recepção",
+      "whoHint": "Só para você lembrar a quem mandou.",
+      "create": "Gerar link de convite",
+      "creating": "Gerando…",
+      "byLink": "O convite é um link: você manda por WhatsApp ou e-mail.",
+      "failed": "Não deu para criar o convite. Tente de novo.",
+      "created": "Convite pronto. Quem abrir este link entra no CRM como {role}. Vale por {days} dias.",
+      "once": "Copie ou envie agora: por segurança, o link não aparece de novo.",
+      "another": "Convidar outra pessoa",
+      "finish": "Pronto",
+      "invited": "Convite criado",
+      "thisCrm": "nosso CRM"
+    },
+    "testStep": {
+      "grab": "Pegue outro celular, que não seja o do WhatsApp da empresa.",
+      "sendTo": "Mande um “oi” pelo WhatsApp para <b>{number}</b>.",
+      "sendToYours": "Mande um “oi” pelo WhatsApp para o número que você conectou.",
+      "waiting": "Esperando a mensagem chegar…",
+      "notYet": "Ainda não chegou.",
+      "keepWaiting": "Continuar esperando",
+      "ownPhone": "Não vale mandar do próprio número da empresa: aqui só aparece o que os clientes enviam.",
+      "arrivedTitle": "Chegou!",
+      "arrivedBody": "A mensagem já está na Caixa de entrada. É assim que cada cliente vai aparecer para você.",
+      "openConversation": "Abrir a conversa",
+      "openInbox": "Abrir a Caixa de entrada"
+    },
+    "personWelcome": "Quer rever seu nome, o “Receber conversas” e onde fica cada coisa?",
+    "personWelcomeAction": "Ver as boas-vindas"
+  },
+  "Welcome": {
+    "pageTitle": "Boas-vindas",
+    "eyebrow": "Boas-vindas",
+    "later": "Configurar depois",
+    "close": "Fechar",
+    "loading": "Carregando…",
+    "progress": "Pergunta {step} de {total}",
+    "back": "Voltar",
+    "skip": "Pular",
+    "next": "Continuar",
+    "build": "Montar meu CRM",
+    "building": "Montando…",
+    "goPanel": "Ir para o Painel",
+    "saveError": "Não deu para salvar. Tente de novo.",
+    "loadError": "Não deu para carregar as perguntas.",
+    "retry": "Tentar de novo",
+    "company": {
+      "title": "Confira sua empresa",
+      "lead": "Veja se está tudo certo. É com esses dados que o CRM se prepara para você.",
+      "name": "Nome da empresa",
+      "nameRequired": "Informe o nome da empresa.",
+      "nameTooLong": "O nome pode ter no máximo 80 caracteres.",
+      "niche": "Segmento",
+      "nicheNone": "Escolha um segmento",
+      "nicheHint": "É o segmento que escolhe o funil e as mensagens que já vêm prontos.",
+      "timezone": "Fuso horário",
+      "timezoneHint": "Vale para o horário de atendimento e para as mensagens automáticas.",
+      "currency": "Moeda",
+      "currencyHint": "Para trocar depois: Configurações › Negócios e moeda."
+    },
+    "hours": {
+      "title": "Quando vocês atendem?",
+      "lead": "O CRM usa esse horário no aviso de fora do horário e na agenda.",
+      "days": "Dias da semana",
+      "opens": "Abre às",
+      "closes": "Fecha às",
+      "needDay": "Marque pelo menos um dia.",
+      "sameTime": "A hora de abrir e a de fechar precisam ser diferentes.",
+      "overnight": "Esse horário atravessa a meia-noite: vale da noite de cada dia marcado até a madrugada seguinte.",
+      "day": {
+        "1": "Seg",
+        "2": "Ter",
+        "3": "Qua",
+        "4": "Qui",
+        "5": "Sex",
+        "6": "Sáb",
+        "7": "Dom"
+      },
+      "dayLong": {
+        "1": "segunda-feira",
+        "2": "terça-feira",
+        "3": "quarta-feira",
+        "4": "quinta-feira",
+        "5": "sexta-feira",
+        "6": "sábado",
+        "7": "domingo"
+      }
+    },
+    "team": {
+      "title": "Quem atende?",
+      "lead": "Assim a lista de primeiros passos mostra só o que faz sentido para você.",
+      "solo": "Só eu",
+      "soloHint": "Você mesmo responde todas as conversas.",
+      "team": "Eu e uma equipe",
+      "teamHint": "Cada pessoa entra com o próprio login.",
+      "size": "Quantas pessoas atendem, contando você?",
+      "choose": "Escolha uma das opções, ou pule esta pergunta."
+    },
+    "origins": {
+      "title": "De onde chegam seus clientes?",
+      "lead": "Marque tudo o que vale para você.",
+      "whatsapp": "WhatsApp direto",
+      "whatsappHint": "O cliente manda mensagem para o seu número.",
+      "instagram": "Instagram",
+      "instagramHint": "Mensagens que chegam pelo direct.",
+      "site": "Formulário do site",
+      "siteHint": "Quem preenche um formulário na sua página.",
+      "meta_ads": "Anúncios da Meta",
+      "meta_adsHint": "Formulários de anúncios do Facebook e do Instagram.",
+      "quiz": "Quiz",
+      "quizHint": "Perguntas que qualificam o cliente antes de ele falar com você."
+    },
+    "wants": {
+      "title": "O que o CRM pode fazer sozinho?",
+      "lead": "Marque o que quiser. Tudo nasce desligado: você liga quando estiver pronto.",
+      "welcome": "Mensagem de boas-vindas",
+      "welcomeHint": "Responde na hora a quem escreve pela primeira vez.",
+      "out_of_office": "Aviso fora do horário",
+      "out_of_officeHint": "Avisa quando vocês voltam, para ninguém ficar sem resposta.",
+      "follow_up": "Lembrete de retorno",
+      "follow_upHint": "Manda um lembrete a quem não respondeu em 24 horas.",
+      "agenda": "Agendar horários",
+      "agendaHint": "Uma agenda com os seus horários, para marcar clientes.",
+      "ia": "IA respondendo primeiro",
+      "iaHint": "Um agente responde na hora e passa para uma pessoa quando precisa.",
+      "aiWarning": "Atenção: a IA não responde enquanto o aviso fora do horário ou o lembrete de retorno estiver ligado. Ligue um de cada vez, em Automações."
+    },
+    "summary": {
+      "title": "Montei seu CRM assim",
+      "lead": "Veja o que já está pronto. Tudo pode ser alterado depois.",
+      "leadPrepared": "A agência já tinha deixado seu CRM preparado. Veja como ele está. Tudo pode ser alterado depois.",
+      "funnel": "Funil",
+      "quickReplies": "Respostas rápidas",
+      "more": "e mais {count}",
+      "automations": "Mensagens automáticas",
+      "automationsNote": "As desligadas estão prontas: ligue em Automações quando quiser.",
+      "off": "Desligada",
+      "on": "Ligada",
+      "calendars": "Agenda",
+      "hours": "Horário de atendimento",
+      "hoursValue": "{days}, das {opens} às {closes}",
+      "everyDay": "Todos os dias",
+      "dayRange": "{from} a {to}",
+      "empty": "Suas respostas foram salvas. Os próximos passos estão no Painel.",
+      "privacy": "A agência vê: {level}",
+      "privacyChange": "Alterar",
+      "start": "Começar"
+    },
+    "person": {
+      "skip": "Pular",
+      "progress": "Passo {step} de {total}",
+      "finish": "Ir para a Caixa de entrada",
+      "finishViewer": "Ir para o Painel",
+      "you": {
+        "title": "Boas-vindas ao CRM {crm}",
+        "lead": "Comece por você: é assim que a equipe vai te ver nas conversas e nas transferências.",
+        "nameLabel": "Seu nome",
+        "nameHint": "Pode ser só o primeiro nome.",
+        "addPhoto": "Pôr uma foto",
+        "changePhoto": "Trocar a foto",
+        "photoHint": "Opcional. PNG, JPG, WEBP ou GIF, até 2 MB.",
+        "photoType": "Use uma imagem PNG, JPG, WEBP ou GIF.",
+        "photoSize": "A foto passa de 2 MB. Escolha uma menor.",
+        "nameRequired": "Escreva seu nome para continuar."
+      },
+      "receive": {
+        "title": "Receber conversas",
+        "lead": "Quando chega uma conversa nova, o CRM passa para quem está recebendo, um de cada vez.",
+        "leadViewer": "Você entrou como visualizador: acompanha o CRM sem precisar atender.",
+        "switch": "Quero receber conversas",
+        "on": "Ligado: as conversas novas também chegam para você.",
+        "off": "Desligado: você fica fora do rodízio e não recebe conversas novas.",
+        "pause": "Vai sair para o almoço? Pause e volte pelo menu da sua foto, no canto de cima.",
+        "readOnly": "Este CRM está suspenso: por enquanto nada pode ser mudado.",
+        "viewerSees": "Você vê as conversas, os leads e o funil, mas não responde nem muda nada.",
+        "viewerAsk": "Se precisar atender, peça ao proprietário ou a um administrador do CRM para mudar seu acesso."
+      },
+      "places": {
+        "title": "Onde fica cada coisa",
+        "lead": "Três lugares para o dia a dia, todos no menu à esquerda.",
+        "inbox": {
+          "name": "Caixa de entrada",
+          "body": "Onde você responde as conversas do WhatsApp. As que são suas ficam em “Minhas”.",
+          "bodyViewer": "Onde ficam as conversas do WhatsApp. Você acompanha; quem responde é a equipe."
+        },
+        "leads": {
+          "name": "Leads",
+          "body": "Quem chegou pelos anúncios e formulários, com o que a pessoa preencheu."
+        },
+        "funnel": {
+          "name": "Funis",
+          "body": "Os negócios em andamento, etapa por etapa. Arraste o card quando a negociação avança.",
+          "bodyViewer": "Os negócios em andamento, etapa por etapa."
+        },
+        "menu": "No celular, o menu abre pelo botão no canto de cima.",
+        "extension": "Atende pelo WhatsApp Web? A extensão do Chrome mostra o CRM ao lado da conversa.",
+        "extensionAction": "Instalar a extensão"
+      }
+    }
+  },
+  "EmptyState": {
+    "inbox": {
+      "connectTitle": "Conecte o WhatsApp para as conversas aparecerem aqui.",
+      "connectAction": "Conectar o WhatsApp",
+      "connectAsk": "Peça ao proprietário ou a um administrador do CRM para conectar o WhatsApp.",
+      "emptyTitle": "Nenhuma conversa ainda.",
+      "emptyBody": "Quando um cliente mandar mensagem, a conversa aparece aqui sozinha. Para falar primeiro, use Nova conversa."
+    },
+    "leads": {
+      "title": "Nenhum lead recebido ainda.",
+      "body": "Os leads chegam aqui sozinhos — dos anúncios do Facebook e do Instagram, do Google ou de um formulário — assim que uma origem estiver conectada.",
+      "action": "Conectar uma origem",
+      "ask": "Quem conecta as origens é o proprietário ou um administrador do CRM."
+    }
   }
 }

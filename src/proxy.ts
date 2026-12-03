@@ -128,7 +128,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Protected pages - redirect to login if not authenticated
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/leads', '/canais', '/pipelines', '/agenda', '/broadcasts', '/automations', '/flows', '/agents', '/relatorios', '/ferramentas', '/notifications', '/settings', '/agencia', '/aguardando', '/ajuda', '/abrir']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/leads', '/canais', '/pipelines', '/agenda', '/broadcasts', '/automations', '/flows', '/agents', '/relatorios', '/ferramentas', '/notifications', '/settings', '/agencia', '/aguardando', '/ajuda', '/abrir', '/boas-vindas']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { isMissingColumn } from '@/lib/auth/account-context'
 import type { AiConfig } from './types'
 
 interface AiConfigRow {
@@ -9,13 +10,20 @@ interface AiConfigRow {
   system_prompt: string | null
   is_active: boolean
   auto_reply_enabled: boolean
-  auto_reply_max_per_conversation: number
+  auto_reply_max_per_conversation: number | null
   handoff_agent_id: string | null
   embeddings_api_key: string | null
+  // 090; absent on a database without it.
+  split_replies?: boolean | null
+  reply_delay_seconds?: number | null
+  show_typing?: boolean | null
 }
 
 const CONFIG_COLUMNS =
   'provider, model, api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, embeddings_api_key'
+
+/** With how replies are delivered (090). */
+const CONFIG_COLUMNS_090 = `${CONFIG_COLUMNS}, split_replies, reply_delay_seconds, show_typing`
 
 /**
  * Load and decrypt the account's AI config for *use* (draft or
@@ -34,16 +42,16 @@ export async function loadAiConfig(
   opts: { requireActive?: boolean } = {},
 ): Promise<AiConfig | null> {
   const { requireActive = true } = opts
-  const { data, error } = await db
-    .from('ai_configs')
-    .select(CONFIG_COLUMNS)
-    .eq('account_id', accountId)
-    .maybeSingle()
+  const read = (columns: string) =>
+    db.from('ai_configs').select(columns).eq('account_id', accountId).maybeSingle()
+  let { data, error } = await read(CONFIG_COLUMNS_090)
+  // A database without 090: the replies go as they always did.
+  if (error && isMissingColumn(error)) ({ data, error } = await read(CONFIG_COLUMNS))
 
   if (error) throw error
   if (!data) return null
 
-  const row = data as AiConfigRow
+  const row = data as unknown as AiConfigRow
   // The Playground passes requireActive:false so an admin can test the
   // agent before flipping the master switch on.
   if (requireActive && !row.is_active) return null
@@ -77,6 +85,9 @@ export async function loadAiConfig(
     isActive: row.is_active,
     autoReplyEnabled: row.auto_reply_enabled,
     autoReplyMaxPerConversation: row.auto_reply_max_per_conversation,
+    splitReplies: row.split_replies ?? false,
+    replyDelaySeconds: row.reply_delay_seconds ?? 0,
+    showTyping: row.show_typing ?? false,
     handoffAgentId: row.handoff_agent_id,
     embeddingsApiKey,
   }

@@ -10,6 +10,7 @@ import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { embedTexts } from '@/lib/ai/embeddings'
 import { AiError, type AiProvider } from '@/lib/ai/types'
+import { clampDelaySeconds } from '@/lib/ai/reply-parts'
 
 function bad(message: string) {
   return NextResponse.json({ error: message }, { status: 400 })
@@ -76,17 +77,18 @@ export async function GET() {
     // old columns.
     const BASE =
       'provider, model, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, api_key, embeddings_api_key'
-    let { data, error } = await supabase
-      .from('ai_configs')
-      .select(`${BASE}, handoff_mode, handoff_team_id`)
-      .eq('account_id', accountId)
-      .maybeSingle()
+    // Newest first: with how replies are delivered (090), with the
+    // handoff (077), then the original columns.
+    const read = (columns: string) =>
+      supabase.from('ai_configs').select(columns).eq('account_id', accountId).maybeSingle()
+    let { data, error } = await read(
+      `${BASE}, handoff_mode, handoff_team_id, split_replies, reply_delay_seconds, show_typing`,
+    )
     if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      ;({ data, error } = await supabase
-        .from('ai_configs')
-        .select(BASE)
-        .eq('account_id', accountId)
-        .maybeSingle())
+      ;({ data, error } = await read(`${BASE}, handoff_mode, handoff_team_id`))
+    }
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      ;({ data, error } = await read(BASE))
     }
 
     if (error) {
@@ -100,7 +102,7 @@ export async function GET() {
     if (!data) return NextResponse.json({ configured: false, agent_channels: [] })
     // The keys are selected only to derive the has_* flags; neither is
     // returned to the client.
-    const { api_key, embeddings_api_key, ...safe } = data
+    const { api_key, embeddings_api_key, ...safe } = data as unknown as Record<string, unknown>
     return NextResponse.json({
       configured: true,
       has_key: !!api_key,
@@ -146,9 +148,12 @@ export async function POST(request: Request) {
     const isActive = body.is_active === true
     const autoReplyEnabled = body.auto_reply_enabled === true
 
-    let maxPer = Number(body.auto_reply_max_per_conversation)
-    if (!Number.isFinite(maxPer)) maxPer = 3
-    maxPer = Math.min(20, Math.max(1, Math.floor(maxPer)))
+    // null = "Sem limite" (090); the anti-loop rule still applies.
+    let maxPer: number | null = null
+    if (body.auto_reply_max_per_conversation !== null && body.auto_reply_max_per_conversation !== '') {
+      const n = Number(body.auto_reply_max_per_conversation)
+      maxPer = Number.isFinite(n) ? Math.min(20, Math.max(1, Math.floor(n))) : null
+    }
 
     // Handoff routing target for auto-reply. A non-empty string must be a
     // member of this account (else the conversation would be assigned to a
@@ -248,6 +253,9 @@ export async function POST(request: Request) {
           isActive,
           autoReplyEnabled,
           autoReplyMaxPerConversation: maxPer,
+          splitReplies: false,
+          replyDelaySeconds: 0,
+          showTyping: false,
           handoffAgentId: null,
           embeddingsApiKey: null,
         })
@@ -295,6 +303,12 @@ export async function POST(request: Request) {
     if (handoffModeProvided) {
       shared.handoff_mode = handoffMode
       shared.handoff_team_id = handoffTeamId
+    }
+    // How replies are delivered (090), only when the form sent them.
+    if ('split_replies' in body) shared.split_replies = body.split_replies === true
+    if ('show_typing' in body) shared.show_typing = body.show_typing === true
+    if ('reply_delay_seconds' in body) {
+      shared.reply_delay_seconds = clampDelaySeconds(body.reply_delay_seconds)
     }
     if (rawEmbeddingsKey) {
       shared.embeddings_api_key = encrypt(rawEmbeddingsKey)

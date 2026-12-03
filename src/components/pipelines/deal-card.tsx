@@ -82,8 +82,21 @@ export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
 
       {/* Contact row */}
       <div className="mt-2 flex items-center gap-2">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
-          {initials(deal.contact?.name, deal.contact?.phone)}
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[10px] font-semibold text-foreground">
+          {/* The contact's WhatsApp picture, when the CRM has it (087). */}
+          {deal.contact?.avatar_url ? (
+            // A 20px picture from our own bucket: next/image would only add
+            // a paid trip through the host's image CDN.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={deal.contact.avatar_url}
+              alt=""
+              loading="lazy"
+              className="h-5 w-5 object-cover"
+            />
+          ) : (
+            initials(deal.contact?.name, deal.contact?.phone)
+          )}
         </span>
         <span className="truncate text-xs text-muted-foreground">{contactLabel}</span>
       </div>

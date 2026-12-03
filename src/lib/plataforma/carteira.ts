@@ -13,6 +13,7 @@ import { loadConsentLevels, loadPlatformUsage } from '@/lib/agencia/crms'
 import { listAccountsOverview } from '@/lib/agencia/queries'
 import { buildPanelRows, type PanelRow } from '@/lib/agencia/panel'
 import { loadWhatsAppStatuses } from '@/lib/agencia/whatsapp'
+import { loadSetupProgress, setupStepLabel } from '@/lib/agencia/primeiros-passos'
 import { toCrmStatus } from '@/lib/agencia/crm'
 
 import type { PlatformPerson } from './auth'
@@ -46,6 +47,14 @@ export interface CarteiraRow {
   } | null
   channels: { whatsapp: string; whatsappReason: string | null } | null
   alerts: { kind: string; label: string }[]
+  /** Primeiros passos (086): the client's "3 de 5" and where it stopped. */
+  setup: {
+    done: number
+    total: number
+    complete: boolean
+    stoppedAt: string | null
+    helpRequests: number
+  } | null
   links: { abrir: string; painel: string | null }
 }
 
@@ -85,6 +94,15 @@ function fromPanelRow(
       : null,
     channels: wa ? { whatsapp: wa.state, whatsappReason: wa.reason } : { whatsapp: 'none', whatsappReason: null },
     alerts: r.alerts.map((a) => ({ kind: a.kind, label: a.label })),
+    setup: r.setup
+      ? {
+          done: r.setup.done,
+          total: r.setup.total,
+          complete: r.setup.complete,
+          stoppedAt: r.setup.stoppedAt ? setupStepLabel(r.setup.stoppedAt) : null,
+          helpRequests: r.setup.help.length,
+        }
+      : null,
     links: { abrir: links.abrir, painel: links.painelAgencia },
   }
 }
@@ -107,13 +125,14 @@ export async function loadCarteira(
   }
 
   if (person.agencyRole) {
-    const [accounts, usage, access, whatsapp] = await Promise.all([
+    const [accounts, usage, access, whatsapp, setup] = await Promise.all([
       listAccountsOverview(admin),
       loadPlatformUsage(admin),
       loadConsentLevels(admin),
       loadWhatsAppStatuses(admin).catch(() => null),
+      loadSetupProgress(admin).catch(() => null),
     ])
-    return buildPanelRows(accounts, usage, access, opts.now ?? new Date())
+    return buildPanelRows(accounts, usage, access, opts.now ?? new Date(), setup)
       .filter((r) => opts.includeArchived || r.status !== 'archived')
       .map((r) => fromPanelRow(r, opts.origin, memberRole.get(r.id) ?? null, whatsapp?.get(r.id) ?? null))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
@@ -141,6 +160,7 @@ export async function loadCarteira(
         usage: null,
         channels: null,
         alerts: [],
+        setup: null,
         links: { abrir: links.abrir, painel: null },
       }
       return row

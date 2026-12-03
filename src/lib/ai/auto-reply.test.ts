@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
     autoResponders: [] as { id: string }[],
     /** Rows `loadActiveAgents` sees. Empty → single-assistant mode. */
     agents: [] as Record<string, unknown>[],
-    claim: true as boolean,
+    claim: true as boolean | string,
     /** Does the guarded handoff UPDATE (`… AND ai_autoreply_disabled =
      *  false`) match the row? false simulates losing that race. */
     handoffMatches: true as boolean,
@@ -39,6 +39,10 @@ const h = vi.hoisted(() => ({
     rpcCalls: [] as { name: string; args: unknown }[],
     runInserts: [] as Record<string, unknown>[],
     runUpdates: [] as Record<string, unknown>[],
+    /** `ai_pending_replies` (090); null = a database without it. */
+    pending: null as Record<string, unknown>[] | null,
+    /** The contact's tag ids (`contact_tags`). */
+    contactTags: [] as string[],
   },
 }))
 
@@ -60,6 +64,9 @@ vi.mock('./admin-client', () => {
       eq: () => c,
       neq: () => c,
       in: () => c,
+      gt: () => c,
+      lt: () => c,
+      not: () => c,
       order: () => c,
       limit: () => c,
       then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
@@ -69,11 +76,57 @@ vi.mock('./admin-client', () => {
     return c
   }
 
+  /** An in-memory table: insert, filtered update and single read. */
+  function memTable(rows: Record<string, unknown>[]) {
+    type Filter = (r: Record<string, unknown>) => boolean
+    const where = (filters: Filter[]) => rows.filter((r) => filters.every((f) => f(r)))
+    return {
+      insert: (row: Record<string, unknown>) => {
+        const r = { id: `pending-${rows.length + 1}`, status: 'writing', ...row }
+        rows.push(r)
+        return { select: () => ({ single: () => Promise.resolve({ data: r, error: null }) }) }
+      },
+      update: (patch: Record<string, unknown>) => {
+        const filters: Filter[] = []
+        const apply = () => {
+          const hit = where(filters)
+          for (const r of hit) Object.assign(r, patch)
+          return { data: hit.map((r) => ({ ...r })), error: null }
+        }
+        const b: Record<string, unknown> = {
+          eq: (col: string, v: unknown) => (filters.push((r) => r[col] === v), b),
+          in: (col: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[col])), b),
+          select: () => Promise.resolve(apply()),
+          then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+            Promise.resolve(apply()).then(ok, ko),
+        }
+        return b
+      },
+      select: () => {
+        const filters: Filter[] = []
+        const b: Record<string, unknown> = {
+          eq: (col: string, v: unknown) => (filters.push((r) => r[col] === v), b),
+          maybeSingle: () => Promise.resolve({ data: where(filters)[0] ?? null, error: null }),
+        }
+        return b
+      },
+    }
+  }
+
   return {
     supabaseAdmin: () => ({
       from: (table: string) => {
+        if (table === 'ai_pending_replies' && h.state.pending) {
+          return memTable(h.state.pending)
+        }
         if (table === 'automations') {
           return chain(() => ({ data: h.state.autoResponders, error: null }))
+        }
+        if (table === 'contact_tags') {
+          return chain(() => ({
+            data: h.state.contactTags.map((tag_id) => ({ tag_id })),
+            error: null,
+          }))
         }
         if (table === 'agents') {
           return chain(() => ({ data: h.state.agents, error: null }))
@@ -137,7 +190,11 @@ vi.mock('./admin-client', () => {
       },
       rpc: (name: string, args: unknown) => {
         h.state.rpcCalls.push({ name, args })
-        return Promise.resolve({ data: h.state.claim, error: null })
+        // claim_ai_reply (090) answers in words; true/false kept as the
+        // tests' shorthand for "a slot" / "the cap".
+        const claim = h.state.claim as unknown
+        const data = claim === true ? 'ok' : claim === false ? 'cap' : claim
+        return Promise.resolve({ data, error: null })
       },
     }),
   }
@@ -161,6 +218,9 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
     isActive: true,
     autoReplyEnabled: true,
     autoReplyMaxPerConversation: 3,
+    splitReplies: false,
+    replyDelaySeconds: 0,
+    showTyping: false,
     handoffAgentId: null,
     embeddingsApiKey: null,
     ...overrides,
@@ -234,6 +294,8 @@ beforeEach(() => {
   h.state.rpcCalls = []
   h.state.runInserts = []
   h.state.runUpdates = []
+  h.state.pending = null
+  h.state.contactTags = []
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -266,8 +328,8 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.state.rpcCalls).toEqual([
       {
-        name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
+        name: 'claim_ai_reply',
+        args: { p_conversation_id: 'conv-1', p_max_replies: 3 },
       },
     ])
     expect(h.engineSendText).toHaveBeenCalledWith(
@@ -528,6 +590,29 @@ describe('dispatchInboundToAiReply — reply cap hands off', () => {
     expect(h.state.updatePayload).not.toHaveProperty('assigned_agent_id')
   })
 
+  it('with no cap (090), a long thread is still answered', async () => {
+    h.state.conv = conv({ ai_reply_count: 50 })
+    h.loadAiConfig.mockResolvedValue(
+      aiConfig({ autoReplyEnabled: true, autoReplyMaxPerConversation: null }),
+    )
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.rpcCalls).toEqual([
+      { name: 'claim_ai_reply', args: { p_conversation_id: 'conv-1', p_max_replies: null } },
+    ])
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Hello!' }))
+  })
+
+  it('stops a reply loop and calls a person (090)', async () => {
+    h.state.claim = 'loop'
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: DEFAULT_HANDOFF_NOTICE }),
+    )
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain('pode ser um robô do outro lado')
+  })
+
   it('only writes while the bot is still on, so it hands off once', async () => {
     h.state.conv = conv({ ai_reply_count: 3 })
     await dispatchInboundToAiReply(ARGS)
@@ -750,8 +835,8 @@ describe('dispatchInboundToAiReply — channels', () => {
     // The account's cap (3), not the agent's (10), and no agent run.
     expect(h.state.rpcCalls).toEqual([
       {
-        name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
+        name: 'claim_ai_reply',
+        args: { p_conversation_id: 'conv-1', p_max_replies: 3 },
       },
     ])
     expect(h.state.runInserts).toHaveLength(0)
@@ -933,5 +1018,126 @@ describe('dispatchInboundToAiReply — failed replies', () => {
         expect(failure[code], `${lang}: ${code}`).toBeTruthy()
       }
     }
+  })
+})
+
+describe('dispatchInboundToAiReply — replies that wait and come in parts (090)', () => {
+  /** Let the dispatch run until `done()` holds (it awaits a lot). */
+  async function until(done: () => boolean) {
+    for (let i = 0; i < 500 && !done(); i++) await new Promise((r) => setImmediate(r))
+    expect(done()).toBe(true)
+  }
+
+  beforeEach(() => {
+    h.state.pending = []
+    h.generateReply.mockResolvedValue({
+      text: 'Oi, Maria!\n\nTemos horário às 15h, quer marcar?',
+      handoff: false,
+    })
+  })
+
+  it('shows the reply while it waits, then sends it in parts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      h.loadAiConfig.mockResolvedValue(aiConfig({ splitReplies: true, replyDelaySeconds: 5 }))
+      const done = dispatchInboundToAiReply(ARGS)
+      await until(() => h.state.pending![0]?.status === 'waiting')
+      expect(h.state.pending![0].parts).toEqual(['Oi, Maria!', 'Temos horário às 15h, quer marcar?'])
+      expect(h.engineSendText).not.toHaveBeenCalled()
+
+      await vi.runAllTimersAsync()
+      await done
+      expect(h.engineSendText.mock.calls.map((c) => (c[0] as { text: string }).text)).toEqual([
+        'Oi, Maria!',
+        'Temos horário às 15h, quer marcar?',
+      ])
+      expect(h.state.pending![0].status).toBe('sent')
+      // The model was told the blank lines become separate messages.
+      const call = h.generateReply.mock.calls[0][0] as { systemPrompt: string }
+      expect(call.systemPrompt).toContain('each block you separate with a blank line goes out as its own message')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends nothing when someone cancels during the wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      h.loadAiConfig.mockResolvedValue(aiConfig({ replyDelaySeconds: 10 }))
+      const done = dispatchInboundToAiReply(ARGS)
+      await until(() => h.state.pending![0]?.status === 'waiting')
+      Object.assign(h.state.pending![0], { status: 'cancelled', cancel_reason: 'pessoa' })
+
+      await vi.runAllTimersAsync()
+      await done
+      expect(h.engineSendText).not.toHaveBeenCalled()
+      // Nothing was sent, so no reply slot was spent.
+      expect(h.state.rpcCalls).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends nothing when a person answered while it waited', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      h.loadAiConfig.mockResolvedValue(aiConfig({ replyDelaySeconds: 5 }))
+      const done = dispatchInboundToAiReply(ARGS)
+      await until(() => h.state.pending![0]?.status === 'waiting')
+      h.state.conv = conv({ assigned_agent_id: 'user-9' })
+
+      await vi.runAllTimersAsync()
+      await done
+      expect(h.engineSendText).not.toHaveBeenCalled()
+      expect(h.state.pending![0]).toMatchObject({ status: 'dropped', cancel_reason: 'pessoa_assumiu' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a newer message replaces the reply still waiting', async () => {
+    h.state.pending!.push({ id: 'older', conversation_id: 'conv-1', status: 'waiting', run_id: null })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.pending![0]).toMatchObject({ status: 'replaced', cancel_reason: 'nova_mensagem' })
+    expect(h.state.pending![1].status).toBe('sent')
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('a reply replaced while the model was writing never goes', async () => {
+    h.generateReply.mockImplementation(async () => {
+      // The next customer message lands while this one is thinking.
+      h.state.pending![0].status = 'replaced'
+      h.state.pending![0].cancel_reason = 'nova_mensagem'
+      return { text: 'Resposta velha', handoff: false }
+    })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchInboundToAiReply — who the agent answers, by tag (090)', () => {
+  const onlyClientes = { audience_mode: 'com_etiquetas', audience_tag_ids: ['tag-cliente'] }
+
+  it('an agent for "Cliente" leaves a lead to the arrival rule', async () => {
+    h.state.agents = [agentRow(onlyClientes)]
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('no_route')
+    expect(h.generateReply).not.toHaveBeenCalled()
+  })
+
+  it('an agent for "Cliente" answers a contact with the tag', async () => {
+    h.state.agents = [agentRow(onlyClientes)]
+    h.state.contactTags = ['tag-cliente']
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('engaged')
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('a thread leaves its agent when the contact loses the tag', async () => {
+    h.state.agents = [
+      agentRow({ ...onlyClientes, id: 'agent-suporte', name: 'Suporte', priority: 10, is_fallback: false }),
+      agentRow({ id: 'agent-vendas', name: 'Vendas' }),
+    ]
+    h.state.conv = conv({ agent_id: 'agent-suporte' })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.runInserts[0]).toMatchObject({ agent_id: 'agent-vendas' })
   })
 })

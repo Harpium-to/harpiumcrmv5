@@ -5,7 +5,7 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { AGENT_COLUMNS, loadAgents, loadAgentStats, mapAgentRow } from '@/lib/agents/store'
+import { withAgentColumns, loadAgents, loadAgentStats, mapAgentRow } from '@/lib/agents/store'
 import { parseAgentPayload, bad } from '@/lib/agents/payload'
 import { validateHandoffRefs } from '@/lib/atendimento/destino'
 
@@ -63,11 +63,13 @@ export async function POST(request: Request) {
         .eq('is_fallback', true)
     }
 
-    const { data, error } = await supabase
-      .from('agents')
-      .insert({ ...parsed.values, account_id: accountId, created_by: userId })
-      .select(AGENT_COLUMNS)
-      .single()
+    const { data, error } = await withAgentColumns((columns) =>
+      supabase
+        .from('agents')
+        .insert({ ...parsed.values, account_id: accountId, created_by: userId })
+        .select(columns)
+        .single(),
+    )
 
     if (error) {
       console.error('[agents POST] insert error:', error)
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
       )
     }
 
-    return NextResponse.json({ agent: mapAgentRow(data) }, { status: 201 })
+    return NextResponse.json({ agent: mapAgentRow(data as unknown as Parameters<typeof mapAgentRow>[0]) }, { status: 201 })
   } catch (err) {
     return toErrorResponse(err)
   }

@@ -5,6 +5,7 @@ import type { AutomationContext } from '@/lib/automations/engine'
 import { emitTaskReminders } from '@/lib/tasks/reminders'
 import { processScheduledMessages } from '@/lib/scheduled/messages'
 import { processCalendarNotifications } from '@/lib/agenda/messages'
+import { extendCalendarSeries } from '@/lib/agenda/series'
 import { refreshGoogleBusy } from '@/lib/agenda/google-busy'
 import { processGoogleCalendarSync } from '@/lib/agenda/google-sync'
 import { resolvePublicOrigin } from '@/lib/http/base-url'
@@ -16,6 +17,8 @@ import { processRoutines } from '@/lib/assistente/routines'
 import { processarAtendimento } from '@/lib/atendimento/chegada'
 import { processarRadar } from '@/lib/radar'
 import { processarAgentes } from '@/lib/agents/motor'
+import { sweepPendingReplies } from '@/lib/ai/pending-replies'
+import { claimReply } from '@/lib/ai/auto-reply'
 
 // Harpi's routines call the AI from here (one model call per step), so
 // this tick may take longer than the bookkeeping above.
@@ -81,6 +84,8 @@ export async function GET(request: Request) {
   const prospect_brakes = await applyProspectingBrakes(admin)
   const scheduled_messages = await processScheduledMessages(admin)
   const agenda_messages = await processCalendarNotifications(admin)
+  // Repeating appointments (089) keep their next 12 weeks on the agenda.
+  const agenda_series = await extendCalendarSeries(admin)
   const google_agenda = await processGoogleCalendarSync(admin, {
     crmUrl: resolvePublicOrigin(request, 'automations cron'),
   })
@@ -88,6 +93,8 @@ export async function GET(request: Request) {
   const google_busy = await refreshGoogleBusy(admin)
   // Quiz visits that left a contact and stopped, and leads to retry (072).
   const quiz_visits = await sweepQuizVisits(admin)
+  // AI replies whose own call was cut short while they waited (090).
+  const ai_replies = await sweepPendingReplies(admin, claimReply)
   // Lead extractions nobody is watching, and old unused results (073).
   const lead_extractions = await runPendingExtractions(admin, { deadline: Date.now() + EXTRACTOR_BUDGET_MS })
   const extractor_cleanup = await cleanUpUnusedResults(admin)
@@ -117,7 +124,7 @@ export async function GET(request: Request) {
     // The agents (082), then Harpi's routines last: nothing above waits on the AI (074).
     const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
     const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, google_agenda, google_busy, quiz_visits, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
+    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
   }
 
   let processed = 0
@@ -150,5 +157,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, google_agenda, google_busy, quiz_visits, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
+  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
 }

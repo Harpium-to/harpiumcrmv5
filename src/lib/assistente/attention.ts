@@ -1,3 +1,4 @@
+import { loadSetupFor, setupAttention } from './primeiros-passos'
 import type { ToolContext } from './types'
 
 // ============================================================
@@ -6,7 +7,7 @@ import type { ToolContext } from './types'
 // ============================================================
 
 export interface AttentionItem {
-  kind: 'cartoes' | 'esperando' | 'automacoes' | 'aprovacoes'
+  kind: 'cartoes' | 'esperando' | 'automacoes' | 'aprovacoes' | 'passos'
   count: number
   label: string
   /** What to ask Harpi when the person taps it. */
@@ -16,7 +17,7 @@ export interface AttentionItem {
 export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> {
   const dayAgo = new Date(ctx.now.getTime() - 86_400_000).toISOString()
   const head = { count: 'exact' as const, head: true }
-  const [cards, waiting, failing, approvals] = await Promise.all([
+  const [cards, waiting, failing, approvals, setup] = await Promise.all([
     ctx.db
       .from('assistant_actions')
       .select('id', head)
@@ -40,6 +41,8 @@ export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> 
       .select('id', head)
       .eq('account_id', ctx.accountId)
       .eq('status', 'pending'),
+    // Primeiros passos (Fase 5): never lets the badge fail with it.
+    loadSetupFor(ctx).catch(() => null),
   ])
 
   const items: AttentionItem[] = []
@@ -75,5 +78,7 @@ export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> 
       prompt: 'O que os agentes de IA estão esperando aprovação?',
     })
   }
+  const steps = setupAttention(setup)
+  if (steps) items.push(steps)
   return items
 }

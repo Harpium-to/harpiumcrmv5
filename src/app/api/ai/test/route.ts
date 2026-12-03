@@ -71,6 +71,9 @@ export async function POST(request: Request) {
         isActive: true,
         autoReplyEnabled: false,
         autoReplyMaxPerConversation: 3,
+        splitReplies: false,
+        replyDelaySeconds: 0,
+        showTyping: false,
         handoffAgentId: null,
         embeddingsApiKey: null,
       })

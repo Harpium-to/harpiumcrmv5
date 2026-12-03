@@ -27,7 +27,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { DEFAULT_CONFIRM_TEXT, DEFAULT_REMINDER_TEXT } from '@/lib/agenda/messages';
+import {
+  DEFAULT_CONFIRM_TEXT,
+  DEFAULT_REMINDER_TEXT,
+  DEFAULT_RESCHEDULE_TEXT,
+} from '@/lib/agenda/message-text';
 import type { HoursRow } from '@/lib/agenda/slots';
 import type { CalendarWrite, TemplateOption, WriteError } from '@/lib/agenda/store';
 import {
@@ -48,7 +52,7 @@ import {
   type DayDraft,
 } from '@/lib/agenda/week';
 import { cn } from '@/lib/utils';
-import type { AgendaCalendar } from '@/types';
+import type { AgendaCalendar, AgendaRescheduleMode } from '@/types';
 
 import { GoogleAccounts, GoogleCard, type GoogleAgendaActions } from './google-card';
 import { OptionSelect } from './option-select';
@@ -68,6 +72,11 @@ interface CalendarsDialogProps {
   google: GoogleAgendaActions | null;
   /** Open straight on this agenda's form (coming back from Google). */
   initialEditing?: string | null;
+  /**
+   * The server has migration 089: telling about a move and when free
+   * times start can be set. Without it those fields are not shown.
+   */
+  teamAgenda?: boolean;
 }
 
 /** Admins create agendas and set their opening hours here. */
@@ -90,6 +99,7 @@ function Calendars({
   onDelete,
   google,
   initialEditing,
+  teamAgenda = false,
 }: Omit<CalendarsDialogProps, 'open' | 'onClose'>) {
   // null: the list. 'new' or an id: the form.
   const [editing, setEditing] = useState<string | null>(() =>
@@ -113,6 +123,7 @@ function Calendars({
         onBack={() => setEditing(null)}
         onSave={onSave}
         google={google}
+        teamAgenda={teamAgenda}
       />
     );
   }
@@ -226,6 +237,7 @@ function CalendarForm({
   onBack,
   onSave,
   google,
+  teamAgenda,
 }: {
   calendar: AgendaCalendar | undefined;
   hours: HoursRow[];
@@ -234,6 +246,7 @@ function CalendarForm({
   onBack: () => void;
   onSave: CalendarsDialogProps['onSave'];
   google: GoogleAgendaActions | null;
+  teamAgenda: boolean;
 }) {
   const [name, setName] = useState(calendar?.name ?? '');
   const [color, setColor] = useState(calendar?.color ?? CALENDAR_COLORS[0]);
@@ -251,6 +264,15 @@ function CalendarForm({
   const [reminderTemplate, setReminderTemplate] = useState(
     templateKey(calendar?.reminder_template, calendar?.reminder_template_language),
   );
+  // 089: what happens when an appointment is moved, and where free times start.
+  const [rescheduleMode, setRescheduleMode] = useState<AgendaRescheduleMode>(
+    calendar?.reschedule_mode ?? 'ask',
+  );
+  const [rescheduleText, setRescheduleText] = useState(calendar?.reschedule_text ?? '');
+  const [rescheduleTemplate, setRescheduleTemplate] = useState(
+    templateKey(calendar?.reschedule_template, calendar?.reschedule_template_language),
+  );
+  const [startStep, setStartStep] = useState<number | null>(calendar?.start_step_minutes ?? null);
   const [publicOn, setPublicOn] = useState(calendar?.public_enabled ?? false);
   const [publicAuto, setPublicAuto] = useState(calendar?.public_auto_confirm ?? true);
   const [feedOn, setFeedOn] = useState(calendar?.feed_enabled ?? false);
@@ -301,6 +323,14 @@ function CalendarForm({
         public_enabled: publicOn,
         public_auto_confirm: publicAuto,
         feed_enabled: feedOn,
+        ...(teamAgenda
+          ? {
+              reschedule_mode: rescheduleMode,
+              reschedule_text: rescheduleText.trim() || null,
+              ...splitTemplateKey(rescheduleTemplate, 'reschedule'),
+              start_step_minutes: startStep,
+            }
+          : {}),
       },
       result.rows,
       calendar?.id,
@@ -332,7 +362,23 @@ function CalendarForm({
       : []),
   ];
   const showTemplates =
-    templates.length > 0 || confirmTemplate !== NO_TEMPLATE || reminderTemplate !== NO_TEMPLATE;
+    templates.length > 0 ||
+    confirmTemplate !== NO_TEMPLATE ||
+    reminderTemplate !== NO_TEMPLATE ||
+    rescheduleTemplate !== NO_TEMPLATE;
+  // "Igual à duração", or every N minutes (089).
+  const stepOptions = [
+    { value: 'same', label: `Igual à duração (${formatDuration(slot)})` },
+    ...[...new Set([...START_STEP_OPTIONS, ...(startStep ? [startStep] : [])])]
+      .sort((a, b) => a - b)
+      .map((m) => ({ value: String(m), label: m === 60 ? 'A cada hora cheia' : `A cada ${formatDuration(m)}` })),
+  ];
+  const stepHint =
+    startStep === null && slot % 30 !== 0
+      ? `Com ${formatDuration(slot)}, os horários livres ficam ${stepExample(slot)}. Para começar sempre na hora cheia, escolha "A cada hora cheia".`
+      : startStep !== null && startStep < slot
+        ? `Os horários livres começam a cada ${formatDuration(startStep)}; cada um ocupa ${formatDuration(slot)}.`
+        : null;
   const reminderOptions = [...new Set([...REMINDER_HOURS_OPTIONS, reminderHours])]
     .sort((a, b) => a - b)
     .map((h) => ({ value: String(h), label: h === 1 ? '1 hora antes' : `${h} horas antes` }));
@@ -397,6 +443,17 @@ function CalendarForm({
             options={slotOptions}
           />
         </div>
+        {teamAgenda ? (
+          <div className="grid min-w-0 gap-1.5">
+            <Label className="text-muted-foreground">Horários começam</Label>
+            <OptionSelect
+              ariaLabel="Horários começam"
+              value={startStep === null ? 'same' : String(startStep)}
+              onChange={(v) => setStartStep(v === 'same' ? null : Number(v))}
+              options={stepOptions}
+            />
+          </div>
+        ) : null}
         <div className="grid min-w-0 gap-1.5">
           <Label className="text-muted-foreground">Fuso horário</Label>
           <OptionSelect
@@ -407,6 +464,9 @@ function CalendarForm({
           />
         </div>
       </div>
+      {teamAgenda && stepHint ? (
+        <p className="-mt-2 text-xs text-muted-foreground">{stepHint}</p>
+      ) : null}
 
       <div className="grid gap-1.5">
         <Label className="text-muted-foreground">Horário de atendimento</Label>
@@ -502,9 +562,9 @@ function CalendarForm({
             <Switch
               checked={confirmOn}
               onCheckedChange={setConfirmOn}
-              aria-label="Confirmar ao marcar ou remarcar"
+              aria-label={teamAgenda ? 'Confirmar ao marcar' : 'Confirmar ao marcar ou remarcar'}
             />
-            Confirmar quando marcar ou remarcar
+            {teamAgenda ? 'Confirmar quando marcar' : 'Confirmar quando marcar ou remarcar'}
           </label>
           {confirmOn ? (
             <>
@@ -568,10 +628,57 @@ function CalendarForm({
             </>
           ) : null}
         </div>
-        {confirmOn || reminderOn ? (
+        {teamAgenda ? (
+          <div className="grid gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex-1 text-sm">Quando remarcar</span>
+              <OptionSelect
+                ariaLabel="Quando remarcar"
+                className="w-56"
+                value={rescheduleMode}
+                onChange={(v) => setRescheduleMode(v as AgendaRescheduleMode)}
+                options={RESCHEDULE_OPTIONS}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {rescheduleMode === 'ask'
+                ? 'Ao mudar um horário, aparece a mensagem pronta para revisar e enviar, ou não enviar.'
+                : rescheduleMode === 'auto'
+                  ? 'Ao mudar um horário, o cliente recebe a mensagem na hora.'
+                  : 'Mudar um horário não manda nada ao cliente. O lembrete continua indo antes do novo horário.'}
+            </p>
+            {rescheduleMode !== 'off' ? (
+              <>
+                <Textarea
+                  value={rescheduleText}
+                  onChange={(e) => setRescheduleText(e.target.value)}
+                  maxLength={1000}
+                  aria-label="Texto da remarcação"
+                  placeholder={DEFAULT_RESCHEDULE_TEXT}
+                  className={fieldClass}
+                />
+                {showTemplates ? (
+                  <OptionSelect
+                    ariaLabel="Modelo aprovado para a remarcação"
+                    value={rescheduleTemplate}
+                    onChange={setRescheduleTemplate}
+                    options={templateOptions(rescheduleTemplate)}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {confirmOn || reminderOn || (teamAgenda && rescheduleMode !== 'off') ? (
           <p className="text-xs text-muted-foreground">
-            No texto, use {'{nome}'}, {'{agenda}'}, {'{dia}'}, {'{data}'} e {'{hora}'}. Em branco, vai o
-            texto de exemplo.
+            No texto, use {'{nome}'}, {'{agenda}'}, {'{dia}'}, {'{data}'} e {'{hora}'}
+            {teamAgenda ? (
+              <>
+                ; na remarcação, também {'{data_anterior}'} e {'{hora_anterior}'}; num horário que se
+                repete, {'{repeticao}'} (&quot;toda segunda às 06:00&quot;)
+              </>
+            ) : null}
+            . Em branco, vai o texto de exemplo.
             {showTemplates
               ? ' Na API oficial, um texto só é entregue até 24h depois da última mensagem do cliente: para o lembrete chegar sempre, escolha um modelo aprovado. O corpo do modelo recebe, nesta ordem, nome, data, hora e agenda.'
               : ''}
@@ -698,12 +805,31 @@ function LinkRow({
 /** "No template" in the template dropdowns. */
 const NO_TEMPLATE = 'none';
 
+/** "Horários começam" (089): besides "with each appointment". */
+const START_STEP_OPTIONS = [10, 15, 20, 30, 60];
+
+const RESCHEDULE_OPTIONS = [
+  { value: 'ask', label: 'Perguntar antes de avisar' },
+  { value: 'auto', label: 'Avisar o cliente sozinho' },
+  { value: 'off', label: 'Não avisar' },
+];
+
+/** "08:00, 08:50, 09:40": where free times fall when they start with each appointment. */
+function stepExample(minutes: number): string {
+  return [0, 1, 2]
+    .map((i) => {
+      const m = 8 * 60 + i * minutes;
+      return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    })
+    .join(', ');
+}
+
 /** A template is its name and its language; the dropdown needs one value. */
 function templateKey(name: string | null | undefined, language: string | null | undefined): string {
   return name ? `${name}|${language || 'pt_BR'}` : NO_TEMPLATE;
 }
 
-function splitTemplateKey<P extends 'confirm' | 'reminder'>(key: string, prefix: P) {
+function splitTemplateKey<P extends 'confirm' | 'reminder' | 'reschedule'>(key: string, prefix: P) {
   const [name, language] = key === NO_TEMPLATE ? [null, null] : key.split('|');
   return {
     [`${prefix}_template`]: name ?? null,

@@ -18,6 +18,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { useSetup } from "@/hooks/use-setup";
+import { SETUP_QUESTION } from "@/lib/assistente/setup-question";
 import { cn } from "@/lib/utils";
 import type { UiItem } from "@/lib/assistente/types";
 
@@ -212,7 +214,13 @@ export function Harpi() {
   }, [open, view]);
 
   const firstName = (profile?.full_name ?? "").split(" ")[0];
-  const suggestions = useMemo(() => suggestionsFor(pathname), [pathname]);
+  // While the first steps are still on the Painel, "o que falta?" leads.
+  const { setup } = useSetup();
+  const setupPending = setup?.showCard === true;
+  const suggestions = useMemo(() => {
+    const base = suggestionsFor(pathname);
+    return setupPending ? [SETUP_QUESTION, ...base.filter((q) => q !== SETUP_QUESTION)].slice(0, 3) : base;
+  }, [pathname, setupPending]);
 
   if (!state?.installed) return null;
   // The agency console has its own screens; Harpi lives in the CRM.

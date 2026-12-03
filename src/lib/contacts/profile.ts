@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { situacaoPelosDados, type Situacao } from '@/lib/contexto/situacao'
 import { foldKey } from '@/lib/leads/parse'
 
 // ============================================================
@@ -37,8 +38,21 @@ export interface ContactProfile {
   source: string | null
   tags: string[]
   fields: ContactProfileField[]
-  /** Open deals: the card title and its stage. */
-  deals: { title: string; stage: string | null }[]
+  /**
+   * Open deals first (up to 3), then the latest won or lost (up to 3):
+   * the AI must know someone already bought, or didn't.
+   */
+  deals: ContactDeal[]
+  /** Customer, negotiating, lead… from deals and leads alone. */
+  situacao: Situacao
+}
+
+export interface ContactDeal {
+  title: string
+  stage: string | null
+  status: 'open' | 'won' | 'lost'
+  /** When it was won or lost (046); null while open. */
+  closedAt: string | null
 }
 
 /** The key a field is written with in `{{ campo.<key> }}`. */
@@ -76,10 +90,11 @@ export async function loadContactProfile(
   if (error || !contact) return null
   const c = contact as Record<string, unknown>
 
-  const [fields, tags, deals] = await Promise.all([
+  const [fields, tags, deals, lead] = await Promise.all([
     loadFields(db, accountId, contactId).catch(() => []),
     loadTags(db, accountId, contactId).catch(() => []),
-    loadDeals(db, accountId, contactId).catch(() => []),
+    loadDeals(db, accountId, contactId).catch(() => ({ shown: [] as ContactDeal[], all: [] as string[] })),
+    hasLead(db, accountId, contactId).catch(() => false),
   ])
 
   return {
@@ -95,7 +110,13 @@ export async function loadContactProfile(
     source: text(c.source),
     tags,
     fields,
-    deals,
+    deals: deals.shown,
+    situacao: situacaoPelosDados({
+      ganho: deals.all.includes('won'),
+      aberto: deals.all.includes('open'),
+      perdido: deals.all.includes('lost'),
+      lead,
+    }),
   }
 }
 
@@ -152,28 +173,73 @@ async function loadTags(db: SupabaseClient, accountId: string, contactId: string
   return ((tags ?? []) as { name: string }[]).map((t) => t.name).filter(Boolean).sort()
 }
 
+const SHOWN_OPEN = 3
+const SHOWN_CLOSED = 3
+/** Enough to know whether any deal was won, lost or is open. */
+const DEALS_READ = 30
+
 async function loadDeals(
   db: SupabaseClient,
   accountId: string,
   contactId: string,
-): Promise<{ title: string; stage: string | null }[]> {
+): Promise<{ shown: ContactDeal[]; all: string[] }> {
   const { data: deals, error } = await db
     .from('deals')
-    .select('title, stage_id, status')
+    .select('title, stage_id, status, closed_at, updated_at')
     .eq('account_id', accountId)
     .eq('contact_id', contactId)
-    .eq('status', 'open')
-    .limit(3)
+    .order('updated_at', { ascending: false })
+    .limit(DEALS_READ)
   if (error) throw error
-  const rows = (deals ?? []) as { title: string; stage_id: string | null }[]
-  if (rows.length === 0) return []
-  const stageIds = rows.map((d) => d.stage_id).filter((x): x is string => Boolean(x))
+  const rows = ((deals ?? []) as {
+    title: string
+    stage_id: string | null
+    status: string | null
+    closed_at?: string | null
+    updated_at?: string | null
+  }[]).filter((d) => d.status === 'open' || d.status === 'won' || d.status === 'lost')
+  if (rows.length === 0) return { shown: [], all: [] }
+
+  const when = (d: { closed_at?: string | null; updated_at?: string | null }) =>
+    d.closed_at ?? d.updated_at ?? ''
+  const open = rows.filter((d) => d.status === 'open').slice(0, SHOWN_OPEN)
+  const closed = rows
+    .filter((d) => d.status !== 'open')
+    .sort((a, b) => when(b).localeCompare(when(a)))
+    .slice(0, SHOWN_CLOSED)
+
+  const stageIds = open.map((d) => d.stage_id).filter((x): x is string => Boolean(x))
   const stageName = new Map<string, string>()
   if (stageIds.length > 0) {
     const { data: stages } = await db.from('pipeline_stages').select('id, name').in('id', stageIds)
     for (const s of (stages ?? []) as { id: string; name: string }[]) stageName.set(s.id, s.name)
   }
-  return rows.map((d) => ({ title: d.title, stage: d.stage_id ? stageName.get(d.stage_id) ?? null : null }))
+  const shown: ContactDeal[] = [
+    ...open.map((d) => ({
+      title: d.title,
+      stage: d.stage_id ? stageName.get(d.stage_id) ?? null : null,
+      status: 'open' as const,
+      closedAt: null,
+    })),
+    ...closed.map((d) => ({
+      title: d.title,
+      stage: null,
+      status: d.status as 'won' | 'lost',
+      closedAt: when(d) || null,
+    })),
+  ]
+  return { shown, all: rows.map((d) => d.status as string) }
+}
+
+async function hasLead(db: SupabaseClient, accountId: string, contactId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('leads')
+    .select('id')
+    .eq('account_id', accountId)
+    .eq('contact_id', contactId)
+    .limit(1)
+  if (error) throw error
+  return (data ?? []).length > 0
 }
 
 // ------------------------------------------------------------
@@ -182,6 +248,24 @@ async function loadDeals(
 
 const MAX_VALUE = 300
 const MAX_PROFILE = 2500
+
+/** How the AI reads the data situation; nothing when there is none. */
+const SITUACAO_NO_CRM: Record<Situacao, string | null> = {
+  cliente: 'já é cliente (tem negócio ganho)',
+  negociacao: 'em negociação (tem negócio aberto)',
+  nao_fechou: 'já negociou e não fechou (negócio perdido)',
+  quer_ser_cliente: 'chegou como lead e ainda não tem negócio',
+  outro_assunto: null,
+  sem_historico: null,
+}
+
+/** "12/10/2026", in Brasília time. */
+export function dayOf(iso: string | null): string | null {
+  if (!iso) return null
+  const t = new Date(iso)
+  if (Number.isNaN(t.getTime())) return null
+  return t.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+}
 
 function clip(s: string, max: number): string {
   const one = s.replace(/\s+/g, ' ').trim()
@@ -208,8 +292,15 @@ export function renderContactProfile(p: ContactProfile | null): string | null {
   add('Site', p.website)
   add('Origem', p.source)
   if (p.tags.length) add('Etiquetas', p.tags.join(', '))
+  add('Situação no CRM', SITUACAO_NO_CRM[p.situacao])
   for (const d of p.deals) {
-    add('Negócio aberto', d.stage ? `${d.title} (etapa ${d.stage})` : d.title)
+    if (d.status === 'open') {
+      add('Negócio aberto', d.stage ? `${d.title} (etapa ${d.stage})` : d.title)
+    } else {
+      const label = d.status === 'won' ? 'Negócio ganho' : 'Negócio perdido'
+      const day = dayOf(d.closedAt)
+      add(label, day ? `${d.title} (em ${day})` : d.title)
+    }
   }
   if (p.fields.length) {
     lines.push('Campos:')

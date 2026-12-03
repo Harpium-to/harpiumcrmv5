@@ -31,6 +31,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import type { Situacao } from "@/lib/contexto/situacao";
+
+import { SituacaoBadge } from "./situacao-badge";
 
 interface ConversationListProps {
   activeConversationId: string | null;
@@ -46,6 +49,13 @@ interface ConversationListProps {
   resyncToken?: number;
   /** Shown next to the search box (the inbox's "Nova conversa" button). */
   headerAction?: ReactNode;
+  /**
+   * Shown when this CRM has no conversation at all (not when a search
+   * or a filter hides them): what to do so the first one arrives.
+   */
+  emptyState?: ReactNode;
+  /** Cliente, Em negociação… per conversation id (088), for the pill. */
+  situacoes?: Record<string, Situacao>;
 }
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
@@ -97,6 +107,8 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
   headerAction,
+  emptyState,
+  situacoes,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
@@ -624,6 +636,8 @@ export function ConversationList({
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
+        ) : conversations.length === 0 && emptyState ? (
+          emptyState
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
             <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
@@ -643,6 +657,7 @@ export function ConversationList({
                   conv.assigned_agent_id ? memberName.get(conv.assigned_agent_id) ?? null : null
                 }
                 team={conv.team_id ? teamById.get(conv.team_id) ?? null : null}
+                situacao={situacoes?.[conv.id] ?? null}
               />
             ))}
           </div>
@@ -663,6 +678,8 @@ interface ConversationItemProps {
   ownerName?: string | null;
   /** The setor it is in, for the colour chip. */
   team?: { name: string; color: string } | null;
+  /** Who the person is (088): Cliente, Em negociação… */
+  situacao?: Situacao | null;
 }
 
 export function ConversationItem({
@@ -674,6 +691,7 @@ export function ConversationItem({
   currentUserId,
   ownerName,
   team,
+  situacao,
 }: ConversationItemProps) {
   const contact = conversation.contact;
   const displayName = contact?.name || contact?.phone || t("unknown");
@@ -718,6 +736,7 @@ export function ConversationItem({
           <img
             src={contact.avatar_url}
             alt={displayName}
+            loading="lazy"
             className="h-10 w-10 rounded-full object-cover"
           />
         ) : (
@@ -743,6 +762,7 @@ export function ConversationItem({
                 aria-label="Instagram"
               />
             ) : null}
+            <SituacaoBadge situacao={situacao} />
           </span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
         </div>

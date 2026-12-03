@@ -16,6 +16,7 @@ import {
   type PanelSort,
 } from '@/lib/agencia/panel'
 import type { WhatsAppStatus } from '@/lib/agencia/whatsapp'
+import { SetupProgressLine } from './setup-sections'
 
 const BAND_CLASS: Record<HealthBand, string> = {
   healthy: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
@@ -87,6 +88,11 @@ export function CrmTable({
                     <p className="text-xs text-muted-foreground">
                       Acesso: {AGENCY_ACCESS_LABEL[r.access]}
                     </p>
+                  )}
+                  {/* Primeiros passos: while the CRM is being set up, and
+                      for an active one that still misses an essential. */}
+                  {r.setup && (r.status === 'onboarding' || !r.setup.complete) && (
+                    <SetupProgressLine setup={r.setup} />
                   )}
                 </td>
                 <td className="px-3 py-3">

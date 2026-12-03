@@ -322,7 +322,8 @@ describe('067 — applying it twice', () => {
     expect(
       await errorCode(book(w, U.bob, w.A, cal, '2030-01-07T13:00Z', '2030-01-07T13:30Z')),
     ).toBe('23P01')
-  })
+    // Re-runs a whole migration: slow when the suite runs in parallel.
+  }, 60_000)
 })
 
 describe('067 — telling the customer', () => {
@@ -410,7 +411,8 @@ describe('067 — telling the customer', () => {
     await clear()
   })
 
-  it('moving an appointment confirms it again', async () => {
+  it('moving a confirmed appointment tells the new time (089: as a reschedule notice)', async () => {
+    await setCalendar(`reschedule_mode = 'auto'`)
     const id = await appointment(48)
     expect(await kinds()).toEqual(['confirmation'])
     // Same time: nothing new to say.
@@ -422,7 +424,8 @@ describe('067 — telling the customer', () => {
       `UPDATE calendar_events SET starts_at = starts_at + INTERVAL '1 day', ends_at = ends_at + INTERVAL '1 day' WHERE id = $1`,
       [id],
     )
-    expect(await kinds()).toEqual(['confirmation'])
+    expect(await kinds()).toEqual(['reschedule'])
+    await setCalendar(`reschedule_mode = 'ask'`)
     await clear()
   })
 

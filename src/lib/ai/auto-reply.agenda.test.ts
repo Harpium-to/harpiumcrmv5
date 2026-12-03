@@ -30,6 +30,9 @@ vi.mock('./config', () => ({
     isActive: true,
     autoReplyEnabled: false,
     autoReplyMaxPerConversation: 3,
+    splitReplies: false,
+    replyDelaySeconds: 0,
+    showTyping: false,
     handoffAgentId: null,
     embeddingsApiKey: null,
   }),
@@ -86,8 +89,8 @@ vi.mock('./admin-client', () => {
         if (table === 'contacts') return chain({ data: { name: 'Ana Souza', phone: '5511900000001' }, error: null })
         return chain({ data: [], error: null })
       },
-      // claim_ai_reply_slot
-      rpc: async () => ({ data: true, error: null }),
+      // claim_ai_reply (090)
+      rpc: async () => ({ data: 'ok', error: null }),
     }),
   }
 })
@@ -126,6 +129,11 @@ const agent = (over: Record<string, unknown> = {}) => ({
   systemPrompt: '',
   model: null,
   maxRepliesPerConversation: 10,
+  splitReplies: false,
+  replyDelaySeconds: 0,
+  showTyping: false,
+  audienceMode: "todos",
+  audienceTagIds: [],
   handoffAgentId: null,
   ...over,
 })

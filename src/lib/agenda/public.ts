@@ -41,6 +41,8 @@ export interface PublicCalendar {
   ownerUserId: string
   name: string
   slotMinutes: number
+  /** Where free times start (089); null: one after the other. */
+  stepMinutes: number | null
   timezone: string
   autoConfirm: boolean
 }
@@ -51,21 +53,28 @@ export async function loadPublicCalendar(
   token: string,
 ): Promise<PublicCalendar | null> {
   if (!TOKEN.test(token)) return null
-  const { data, error } = await admin
-    .from('calendars')
-    .select(
-      'id, account_id, name, slot_minutes, timezone, public_auto_confirm, account:accounts(name, owner_user_id)',
-    )
-    .eq('public_token', token)
-    .eq('public_enabled', true)
-    .eq('is_active', true)
-    .maybeSingle()
+  const read = (extra: string) =>
+    admin
+      .from('calendars')
+      .select(
+        `id, account_id, name, slot_minutes, timezone, public_auto_confirm${extra}, account:accounts(name, owner_user_id)`,
+      )
+      .eq('public_token', token)
+      .eq('public_enabled', true)
+      .eq('is_active', true)
+      .maybeSingle()
+  let { data, error } = await read(', start_step_minutes')
+  // Before migration 089 the column is not there: read without it.
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ;({ data, error } = await read(''))
+  }
   if (error || !data) return null
   const row = data as unknown as {
     id: string
     account_id: string
     name: string
     slot_minutes: number
+    start_step_minutes?: number | null
     timezone: string
     public_auto_confirm: boolean
     account: { name: string | null; owner_user_id: string | null } | null
@@ -78,6 +87,7 @@ export async function loadPublicCalendar(
     ownerUserId: row.account.owner_user_id,
     name: row.name,
     slotMinutes: row.slot_minutes,
+    stepMinutes: row.start_step_minutes ?? null,
     timezone: safeTimeZone(row.timezone),
     autoConfirm: row.public_auto_confirm,
   }
@@ -105,6 +115,7 @@ export async function publicSlots(
   return freeSlots({
     hours: (hours.data ?? []) as HoursRow[],
     slotMinutes: calendar.slotMinutes,
+    stepMinutes: calendar.stepMinutes,
     timezone: calendar.timezone,
     busy: [
       ...busyOf((events.data ?? []) as { starts_at: string; ends_at: string; status: string }[]),

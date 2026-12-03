@@ -73,7 +73,7 @@ Passos = lista de { "tipo": ..., "config": {...} }; condição tem também "sim"
 - update_contact_field — { "field": "company", "value": "…" }. Só aceita name, email, company ou um campo personalizado como "custom:<id do campo>" (ids no mapa). Temperatura e etiquetas não: para marcar o lead, use add_tag.
 - create_deal — { "pipeline_id": "<id>", "stage_id": "<id da etapa>", "title": "Negócio de {{ contato.nome }}", "value": 0 }
 - wait — { "amount": 1, "unit": "minutes" | "hours" | "days" }
-- condition — { "subject": "tag_presence", "etiqueta": "Nome" } | { "subject": "contact_field", "operand": "temperature", "value": "hot" } | { "subject": "message_content", "value": "texto" } | { "subject": "time_of_day", "operand": "08:00-18:00" }, com "sim" e "nao".
+- condition — { "subject": "tag_presence", "etiqueta": "Nome" } | { "subject": "contact_field", "operand": "temperature", "value": "hot" } | { "subject": "message_content", "value": "texto" } | { "subject": "time_of_day", "operand": "08:00-18:00" } | { "subject": "business_hours", "operand": "closed" } (fora do horário de atendimento da empresa; "open" = dentro), com "sim" e "nao".
 - send_webhook — { "url": "https://…" } (avise que manda dados para fora)
 - close_conversation — {}
 - agent_handoff — passa o contato ao agente de IA de uma função: { "role": "sdr", "instruction": "…" }

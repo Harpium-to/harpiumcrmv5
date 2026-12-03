@@ -6,8 +6,9 @@ export interface LogAiUsageArgs {
   /** Null for a draft not tied to one thread, or when the row was
    *  deleted between generation and logging. */
   conversationId: string | null
-  /** 'assistant' = Harpi, the CRM assistant (migration 074). */
-  mode: 'auto_reply' | 'draft' | 'assistant'
+  /** 'assistant' = Harpi, the CRM assistant (074); 'context' = the
+   *  reading of a conversation for whoever answers (088). */
+  mode: 'auto_reply' | 'draft' | 'assistant' | 'context'
   provider: AiProvider
   model: string
   /** Provider usage; a no-op when null (nothing worth recording). */

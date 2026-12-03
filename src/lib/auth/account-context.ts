@@ -59,3 +59,8 @@ export function isMissingFunction(error: { code?: string } | null): boolean {
 export function isMissingTable(error: { code?: string } | null): boolean {
   return !!error && (error.code === "PGRST205" || error.code === "42P01");
 }
+
+/** Same idea for a column a later migration adds to an existing table. */
+export function isMissingColumn(error: { code?: string } | null): boolean {
+  return !!error && (error.code === "PGRST204" || error.code === "42703");
+}

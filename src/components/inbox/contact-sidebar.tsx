@@ -15,6 +15,7 @@ import {
   DollarSign,
   StickyNote,
   Plus,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -25,14 +26,22 @@ import { useCan } from "@/hooks/use-can";
 import { NewDealButton } from "@/components/inbox/new-deal-button";
 import { ContactAppointments } from "@/components/agenda/contact-appointments";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
+import { ContactDetailView } from "@/components/contacts/contact-detail-view";
+import { CONTACT_TAGS_EVENT } from "./contexto-card";
 
 interface ContactSidebarProps {
   contact: Contact | null;
   /** The open thread — a deal created here links back to it. */
   conversationId?: string | null;
+  /** After the contact was edited here (090): the inbox shows the new data. */
+  onContactUpdated?: (contactId: string) => void;
 }
 
-export function ContactSidebar({ contact, conversationId = null }: ContactSidebarProps) {
+export function ContactSidebar({
+  contact,
+  conversationId = null,
+  onContactUpdated,
+}: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const tThread = useTranslations("Inbox.messageThread");
 
@@ -44,6 +53,8 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
   const [tags, setTags] = useState<(Tag & { contact_tag_id: string })[]>([]);
   const [newNote, setNewNote] = useState("");
   const [addingNote, setAddingNote] = useState(false);
+  // "Editar" (090): the same contact sheet as the Contatos screen.
+  const [editing, setEditing] = useState(false);
 
   const fetchContactData = useCallback(async () => {
     if (!contact) return;
@@ -87,6 +98,18 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchContactData();
   }, [fetchContactData]);
+
+  // Tags put on or taken off at the top of the conversation, or from the
+  // Contexto's suggestion (090).
+  useEffect(() => {
+    const id = contact?.id;
+    if (!id) return;
+    const onChange = (e: Event) => {
+      if ((e as CustomEvent<{ contactId?: string }>).detail?.contactId === id) void fetchContactData();
+    };
+    window.addEventListener(CONTACT_TAGS_EVENT, onChange);
+    return () => window.removeEventListener(CONTACT_TAGS_EVENT, onChange);
+  }, [contact?.id, fetchContactData]);
 
   const handleCopyPhone = useCallback(async () => {
     if (!contact?.phone) return;
@@ -135,6 +158,7 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
     );
   }
 
+  const canEditContact = canCreateDeals;
   const displayName = contact.name || contact.phone;
   const initials = displayName.charAt(0).toUpperCase();
 
@@ -155,8 +179,19 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
                 initials
               )}
             </div>
-            <h3 className="mt-3 text-sm font-semibold text-foreground">
+            <h3 className="mt-3 flex items-center gap-1 text-sm font-semibold text-foreground">
               {displayName}
+              {canEditContact ? (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Editar contato"
+                  title="Editar nome, telefone, e-mail, empresa, campos e etiquetas"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
             </h3>
             {contact.company && (
               <p className="text-xs text-muted-foreground">{contact.company}</p>
@@ -325,6 +360,22 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
           </div>
         </div>
       </ScrollArea>
+      <ContactDetailView
+        open={editing}
+        onOpenChange={(next) => {
+          setEditing(next);
+          // Tags toggled in the sheet: the chips at the top catch up.
+          if (!next) {
+            window.dispatchEvent(new CustomEvent(CONTACT_TAGS_EVENT, { detail: { contactId: contact.id } }));
+          }
+        }}
+        contactId={editing ? contact.id : null}
+        onUpdated={() => {
+          void fetchContactData();
+          onContactUpdated?.(contact.id);
+          window.dispatchEvent(new CustomEvent(CONTACT_TAGS_EVENT, { detail: { contactId: contact.id } }));
+        }}
+      />
     </div>
   );
 }

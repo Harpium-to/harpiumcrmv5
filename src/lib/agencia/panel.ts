@@ -4,7 +4,8 @@
 // Joins what the console loads (accounts overview, usage from 052,
 // consent levels from 049) into one row per CRM, then filters and
 // sorts by the panel's query string. Everything here is aggregates:
-// it may be shown whatever consent level a CRM granted.
+// it may be shown whatever consent level a CRM granted. Since 086 each
+// row also carries its first steps (./primeiros-passos.ts).
 // ============================================================
 
 import { isCrmStatus, type AgencyAccessLevel, type CrmStatus } from './crm'
@@ -15,6 +16,7 @@ import {
   type CrmUsage,
   type Health,
 } from './health'
+import { setupStepLabel, type SetupProgress } from './primeiros-passos'
 import type { AccountOverview } from './queries'
 
 export interface PanelRow {
@@ -32,6 +34,33 @@ export interface PanelRow {
   usage: CrmUsage | null
   health: Health | null
   alerts: CrmAlert[]
+  /** The first steps (086); null before it, or for a CRM that is off. */
+  setup: SetupProgress | null
+}
+
+/**
+ * The first steps in the alerts: a request for help comes first of all
+ * (someone is waiting on the agency), and "Em implantação há X dias"
+ * says where the CRM stopped.
+ */
+export function withSetupAlerts(alerts: CrmAlert[], setup: SetupProgress | null): CrmAlert[] {
+  if (!setup) return alerts
+  const out = alerts.map((a) =>
+    a.kind === 'onboarding_stalled' && setup.stoppedAt
+      ? { ...a, label: `${a.label} · parou em ${setupStepLabel(setup.stoppedAt)}` }
+      : a,
+  )
+  if (setup.help.length > 0) {
+    out.unshift({
+      kind: 'help_request',
+      label:
+        setup.help.length === 1
+          ? `Pediu ajuda: ${setupStepLabel(setup.help[0].step)}`
+          : `Pediu ajuda em ${setup.help.length} passos`,
+      priority: 0,
+    })
+  }
+  return out
 }
 
 export function buildPanelRows(
@@ -39,10 +68,12 @@ export function buildPanelRows(
   usage: Map<string, CrmUsage> | null,
   access: Map<string, AgencyAccessLevel>,
   now: Date = new Date(),
+  setup: Map<string, SetupProgress> | null = null,
 ): PanelRow[] {
   return accounts.map((a) => {
     const u = usage?.get(a.id) ?? null
     const live = a.status === 'active' || a.status === 'onboarding'
+    const progress = live ? (setup?.get(a.id) ?? null) : null
     return {
       id: a.id,
       name: a.name,
@@ -59,9 +90,11 @@ export function buildPanelRows(
       usage: u,
       // A suspended or archived CRM isn't "unhealthy"; it's off.
       health: u && live ? computeHealth(u) : null,
-      alerts: u
-        ? computeAlerts(u, { status: a.status, since: a.statusChangedAt ?? a.createdAt }, now)
-        : [],
+      alerts: withSetupAlerts(
+        u ? computeAlerts(u, { status: a.status, since: a.statusChangedAt ?? a.createdAt }, now) : [],
+        progress,
+      ),
+      setup: progress,
     }
   })
 }

@@ -10,6 +10,9 @@ import {
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useContactAvatars } from "@/hooks/use-contact-avatars";
+import { useSituacoes } from "@/hooks/use-situacoes";
+import { ContextoCard } from "@/components/inbox/contexto-card";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
@@ -25,6 +28,7 @@ import {
   NewConversationButton,
   type StartedConversationInfo,
 } from "@/components/inbox/new-conversation-dialog";
+import { InboxEmptyState } from "@/components/inbox/inbox-empty-state";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -412,6 +416,22 @@ export default function InboxPage() {
     setResyncToken((n) => n + 1);
   }, []);
 
+  /**
+   * The contact was edited from the conversation's panel (090): show the
+   * new name and data at once, then let the list catch up.
+   */
+  const handleContactUpdated = useCallback(async (contactId: string) => {
+    const { data } = await createClient()
+      .from("contacts")
+      .select("*")
+      .eq("id", contactId)
+      .maybeSingle();
+    if (data) {
+      setActiveContact((prev) => (prev?.id === contactId ? (data as Contact) : prev));
+    }
+    setResyncToken((n) => n + 1);
+  }, []);
+
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
       setConversations(loaded);
@@ -526,6 +546,36 @@ export default function InboxPage() {
     [handleSelectConversation, t],
   );
 
+  // WhatsApp pictures for the contacts the list shows (087). Only the
+  // list and the contact panel draw them; the open conversation object
+  // is left alone so the thread's own effects don't refire.
+  const handlePhotos = useCallback((photos: Record<string, string>) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.contact && photos[c.contact.id]
+          ? { ...c, contact: { ...c.contact, avatar_url: photos[c.contact.id] } }
+          : c,
+      ),
+    );
+    setActiveContact((prev) =>
+      prev && photos[prev.id] ? { ...prev, avatar_url: photos[prev.id] } : prev,
+    );
+  }, []);
+  useContactAvatars(conversations, handlePhotos);
+
+  // Cliente, Em negociação, Quer ser cliente… next to each name (088).
+  const { situacoes, definir: handleSituacao } = useSituacoes(conversations);
+  // The open conversation's newest message, as the list keeps it fresh.
+  const activeLastMessageAt = useMemo(
+    () =>
+      activeConversation
+        ? conversations.find((c) => c.id === activeConversation.id)?.last_message_at ??
+          activeConversation.last_message_at ??
+          null
+        : null,
+    [conversations, activeConversation],
+  );
+
   const clearAutoTemplates = useCallback(() => setAutoTemplatesFor(null), []);
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -636,7 +686,14 @@ export default function InboxPage() {
             conversations={conversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
+            situacoes={situacoes}
             headerAction={<NewConversationButton onStarted={handleConversationStarted} />}
+            emptyState={
+              <InboxEmptyState
+                connected={whatsappConnected}
+                action={<NewConversationButton onStarted={handleConversationStarted} />}
+              />
+            }
           />
         </div>
 
@@ -674,6 +731,16 @@ export default function InboxPage() {
             windowRule={windowRule}
             autoOpenTemplatesFor={autoTemplatesFor}
             onTemplatesAutoOpened={clearAutoTemplates}
+            contextSlot={
+              activeConversation ? (
+                <ContextoCard
+                  key={activeConversation.id}
+                  conversationId={activeConversation.id}
+                  lastMessageAt={activeLastMessageAt}
+                  onSituacao={handleSituacao}
+                />
+              ) : null
+            }
           />
         </div>
 
@@ -686,6 +753,7 @@ export default function InboxPage() {
             <ContactSidebar
               contact={activeContact}
               conversationId={activeConversation?.id ?? null}
+              onContactUpdated={handleContactUpdated}
             />
           </div>
         )}

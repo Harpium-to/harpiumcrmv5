@@ -89,6 +89,15 @@ A lista vem vazia quando o CRM não tem setores. `alerts` ganha três tipos:
 - `radar`: o alerta mais grave do Radar do cliente na semana (079/080),
   por exemplo "Radar: Leads do Instagram caíram 60% (+1)".
 
+Na lista `GET /crms`, para a equipe da agência, cada CRM em implantação
+ou ativo traz `setup` (primeiros passos, migration 086; `null` antes
+dela, ou para quem não é da agência):
+`{ done, total, complete, stoppedAt, helpRequests }` — `stoppedAt` é o
+nome do primeiro passo essencial que falta ("Conectar o WhatsApp"),
+`helpRequests` quantos pedidos de ajuda estão abertos. Os `alerts` da
+lista ganham `help_request` ("Pediu ajuda: Conectar o WhatsApp", sempre
+o primeiro), e "Em implantação há X dias" passa a dizer onde parou.
+
 ## Aviso de lead novo
 
 `POST /crms/{id}/aviso-agency-os` cria (ou reativa, com segredo novo) um

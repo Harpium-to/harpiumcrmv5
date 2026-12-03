@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Agent, AgentRun, AgentRunStatus } from './types'
+import { isMissingColumn } from '@/lib/auth/account-context'
+import type { Agent, AgentAudienceMode, AgentRun, AgentRunStatus } from './types'
 
 // ============================================================
 // Reading agents and their runs.
@@ -12,6 +13,23 @@ import type { Agent, AgentRun, AgentRunStatus } from './types'
 
 export const AGENT_COLUMNS =
   'id, account_id, name, role, avatar_url, objective, autonomy, tools, channels, require_approval_for, work_days, work_start, work_end, timezone, goals, status, status_detail, status_changed_at, cost_usd, department, system_prompt, model, keywords, priority, is_fallback, is_active, max_replies_per_conversation, handoff_agent_id, created_at, updated_at'
+
+/** With how replies are delivered and who the agent answers (090). */
+export const AGENT_COLUMNS_090 = `${AGENT_COLUMNS}, split_replies, reply_delay_seconds, show_typing, audience_mode, audience_tag_ids`
+
+/**
+ * Run a query with the 090 columns, and again without them on a
+ * database that does not have 090 yet. Safe for writes too: a select
+ * naming a missing column fails the whole statement, so nothing was
+ * written the first time.
+ */
+export async function withAgentColumns<R extends { error: { code?: string } | null }>(
+  run: (columns: string) => PromiseLike<R>,
+): Promise<R> {
+  const first = await run(AGENT_COLUMNS_090)
+  if (!isMissingColumn(first.error)) return first
+  return run(AGENT_COLUMNS)
+}
 
 export const AGENT_RUN_COLUMNS =
   'id, agent_id, agent_name_snapshot, conversation_id, contact_id, status, trigger, matched_keyword, inbound_preview, output_preview, reason, prompt_tokens, completion_tokens, total_tokens, duration_ms, started_at, finished_at'
@@ -43,7 +61,13 @@ interface AgentRow {
   priority: number
   is_fallback: boolean
   is_active: boolean
-  max_replies_per_conversation: number
+  max_replies_per_conversation: number | null
+  // 090; absent on a database without it.
+  split_replies?: boolean | null
+  reply_delay_seconds?: number | null
+  show_typing?: boolean | null
+  audience_mode?: string | null
+  audience_tag_ids?: string[] | null
   handoff_agent_id: string | null
   created_at: string
   updated_at: string
@@ -87,6 +111,11 @@ export function mapAgentRow(row: AgentRow): Agent {
     isFallback: row.is_fallback,
     isActive: row.is_active,
     maxRepliesPerConversation: row.max_replies_per_conversation,
+    splitReplies: row.split_replies ?? false,
+    replyDelaySeconds: row.reply_delay_seconds ?? 0,
+    showTyping: row.show_typing ?? false,
+    audienceMode: toAudienceMode(row.audience_mode),
+    audienceTagIds: row.audience_tag_ids ?? [],
     handoffAgentId: row.handoff_agent_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -144,15 +173,17 @@ export async function loadAgents(
   db: SupabaseClient,
   accountId: string,
 ): Promise<Agent[]> {
-  const { data, error } = await db
-    .from('agents')
-    .select(AGENT_COLUMNS)
-    .eq('account_id', accountId)
-    .order('priority', { ascending: false })
-    .order('created_at', { ascending: true })
+  const { data, error } = await withAgentColumns((columns) =>
+    db
+      .from('agents')
+      .select(columns)
+      .eq('account_id', accountId)
+      .order('priority', { ascending: false })
+      .order('created_at', { ascending: true }),
+  )
 
   if (error) throw error
-  return (data ?? []).map((row) => mapAgentRow(row as AgentRow))
+  return ((data ?? []) as unknown as AgentRow[]).map((row) => mapAgentRow(row))
 }
 
 /**
@@ -164,16 +195,22 @@ export async function loadActiveAgents(
   db: SupabaseClient,
   accountId: string,
 ): Promise<Agent[]> {
-  const { data, error } = await db
-    .from('agents')
-    .select(AGENT_COLUMNS)
-    .eq('account_id', accountId)
-    .eq('is_active', true)
-    .order('priority', { ascending: false })
-    .order('created_at', { ascending: true })
+  const { data, error } = await withAgentColumns((columns) =>
+    db
+      .from('agents')
+      .select(columns)
+      .eq('account_id', accountId)
+      .eq('is_active', true)
+      .order('priority', { ascending: false })
+      .order('created_at', { ascending: true }),
+  )
 
   if (error) throw error
-  return (data ?? []).map((row) => mapAgentRow(row as AgentRow))
+  return ((data ?? []) as unknown as AgentRow[]).map((row) => mapAgentRow(row))
+}
+
+function toAudienceMode(raw: string | null | undefined): AgentAudienceMode {
+  return raw === 'com_etiquetas' || raw === 'sem_etiquetas' ? raw : 'todos'
 }
 
 /** The newest runs for the live monitor. */

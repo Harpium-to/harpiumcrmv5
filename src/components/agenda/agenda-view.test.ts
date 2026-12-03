@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgendaCalendar, AgendaEvent } from '@/types';
 
-import { defaultStart, gridRange } from './agenda-view';
+import { printRows } from './agenda-print';
+import { clashOf, defaultStart, gridRange, writeOf } from './agenda-view';
+import { dayItems } from './day-list';
 import { splitContactEvents } from './contact-appointments';
 import { cleanSearchTerm, contactLine } from './contact-picker';
 import { eventLabel, eventTime, placeEvents, type GridColumn } from './time-grid';
@@ -42,12 +44,21 @@ const WEEK = [
 
 const column: GridColumn = {
   key: MONDAY,
-  calendar,
+  calendars: [calendar],
   dayKey: MONDAY,
+  zone: SP,
   hours: WEEK,
   title: 'seg, 7 jan',
   isToday: false,
 };
+
+const rita: AgendaCalendar = { ...calendar, id: 'c2', name: 'Dra. Rita', color: '#e11d48' };
+
+/** A week's day with both professionals in one column. */
+const both: GridColumn = { ...column, calendars: [calendar, rita] };
+
+/** The tests below were written for 56px an hour. */
+const PX = 56;
 
 const event = (start: string, end: string, extra: Partial<AgendaEvent> = {}): AgendaEvent => ({
   id: `${start}-${end}`,
@@ -74,19 +85,43 @@ describe('placeEvents', () => {
   const range: [number, number] = [8 * 60, 18 * 60];
 
   it('puts an event where its time is, an hour being 56px', () => {
-    const [placed] = placeEvents(column, [event(`${MONDAY}T09:00`, `${MONDAY}T10:00`)], range);
+    const [placed] = placeEvents(column, [event(`${MONDAY}T09:00`, `${MONDAY}T10:00`)], range, PX);
     expect(placed.top).toBe(56);
     expect(placed.height).toBe(56);
   });
 
+  it('is taller at a bigger zoom', () => {
+    const [placed] = placeEvents(column, [event(`${MONDAY}T09:00`, `${MONDAY}T09:30`)], range, 80);
+    expect(placed.top).toBe(80);
+    expect(placed.height).toBe(40);
+  });
+
+  it('puts two professionals at the same time side by side', () => {
+    const placed = placeEvents(
+      both,
+      [
+        event(`${MONDAY}T09:00`, `${MONDAY}T10:00`),
+        event(`${MONDAY}T09:30`, `${MONDAY}T10:00`, { calendar_id: 'c2' }),
+        event(`${MONDAY}T11:00`, `${MONDAY}T11:30`, { calendar_id: 'c2' }),
+      ],
+      range,
+      PX,
+    );
+    expect(placed.map((p) => [p.lane, p.lanes])).toEqual([
+      [0, 2],
+      [1, 2],
+      [0, 1],
+    ]);
+  });
+
   it('keeps a very short event tall enough to click', () => {
-    const [placed] = placeEvents(column, [event(`${MONDAY}T09:00`, `${MONDAY}T09:05`)], range);
+    const [placed] = placeEvents(column, [event(`${MONDAY}T09:00`, `${MONDAY}T09:05`)], range, PX);
     expect(placed.height).toBe(22);
   });
 
   it('cuts a block that runs for days to the part inside this day', () => {
     const block = event('2030-01-05T00:00', '2030-01-12T00:00', { kind: 'block' });
-    const [placed] = placeEvents(column, [block], range);
+    const [placed] = placeEvents(column, [block], range, PX);
     expect(placed.top).toBe(0);
     expect(placed.height).toBe(10 * 56);
   });
@@ -101,6 +136,7 @@ describe('placeEvents', () => {
           event(`${MONDAY}T06:00`, `${MONDAY}T07:00`), // before the grid starts
         ],
         range,
+        PX,
       ),
     ).toEqual([]);
   });
@@ -145,6 +181,15 @@ describe('gridRange', () => {
     ).toEqual([360, 1200]);
   });
 
+  it('a column of several professionals stretches for any of them', () => {
+    expect(gridRange([both], [event(`${MONDAY}T19:00`, `${MONDAY}T20:00`, { calendar_id: 'c2' })])).toEqual([
+      480, 1200,
+    ]);
+    expect(gridRange([column], [event(`${MONDAY}T19:00`, `${MONDAY}T20:00`, { calendar_id: 'c2' })])).toEqual([
+      480, 1080,
+    ]);
+  });
+
   it('is not stretched by a block or by another day', () => {
     expect(
       gridRange(
@@ -175,6 +220,11 @@ describe('defaultStart', () => {
     expect(defaultStart(calendar, WEEK, '2030-01-14', at('09:10')).toISOString()).toBe(
       new Date('2030-01-14T08:00:00-03:00').toISOString(),
     );
+  });
+
+  it('a 50-minute agenda whose times start on the hour', () => {
+    const fifty = { ...calendar, slot_minutes: 50, start_step_minutes: 60 };
+    expect(defaultStart(fifty, WEEK, MONDAY, at('09:10')).toISOString()).toBe(at('10:00').toISOString());
   });
 
   it('a day the agenda is closed: 08:00', () => {
@@ -233,5 +283,77 @@ describe('splitContactEvents', () => {
       '2030-01-03',
       '2030-01-02',
     ]);
+  });
+});
+
+describe('moving by dragging', () => {
+  const ana = event(`${MONDAY}T09:00`, `${MONDAY}T09:30`, { id: 'ana', contact_id: 'k1', title: '73C' });
+  const bia = event(`${MONDAY}T10:00`, `${MONDAY}T10:30`, { id: 'bia' });
+  const at = (time: string) => new Date(`${MONDAY}T${time}:00-03:00`);
+
+  it('lands on a free time', () => {
+    expect(clashOf([ana, bia], ana, { calendarId: 'c1', start: at('09:30'), end: at('10:00') })).toBeNull();
+  });
+
+  it('says what is in the way', () => {
+    expect(clashOf([ana, bia], ana, { calendarId: 'c1', start: at('09:45'), end: at('10:15') })?.id).toBe('bia');
+  });
+
+  it('another professional, or a cancelled one, is not in the way', () => {
+    expect(clashOf([ana, bia], ana, { calendarId: 'c2', start: at('10:00'), end: at('10:30') })).toBeNull();
+    const cancelled = { ...bia, status: 'cancelled' as const };
+    expect(clashOf([ana, cancelled], ana, { calendarId: 'c1', start: at('10:00'), end: at('10:30') })).toBeNull();
+  });
+
+  it('writes back everything else as it was', () => {
+    expect(writeOf(ana, { starts_at: 'x', ends_at: 'y' })).toEqual({
+      calendar_id: 'c1',
+      kind: 'appointment',
+      contact_id: 'k1',
+      title: '73C',
+      notes: null,
+      starts_at: 'x',
+      ends_at: 'y',
+      status: 'scheduled',
+      notify: true,
+    });
+  });
+});
+
+describe('the day as a list, and on paper', () => {
+  const ana = event(`${MONDAY}T09:00`, `${MONDAY}T09:50`, {
+    id: 'ana',
+    contact: { id: 'k', name: 'Ana Lúcia', phone: null },
+    title: '73C',
+  });
+  const rui = event(`${MONDAY}T09:00`, `${MONDAY}T09:30`, {
+    id: 'rui',
+    calendar_id: 'c2',
+    contact: { id: 'r', name: 'Rui', phone: null },
+  });
+  const late = event(`${MONDAY}T08:15`, `${MONDAY}T08:45`, { id: 'late', calendar_id: 'c2', title: 'Avaliação' });
+
+  it('lists everyone by time, the professionals in screen order at the same time', () => {
+    expect(dayItems([calendar, rita], [rui, ana, late], MONDAY).map((i) => i.event.id)).toEqual([
+      'late',
+      'ana',
+      'rui',
+    ]);
+    expect(dayItems([calendar], [rui, ana], MONDAY).map((i) => i.event.id)).toEqual(['ana']);
+  });
+
+  it('prints a row every half hour, name and title where it starts', () => {
+    const rows = printRows([calendar, rita], { c1: WEEK, c2: WEEK }, [ana, rui, late], MONDAY);
+    expect(rows[0].minute).toBe(8 * 60);
+    expect(rows[rows.length - 1].minute).toBe(17 * 60 + 30);
+    const at = (minute: number) => rows.find((r) => r.minute === minute)!;
+    expect(at(8 * 60).cells.map((c) => c.starts)).toEqual([[], ['08:15 Avaliação']]);
+    expect(at(9 * 60).cells.map((c) => c.starts)).toEqual([['Ana Lúcia · 73C'], ['Rui']]);
+    // Ana's 50 minutes go on into the next row.
+    expect(at(9 * 60 + 30).cells.map((c) => c.continues)).toEqual([true, false]);
+  });
+
+  it('prints nothing for a day nobody attends and nothing is booked', () => {
+    expect(printRows([calendar], { c1: WEEK }, [], '2030-01-08')).toEqual([]);
   });
 });

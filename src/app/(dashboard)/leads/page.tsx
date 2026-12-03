@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LeadFieldMappings } from "@/components/leads/lead-field-mappings";
 import { LeadTokens } from "@/components/leads/lead-tokens";
+import { LeadsEmptyState } from "@/components/leads/leads-empty-state";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -409,7 +410,7 @@ export default function LeadsPage() {
       </div>
 
       {/* ---- Meta (native) ---- */}
-      <section className="rounded-xl border border-border bg-card p-5">
+      <section id="origens" className="scroll-mt-20 rounded-xl border border-border bg-card p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <Megaphone className="h-5 w-5 text-primary" />
@@ -639,9 +640,7 @@ export default function LeadsPage() {
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : leadViews.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            Nenhum lead recebido ainda.
-          </p>
+          <LeadsEmptyState canManage={canManage} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

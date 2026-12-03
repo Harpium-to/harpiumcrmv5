@@ -48,9 +48,18 @@ function world(): Record<string, Row[]> {
     tags: [{ id: 't1', account_id: ACC, name: 'rota-a' }],
     deals: [
       { id: 'd1', account_id: ACC, contact_id: 'c1', title: 'Lead quiz · Ana', stage_id: 's1', status: 'open' },
-      { id: 'd2', account_id: ACC, contact_id: 'c1', title: 'Antigo', stage_id: 's1', status: 'won' },
+      {
+        id: 'd2', account_id: ACC, contact_id: 'c1', title: 'Antigo', stage_id: 's1', status: 'won',
+        closed_at: '2026-10-12T15:00:00Z',
+      },
+      {
+        id: 'd3', account_id: ACC, contact_id: 'c1', title: 'Mais antigo', stage_id: 's1', status: 'lost',
+        closed_at: '2026-03-01T15:00:00Z',
+      },
+      { id: 'd-x', account_id: 'acc-2', contact_id: 'c1', title: 'Outra conta', stage_id: 's1', status: 'won' },
     ],
     pipeline_stages: [{ id: 's1', name: 'Novo lead' }],
+    leads: [],
   }
 }
 
@@ -69,7 +78,7 @@ describe('variableKey / usableName', () => {
 })
 
 describe('loadContactProfile', () => {
-  it('reads the contact, filled fields of its account, tags and open deals', async () => {
+  it('reads the contact, filled fields of its account, tags and deals — open first', async () => {
     const p = await loadContactProfile(fakeDb(world()), ACC, 'c1')
     expect(p).toMatchObject({
       name: 'Ana Souza',
@@ -78,12 +87,32 @@ describe('loadContactProfile', () => {
       email: null,
       source: 'quiz-planejados',
       tags: ['rota-a'],
-      deals: [{ title: 'Lead quiz · Ana', stage: 'Novo lead' }],
+      deals: [
+        { title: 'Lead quiz · Ana', stage: 'Novo lead', status: 'open', closedAt: null },
+        { title: 'Antigo', stage: null, status: 'won', closedAt: '2026-10-12T15:00:00Z' },
+        { title: 'Mais antigo', stage: null, status: 'lost', closedAt: '2026-03-01T15:00:00Z' },
+      ],
+      situacao: 'cliente',
     })
     expect(p?.fields).toEqual([
       { name: 'Faturamento mensal', key: 'faturamento_mensal', leadKey: null, value: '75 a 150 mil' },
       { name: 'Desafio', key: 'desafio', leadKey: 'qual_seu_maior_desafio', value: 'Só pedem preço' },
     ])
+  })
+
+  it('says where the person stands from deals and leads', async () => {
+    const at = async (deals: { status: string }[], leads: Row[] = []) => {
+      const w = world()
+      w.deals = deals.map((d, i) => ({ id: `d${i}`, account_id: ACC, contact_id: 'c1', title: 'N', stage_id: 's1', ...d }))
+      w.leads = leads
+      return (await loadContactProfile(fakeDb(w), ACC, 'c1'))?.situacao
+    }
+    expect(await at([{ status: 'open' }, { status: 'won' }])).toBe('cliente')
+    expect(await at([{ status: 'lost' }, { status: 'open' }])).toBe('negociacao')
+    expect(await at([{ status: 'lost' }])).toBe('nao_fechou')
+    expect(await at([], [{ id: 'l1', account_id: ACC, contact_id: 'c1' }])).toBe('quer_ser_cliente')
+    expect(await at([], [{ id: 'l1', account_id: 'acc-2', contact_id: 'c1' }])).toBe('sem_historico')
+    expect(await at([])).toBe('sem_historico')
   })
 
   it('never reads a contact of another account', async () => {
@@ -101,7 +130,10 @@ describe('renderContactProfile', () => {
         'Cidade: Palmas',
         'Origem: quiz-planejados',
         'Etiquetas: rota-a',
+        'Situação no CRM: já é cliente (tem negócio ganho)',
         'Negócio aberto: Lead quiz · Ana (etapa Novo lead)',
+        'Negócio ganho: Antigo (em 12/10/2026)',
+        'Negócio perdido: Mais antigo (em 01/03/2026)',
         'Campos:',
         '- Faturamento mensal: 75 a 150 mil',
         '- Desafio: Só pedem preço',
@@ -113,6 +145,7 @@ describe('renderContactProfile', () => {
     const bare = {
       name: null, phone: '+55', email: null, company: null, city: null, instagram: null,
       jobTitle: null, segment: null, website: null, source: null, tags: [], fields: [], deals: [],
+      situacao: 'sem_historico' as const,
     }
     expect(renderContactProfile(bare)).toBeNull()
     expect(renderContactProfile(null)).toBeNull()
