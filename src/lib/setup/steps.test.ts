@@ -16,6 +16,7 @@ import {
   type SetupStepId,
   type SetupViewer,
 } from './steps'
+import { EMPTY_WELCOME_ANSWERS, type WelcomeAnswers, type WelcomeStatus } from './welcome'
 
 const DEFAULT_FUNNEL = {
   name: DEFAULT_PIPELINE_NAME,
@@ -387,6 +388,240 @@ describe('reading the database’s answer', () => {
       confirmed: ['funil'],
       hiddenAt: '2026-12-03T12:00:00Z',
       essentialsDoneAt: null,
+      // Read without the welcome columns (084 not applied yet).
+      welcome: EMPTY_SETUP_STATE.welcome,
+    })
+  })
+
+  describe('with the welcome columns (084)', () => {
+    it('a CRM with no row yet is a new one, waiting for its owner', () => {
+      expect(parseSetupState(null, true).welcome).toEqual({
+        status: 'open',
+        answers: EMPTY_WELCOME_ANSWERS,
+      })
+    })
+
+    it('reads where the welcome stands', () => {
+      const status = (row: Record<string, unknown>) => parseSetupState(row, true).welcome.status
+      expect(status({})).toBe('open')
+      expect(status({ welcome_later_at: '2026-12-03T12:00:00Z' })).toBe('later')
+      expect(status({ welcome_exempt: true })).toBe('exempt')
+      expect(status({ welcome_done_at: '2026-12-03T12:00:00Z' })).toBe('done')
+    })
+
+    it('a CRM from before the welcome stays exempt even after "Configurar depois"', () => {
+      const row = { welcome_exempt: true, welcome_later_at: '2026-12-03T12:00:00Z' }
+      expect(parseSetupState(row, true).welcome.status).toBe('exempt')
+    })
+
+    it('done wins: an exempt CRM that answered has answered', () => {
+      const row = {
+        welcome_exempt: true,
+        welcome_done_at: '2026-12-03T12:00:00Z',
+        welcome_answers: { team: 'solo', wants: ['ia'] },
+      }
+      expect(parseSetupState(row, true).welcome).toEqual({
+        status: 'done',
+        answers: { team: 'solo', teamSize: null, origins: null, wants: ['ia'] },
+      })
+    })
+  })
+})
+
+// ------------------------------------------------------------
+// Fase 2: the welcome questions
+// ------------------------------------------------------------
+
+const welcome = (
+  status: WelcomeStatus,
+  answers: Partial<WelcomeAnswers> = {},
+): Partial<SetupState> => ({
+  welcome: { status, answers: { ...EMPTY_WELCOME_ANSWERS, ...answers } },
+})
+
+describe('the welcome as the first step', () => {
+  it('a new CRM starts with "Conferir os dados da empresa": 0 of 5', () => {
+    const s = computeSetup(NEW, state(welcome('open')), OWNER)
+    expect(s.steps[0]).toMatchObject({ id: 'empresa', status: 'pending', href: '/boas-vindas' })
+    expect({ done: s.done, total: s.total }).toEqual({ done: 0, total: 5 })
+  })
+
+  it('"Configurar depois" leaves it in the list, still to do', () => {
+    const s = computeSetup(NEW, state(welcome('later')), OWNER)
+    expect(statusOf(s, 'empresa')).toBe('pending')
+    expect(s.showCard).toBe(true)
+  })
+
+  it('answering ticks it', () => {
+    const s = computeSetup(NEW, state(welcome('done')), OWNER)
+    expect(statusOf(s, 'empresa')).toBe('done')
+    expect(s.done).toBe(1)
+  })
+
+  it('a CRM is not complete while the questions are open', () => {
+    expect(computeSetup(READY, state(welcome('later')), OWNER).complete).toBe(false)
+    expect(computeSetup(READY, state(welcome('done')), OWNER).complete).toBe(true)
+  })
+
+  it('can be left for later like any other essential', () => {
+    const s = computeSetup(READY, state({ ...welcome('later'), skipped: ['empresa'] }), OWNER)
+    expect(statusOf(s, 'empresa')).toBe('skipped')
+    expect(s.resolved).toBe(true)
+    expect(s.complete).toBe(false)
+  })
+
+  it('CRMs from before the welcome keep the list they had', () => {
+    const s = computeSetup(NEW, state(welcome('exempt')), OWNER)
+    expect(ids(s)).not.toContain('empresa')
+    expect(s.total).toBe(4)
+    expect(computeSetup(READY, state(welcome('exempt')), OWNER).complete).toBe(true)
+  })
+
+  it('without migration 084 there is no such step', () => {
+    expect(ids(computeSetup(NEW, state(), OWNER))).not.toContain('empresa')
+  })
+
+  it('is a step for the owner and the administrators', () => {
+    const st = state(welcome('open'))
+    expect(ids(computeSetup(NEW, st, ADMIN))).toContain('empresa')
+    expect(ids(computeSetup(NEW, st, AGENT))).not.toContain('empresa')
+    expect(ids(computeSetup(NEW, st, VIEWER))).not.toContain('empresa')
+    // The agency sees every step: checking the setup is why it came.
+    expect(ids(computeSetup(NEW, st, AGENCY_READ))).toContain('empresa')
+  })
+})
+
+describe('opening the welcome by itself', () => {
+  const open = (viewer: SetupViewer, status: WelcomeStatus = 'open') =>
+    computeSetup(NEW, state(welcome(status)), viewer).welcome.autoOpen
+
+  it("happens on the owner's first entry", () => {
+    expect(open(OWNER)).toBe(true)
+  })
+
+  it('never for an administrator, an attendant or the agency', () => {
+    expect(open(ADMIN)).toBe(false)
+    expect(open(AGENT)).toBe(false)
+    expect(open(AGENCY_FULL)).toBe(false)
+    expect(open({ role: 'owner', viaAgency: true })).toBe(false)
+  })
+
+  it('never twice: not after "Configurar depois", not after answering', () => {
+    expect(open(OWNER, 'later')).toBe(false)
+    expect(open(OWNER, 'done')).toBe(false)
+  })
+
+  it('never in a CRM that existed before the welcome, or without 084', () => {
+    expect(open(OWNER, 'exempt')).toBe(false)
+    expect(open(OWNER, 'unavailable')).toBe(false)
+  })
+
+  it('never in a suspended CRM, where nothing could be saved', () => {
+    expect(open({ ...OWNER, readOnly: true })).toBe(false)
+  })
+
+  it('tells the screens where the welcome stands', () => {
+    expect(computeSetup(NEW, state(welcome('later')), OWNER).welcome.status).toBe('later')
+  })
+})
+
+describe('the answers hide the steps that do not apply', () => {
+  const after = (answers: Partial<WelcomeAnswers>, signals: SetupSignals = NEW) =>
+    computeSetup(signals, state(welcome('done', answers)), OWNER)
+
+  it('a question that was skipped hides nothing', () => {
+    expect(ids(after({}))).toEqual([
+      'empresa',
+      'whatsapp',
+      'funil',
+      'equipe',
+      'teste',
+      'automacoes',
+      'leads',
+      'agenda',
+      'ia',
+      'respostas',
+    ])
+  })
+
+  it('answers count only once the welcome is finished', () => {
+    const st = state(welcome('later', { team: 'solo', wants: [], origins: [] }))
+    expect(ids(computeSetup(NEW, st, OWNER))).toEqual(
+      expect.arrayContaining(['equipe', 'automacoes', 'leads', 'agenda', 'ia']),
+    )
+  })
+
+  describe('"Quem atende?"', () => {
+    it('"Só eu" drops the team step, and the CRM is 0 of 4 again', () => {
+      const s = after({ team: 'solo' })
+      expect(ids(s)).not.toContain('equipe')
+      expect(s.total).toBe(4) // empresa (done), whatsapp, funil, teste
+    })
+
+    it('"Só eu" can be complete without anyone invited', () => {
+      const alone = { ...READY, members: 1 }
+      expect(after({ team: 'solo' }, alone).complete).toBe(true)
+      expect(after({}, alone).complete).toBe(false)
+    })
+
+    it('but someone who said "Só eu" and invited anyway sees it done', () => {
+      expect(statusOf(after({ team: 'solo' }, { ...NEW, pendingInvites: 1 }), 'equipe')).toBe('done')
+    })
+
+    it('a team of three or more is offered setores before the people arrive', () => {
+      expect(ids(after({ team: 'team', teamSize: 3 }))).toContain('setores')
+      expect(ids(after({ team: 'team', teamSize: 2 }))).not.toContain('setores')
+      expect(ids(after({ team: 'team' }))).not.toContain('setores')
+    })
+  })
+
+  describe('"De onde chegam seus clientes?"', () => {
+    it('only WhatsApp and Instagram: no leads step', () => {
+      expect(ids(after({ origins: ['whatsapp', 'instagram'] }))).not.toContain('leads')
+      expect(ids(after({ origins: [] }))).not.toContain('leads')
+    })
+
+    it.each(['site', 'meta_ads', 'quiz'] as const)('%s keeps the leads step', (origin) => {
+      expect(ids(after({ origins: ['whatsapp', origin] }))).toContain('leads')
+    })
+
+    it('a CRM that already receives leads keeps the step, done', () => {
+      const s = after({ origins: ['whatsapp'] }, { ...NEW, hasLeads: true })
+      expect(statusOf(s, 'leads')).toBe('done')
+    })
+  })
+
+  describe('"O que o CRM pode fazer sozinho?"', () => {
+    it('nothing ticked: no automations, agenda or AI step', () => {
+      const shown = ids(after({ wants: [] }))
+      expect(shown).not.toContain('automacoes')
+      expect(shown).not.toContain('agenda')
+      expect(shown).not.toContain('ia')
+      // Quick replies are for people, not for the CRM alone.
+      expect(shown).toContain('respostas')
+    })
+
+    it.each(['welcome', 'out_of_office', 'follow_up'] as const)(
+      '%s keeps the automations step',
+      (want) => {
+        const shown = ids(after({ wants: [want] }))
+        expect(shown).toContain('automacoes')
+        expect(shown).not.toContain('agenda')
+        expect(shown).not.toContain('ia')
+      },
+    )
+
+    it('agenda and AI each keep their own step', () => {
+      expect(ids(after({ wants: ['agenda'] }))).toContain('agenda')
+      expect(ids(after({ wants: ['ia'] }))).toContain('ia')
+    })
+
+    it('what is already working stays in the list, done', () => {
+      const working = { ...NEW, activeAutomations: 1, calendarReady: true, aiReady: true }
+      const s = after({ wants: [] }, working)
+      expect(statusOf(s, 'automacoes')).toBe('done')
+      expect(statusOf(s, 'agenda')).toBe('done')
+      expect(statusOf(s, 'ia')).toBe('done')
     })
   })
 })

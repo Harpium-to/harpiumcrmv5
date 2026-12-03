@@ -1078,9 +1078,16 @@
           "tag_presence": "Presença de etiqueta",
           "contact_field": "Campo do contato",
           "message_content": "Conteúdo da mensagem",
-          "time_of_day": "Hora do dia"
+          "time_of_day": "Hora do dia",
+          "business_hours": "Horário de atendimento"
         },
         "operandLabel": "Operando",
+        "businessHours": {
+          "label": "Quando",
+          "closed": "Fora do horário de atendimento",
+          "open": "Dentro do horário de atendimento",
+          "hint": "Usa o horário que a empresa informou nas perguntas de boas-vindas (Ajuda › Primeiros passos)."
+        },
         "placeholderTime": "HH:mm-HH:mm",
         "placeholderContact": "nome / email / empresa",
         "placeholderTag": "id da etiqueta",
@@ -2371,7 +2378,16 @@
     "celebrateBody": "O essencial está configurado. Em Ajuda › Primeiros passos fica o que ainda dá para aproveitar.",
     "celebrateClose": "Fechar",
     "saveError": "Não deu para salvar. Tente de novo.",
+    "welcomeRedo": "Quer mudar o horário de atendimento ou as respostas das boas-vindas?",
+    "welcomeRedoAction": "Refazer as perguntas",
+    "welcomeExempt": "Este CRM já existia antes das perguntas de boas-vindas. Elas ajustam o horário de atendimento e montam o que faltar.",
+    "welcomeExemptAction": "Responder as perguntas",
     "steps": {
+      "empresa": {
+        "title": "Conferir os dados da empresa",
+        "why": "Cinco perguntas rápidas para o CRM já ficar do seu jeito.",
+        "action": "Responder"
+      },
       "whatsapp": {
         "title": "Conectar o WhatsApp",
         "why": "É por ele que as conversas dos seus clientes chegam ao CRM.",
@@ -2423,6 +2439,125 @@
         "why": "Divida o atendimento por área, como Recepção e Financeiro.",
         "action": "Criar setores"
       }
+    }
+  },
+  "Welcome": {
+    "pageTitle": "Boas-vindas",
+    "eyebrow": "Boas-vindas",
+    "later": "Configurar depois",
+    "close": "Fechar",
+    "loading": "Carregando…",
+    "progress": "Pergunta {step} de {total}",
+    "back": "Voltar",
+    "skip": "Pular",
+    "next": "Continuar",
+    "build": "Montar meu CRM",
+    "building": "Montando…",
+    "goPanel": "Ir para o Painel",
+    "saveError": "Não deu para salvar. Tente de novo.",
+    "loadError": "Não deu para carregar as perguntas.",
+    "retry": "Tentar de novo",
+    "company": {
+      "title": "Confira sua empresa",
+      "lead": "Veja se está tudo certo. É com esses dados que o CRM se prepara para você.",
+      "name": "Nome da empresa",
+      "nameRequired": "Informe o nome da empresa.",
+      "nameTooLong": "O nome pode ter no máximo 80 caracteres.",
+      "niche": "Segmento",
+      "nicheNone": "Escolha um segmento",
+      "nicheHint": "É o segmento que escolhe o funil e as mensagens que já vêm prontos.",
+      "timezone": "Fuso horário",
+      "timezoneHint": "Vale para o horário de atendimento e para as mensagens automáticas.",
+      "currency": "Moeda",
+      "currencyHint": "Para trocar depois: Configurações › Negócios e moeda."
+    },
+    "hours": {
+      "title": "Quando vocês atendem?",
+      "lead": "O CRM usa esse horário no aviso de fora do horário e na agenda.",
+      "days": "Dias da semana",
+      "opens": "Abre às",
+      "closes": "Fecha às",
+      "needDay": "Marque pelo menos um dia.",
+      "sameTime": "A hora de abrir e a de fechar precisam ser diferentes.",
+      "overnight": "Esse horário atravessa a meia-noite: vale da noite de cada dia marcado até a madrugada seguinte.",
+      "day": {
+        "1": "Seg",
+        "2": "Ter",
+        "3": "Qua",
+        "4": "Qui",
+        "5": "Sex",
+        "6": "Sáb",
+        "7": "Dom"
+      },
+      "dayLong": {
+        "1": "segunda-feira",
+        "2": "terça-feira",
+        "3": "quarta-feira",
+        "4": "quinta-feira",
+        "5": "sexta-feira",
+        "6": "sábado",
+        "7": "domingo"
+      }
+    },
+    "team": {
+      "title": "Quem atende?",
+      "lead": "Assim a lista de primeiros passos mostra só o que faz sentido para você.",
+      "solo": "Só eu",
+      "soloHint": "Você mesmo responde todas as conversas.",
+      "team": "Eu e uma equipe",
+      "teamHint": "Cada pessoa entra com o próprio login.",
+      "size": "Quantas pessoas atendem, contando você?",
+      "choose": "Escolha uma das opções, ou pule esta pergunta."
+    },
+    "origins": {
+      "title": "De onde chegam seus clientes?",
+      "lead": "Marque tudo o que vale para você.",
+      "whatsapp": "WhatsApp direto",
+      "whatsappHint": "O cliente manda mensagem para o seu número.",
+      "instagram": "Instagram",
+      "instagramHint": "Mensagens que chegam pelo direct.",
+      "site": "Formulário do site",
+      "siteHint": "Quem preenche um formulário na sua página.",
+      "meta_ads": "Anúncios da Meta",
+      "meta_adsHint": "Formulários de anúncios do Facebook e do Instagram.",
+      "quiz": "Quiz",
+      "quizHint": "Perguntas que qualificam o cliente antes de ele falar com você."
+    },
+    "wants": {
+      "title": "O que o CRM pode fazer sozinho?",
+      "lead": "Marque o que quiser. Tudo nasce desligado: você liga quando estiver pronto.",
+      "welcome": "Mensagem de boas-vindas",
+      "welcomeHint": "Responde na hora a quem escreve pela primeira vez.",
+      "out_of_office": "Aviso fora do horário",
+      "out_of_officeHint": "Avisa quando vocês voltam, para ninguém ficar sem resposta.",
+      "follow_up": "Lembrete de retorno",
+      "follow_upHint": "Manda um lembrete a quem não respondeu em 24 horas.",
+      "agenda": "Agendar horários",
+      "agendaHint": "Uma agenda com os seus horários, para marcar clientes.",
+      "ia": "IA respondendo primeiro",
+      "iaHint": "Um agente responde na hora e passa para uma pessoa quando precisa.",
+      "aiWarning": "Atenção: a IA não responde enquanto o aviso fora do horário ou o lembrete de retorno estiver ligado. Ligue um de cada vez, em Automações."
+    },
+    "summary": {
+      "title": "Montei seu CRM assim",
+      "lead": "Veja o que já está pronto. Tudo pode ser alterado depois.",
+      "leadPrepared": "A agência já tinha deixado seu CRM preparado. Veja como ele está. Tudo pode ser alterado depois.",
+      "funnel": "Funil",
+      "quickReplies": "Respostas rápidas",
+      "more": "e mais {count}",
+      "automations": "Mensagens automáticas",
+      "automationsNote": "As desligadas estão prontas: ligue em Automações quando quiser.",
+      "off": "Desligada",
+      "on": "Ligada",
+      "calendars": "Agenda",
+      "hours": "Horário de atendimento",
+      "hoursValue": "{days}, das {opens} às {closes}",
+      "everyDay": "Todos os dias",
+      "dayRange": "{from} a {to}",
+      "empty": "Suas respostas foram salvas. Os próximos passos estão no Painel.",
+      "privacy": "A agência vê: {level}",
+      "privacyChange": "Alterar",
+      "start": "Começar"
     }
   }
 }

@@ -301,8 +301,17 @@ describe('083 — first steps: the list’s state', () => {
       [accountId, skipped],
     )
 
-  it('no CRM has a row until someone acts on the list', async () => {
-    expect(await sql(w.db, 'SELECT 1 FROM account_setup')).toEqual([])
+  it('no CRM has a choice on record until someone acts on the list', async () => {
+    // Since 084 the CRMs that already existed do have a row (it marks
+    // them exempt from the welcome), but it says nothing about the list.
+    expect(
+      await sql(
+        w.db,
+        `SELECT 1 FROM account_setup
+         WHERE skipped <> '{}' OR confirmed <> '{}'
+            OR hidden_at IS NOT NULL OR essentials_done_at IS NOT NULL`,
+      ),
+    ).toEqual([])
   })
 
   it('the owner changes it; an attendant and a viewer only read it', async () => {
@@ -321,7 +330,10 @@ describe('083 — first steps: the list’s state', () => {
   })
 
   it('another CRM neither sees nor writes it', async () => {
-    expect(await asUser(w.db, U.dave, 'SELECT 1 FROM account_setup')).toEqual([])
+    // Dave reads his own CRM's row and nobody else's.
+    expect(
+      await asUser<{ account_id: string }>(w.db, U.dave, 'SELECT account_id FROM account_setup'),
+    ).toEqual([{ account_id: w.D }])
     expect(await errorCode(upsert(U.dave, w.A, '{}'))).toBe('42501')
     const [row] = await sql<{ skipped: string[] }>(
       w.db,

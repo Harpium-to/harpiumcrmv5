@@ -49,8 +49,10 @@ const READY_CRM = {
 
 let caller: Caller | null = null
 let signals: Row | null = NEW_CRM
-/** null = the migration is not applied. */
+/** false = migration 083 is not applied. */
 let migrated = true
+/** false = 083 is applied, 084 (the welcome columns) is not. */
+let welcomeMigrated = false
 let row: Row | null = null
 let upserts: Row[] = []
 let refuseWrites = false
@@ -84,12 +86,20 @@ function fakeSsrClient() {
     from(table: string) {
       if (table !== 'account_setup') throw new Error(`unexpected table ${table}`)
       return {
-        select: () => ({
+        select: (columns: string) => ({
           eq: () => ({
-            maybeSingle: async () =>
-              migrated
-                ? { data: row, error: null }
-                : { data: null, error: { code: 'PGRST205', message: 'table not found' } },
+            maybeSingle: async () => {
+              if (!migrated) {
+                return { data: null, error: { code: 'PGRST205', message: 'table not found' } }
+              }
+              if (!welcomeMigrated && columns.includes('welcome_')) {
+                return {
+                  data: null,
+                  error: { code: '42703', message: 'column account_setup.welcome_answers does not exist' },
+                }
+              }
+              return { data: row, error: null }
+            },
           }),
         }),
         upsert: async (payload: Row) => {
@@ -120,6 +130,7 @@ beforeEach(() => {
   caller = { id: 'user-dona', role: 'owner' }
   signals = NEW_CRM
   migrated = true
+  welcomeMigrated = false
   row = null
   upserts = []
   refuseWrites = false
@@ -305,5 +316,62 @@ describe('PATCH /api/setup', () => {
   it('before migration 083 it says the list is not there yet', async () => {
     migrated = false
     expect((await patch({ action: 'hide' })).status).toBe(409)
+  })
+})
+
+describe('with the welcome (migration 084)', () => {
+  beforeEach(() => {
+    welcomeMigrated = true
+  })
+
+  it('before 084 the list is the one from 083, with no welcome', async () => {
+    welcomeMigrated = false
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'unavailable', autoOpen: false })
+    expect(setup.total).toBe(4)
+  })
+
+  it("sends the owner of a new CRM to the questions, and counts them as the first step", async () => {
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'open', autoOpen: true })
+    expect(setup.steps[0]).toMatchObject({ id: 'empresa', status: 'pending', href: '/boas-vindas' })
+    expect(setup.total).toBe(5)
+  })
+
+  it('does not send an administrator or the agency', async () => {
+    caller = { id: 'user-admin', role: 'admin' }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+    caller = { id: 'user-agencia', role: 'admin', viaAgency: true }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+  })
+
+  it('does not send anyone in a suspended CRM, where nothing could be saved', async () => {
+    caller = { id: 'user-dona', role: 'owner', status: 'suspended' }
+    expect((await (await GET()).json()).setup.welcome.autoOpen).toBe(false)
+  })
+
+  it('leaves the CRMs that existed before the welcome as they were', async () => {
+    row = { welcome_exempt: true }
+    const { setup } = await (await GET()).json()
+    expect(setup.welcome).toEqual({ status: 'exempt', autoOpen: false })
+    expect(setup.total).toBe(4)
+  })
+
+  it('hides the steps the answers ruled out', async () => {
+    row = {
+      welcome_done_at: '2026-12-03T12:00:00Z',
+      welcome_answers: { team: 'solo', origins: ['whatsapp'], wants: ['ia'] },
+    }
+    const { setup } = await (await GET()).json()
+    const ids = setup.steps.map((s: { id: string }) => s.id)
+    expect(ids).toEqual(['empresa', 'whatsapp', 'funil', 'teste', 'ia', 'respostas'])
+    expect(setup.steps[0].status).toBe('done')
+  })
+
+  it('a choice about the list does not touch the welcome', async () => {
+    row = { welcome_later_at: '2026-12-03T12:00:00Z' }
+    const { setup } = await (await patch({ action: 'skip', step: 'empresa' })).json()
+    expect(setup.steps[0]).toMatchObject({ id: 'empresa', status: 'skipped' })
+    expect(Object.keys(upserts[0]).some((k) => k.startsWith('welcome'))).toBe(false)
   })
 })

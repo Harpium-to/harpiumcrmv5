@@ -40,7 +40,11 @@ async function summarize(
   signals: SetupSignals,
   state: SetupState,
 ): Promise<SetupSummary> {
-  const viewer = { role: ctx.role, viaAgency: ctx.viaAgency }
+  const viewer = {
+    role: ctx.role,
+    viaAgency: ctx.viaAgency,
+    readOnly: ctx.status === 'suspended',
+  }
   const setup = computeSetup(signals, state, viewer)
   if (
     !setup.complete ||

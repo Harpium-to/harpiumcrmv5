@@ -1078,9 +1078,16 @@
           "tag_presence": "Tag presence",
           "contact_field": "Contact field",
           "message_content": "Message content",
-          "time_of_day": "Time of day"
+          "time_of_day": "Time of day",
+          "business_hours": "Opening hours"
         },
         "operandLabel": "Operand",
+        "businessHours": {
+          "label": "When",
+          "closed": "Outside opening hours",
+          "open": "Inside opening hours",
+          "hint": "Uses the hours the company gave in the welcome questions (Help › First steps)."
+        },
         "placeholderTime": "HH:mm-HH:mm",
         "placeholderContact": "name / email / company",
         "placeholderTag": "tag id",
@@ -2371,7 +2378,16 @@
     "celebrateBody": "The essentials are set up. Help › First steps keeps what you can still get out of it.",
     "celebrateClose": "Close",
     "saveError": "Could not save. Try again.",
+    "welcomeRedo": "Want to change the opening hours or your welcome answers?",
+    "welcomeRedoAction": "Answer again",
+    "welcomeExempt": "This CRM existed before the welcome questions. They set the opening hours and build whatever is missing.",
+    "welcomeExemptAction": "Answer the questions",
     "steps": {
+      "empresa": {
+        "title": "Check your company details",
+        "why": "Five quick questions so the CRM starts the way you work.",
+        "action": "Answer"
+      },
       "whatsapp": {
         "title": "Connect WhatsApp",
         "why": "It is how your customers' conversations reach the CRM.",
@@ -2423,6 +2439,125 @@
         "why": "Split the service by area, such as Front desk and Billing.",
         "action": "Create teams"
       }
+    }
+  },
+  "Welcome": {
+    "pageTitle": "Welcome",
+    "eyebrow": "Welcome",
+    "later": "Set up later",
+    "close": "Close",
+    "loading": "Loading…",
+    "progress": "Question {step} of {total}",
+    "back": "Back",
+    "skip": "Skip",
+    "next": "Continue",
+    "build": "Build my CRM",
+    "building": "Building…",
+    "goPanel": "Go to the Dashboard",
+    "saveError": "Could not save. Try again.",
+    "loadError": "Could not load the questions.",
+    "retry": "Try again",
+    "company": {
+      "title": "Check your company",
+      "lead": "See if everything is right. The CRM gets ready for you from these details.",
+      "name": "Company name",
+      "nameRequired": "Enter the company name.",
+      "nameTooLong": "The name can have at most 80 characters.",
+      "niche": "Segment",
+      "nicheNone": "Choose a segment",
+      "nicheHint": "The segment picks the funnel and the messages that come ready.",
+      "timezone": "Time zone",
+      "timezoneHint": "Used for the opening hours and the automatic messages.",
+      "currency": "Currency",
+      "currencyHint": "To change it later: Settings › Deals and currency."
+    },
+    "hours": {
+      "title": "When are you open?",
+      "lead": "The CRM uses these hours for the out-of-hours notice and the calendar.",
+      "days": "Weekdays",
+      "opens": "Opens at",
+      "closes": "Closes at",
+      "needDay": "Tick at least one day.",
+      "sameTime": "Opening and closing time must be different.",
+      "overnight": "These hours cross midnight: from the evening of each ticked day into the next morning.",
+      "day": {
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat",
+        "7": "Sun"
+      },
+      "dayLong": {
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday",
+        "7": "Sunday"
+      }
+    },
+    "team": {
+      "title": "Who answers customers?",
+      "lead": "So the first-steps list only shows what makes sense for you.",
+      "solo": "Just me",
+      "soloHint": "You answer every conversation yourself.",
+      "team": "Me and a team",
+      "teamHint": "Each person signs in with their own login.",
+      "size": "How many people answer, counting you?",
+      "choose": "Pick one of the options, or skip this question."
+    },
+    "origins": {
+      "title": "Where do your customers come from?",
+      "lead": "Tick everything that applies.",
+      "whatsapp": "WhatsApp direct",
+      "whatsappHint": "The customer messages your number.",
+      "instagram": "Instagram",
+      "instagramHint": "Messages that arrive by direct.",
+      "site": "Website form",
+      "siteHint": "People who fill in a form on your page.",
+      "meta_ads": "Meta ads",
+      "meta_adsHint": "Lead forms from Facebook and Instagram ads.",
+      "quiz": "Quiz",
+      "quizHint": "Questions that qualify the customer before they talk to you."
+    },
+    "wants": {
+      "title": "What can the CRM do by itself?",
+      "lead": "Tick what you want. Everything starts turned off: you turn it on when you are ready.",
+      "welcome": "Welcome message",
+      "welcomeHint": "Answers right away whoever writes for the first time.",
+      "out_of_office": "Out-of-hours notice",
+      "out_of_officeHint": "Says when you are back, so nobody is left without an answer.",
+      "follow_up": "Follow-up reminder",
+      "follow_upHint": "Sends a reminder to whoever did not answer in 24 hours.",
+      "agenda": "Book appointments",
+      "agendaHint": "A calendar with your hours, to book customers.",
+      "ia": "AI answering first",
+      "iaHint": "An agent answers right away and hands over to a person when needed.",
+      "aiWarning": "Note: the AI does not answer while the out-of-hours notice or the follow-up reminder is on. Turn on one at a time, in Automations."
+    },
+    "summary": {
+      "title": "This is how I built your CRM",
+      "lead": "See what is ready. Everything can be changed later.",
+      "leadPrepared": "The agency had already prepared your CRM. See how it stands. Everything can be changed later.",
+      "funnel": "Funnel",
+      "quickReplies": "Quick replies",
+      "more": "and {count} more",
+      "automations": "Automatic messages",
+      "automationsNote": "The ones that are off are ready: turn them on in Automations whenever you want.",
+      "off": "Off",
+      "on": "On",
+      "calendars": "Calendar",
+      "hours": "Opening hours",
+      "hoursValue": "{days}, {opens} to {closes}",
+      "everyDay": "Every day",
+      "dayRange": "{from} to {to}",
+      "empty": "Your answers were saved. The next steps are on the Dashboard.",
+      "privacy": "The agency sees: {level}",
+      "privacyChange": "Change",
+      "start": "Start"
     }
   }
 }

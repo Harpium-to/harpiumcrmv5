@@ -1,6 +1,6 @@
 # Plano: Primeiros passos, o CRM que se configura junto com o cliente
 
-Data: 3 de dezembro de 2026. Status: **Fase 1 aprovada e feita no branch `feat/primeiros-passos`** (migration 083 ainda não aplicada, nada no ar). Fases 2 a 5 esperando a sua aprovação.
+Data: 3 de dezembro de 2026. Status: **Fase 1 no ar** desde 3 de dezembro de 2026 (PR #60, migration 083 aplicada). **Fase 2 aprovada e feita no branch `feat/primeiros-passos-fase2`** (migration 084 ainda não aplicada, nada no ar). Fases 3 a 5 esperando a sua aprovação.
 
 ## O pedido
 

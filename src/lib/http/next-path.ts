@@ -30,8 +30,16 @@ export const DEEP_LINK_PREFIXES = [
   '/agencia',
 ] as const
 
-/** Where /login may continue to: the deep links, plus /abrir itself. */
-export const LOGIN_NEXT_PREFIXES = [...DEEP_LINK_PREFIXES, '/abrir', '/aguardando'] as const
+/**
+ * Where /login may continue to: the deep links, plus /abrir itself and
+ * the two screens outside the dashboard a signed-in person can be on.
+ */
+export const LOGIN_NEXT_PREFIXES = [
+  ...DEEP_LINK_PREFIXES,
+  '/abrir',
+  '/aguardando',
+  '/boas-vindas',
+] as const
 
 function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))

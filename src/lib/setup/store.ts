@@ -1,5 +1,5 @@
 // ============================================================
-// The first-steps list: reading and writing it (migration 083).
+// The first-steps list: reading and writing it (migrations 083, 084).
 //
 // The rules are in ./steps.ts; this file only talks to the database,
 // always with the caller's own session, so RLS decides who may write.
@@ -7,13 +7,46 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { isMissingFunction, isMissingTable } from '@/lib/auth/account-context'
+import { isMissingColumn, isMissingFunction, isMissingTable } from '@/lib/auth/account-context'
 
+import { parseBusinessHours, type BusinessHours } from './hours'
 import { parseSetupSignals, parseSetupState, type SetupSignals, type SetupState } from './steps'
 
 export interface SetupData {
   signals: SetupSignals
   state: SetupState
+}
+
+const LIST_COLUMNS = 'skipped, confirmed, hidden_at, essentials_done_at'
+// Since 084. Read together so the list and the welcome never disagree.
+const WELCOME_COLUMNS = `${LIST_COLUMNS}, welcome_answers, welcome_done_at, welcome_later_at, welcome_exempt`
+
+/**
+ * The list's row, with the welcome when migration 084 is applied.
+ * Before it the welcome columns do not exist: the row is read as 083
+ * left it and the welcome reads as "unavailable", so deploying the
+ * code ahead of the migration changes nothing.
+ */
+async function loadState(supabase: SupabaseClient, accountId: string): Promise<SetupState | null> {
+  const row = await supabase
+    .from('account_setup')
+    .select(WELCOME_COLUMNS)
+    .eq('account_id', accountId)
+    .maybeSingle()
+  if (!row.error) return parseSetupState(row.data, true)
+  if (isMissingTable(row.error)) return null
+  if (!isMissingColumn(row.error)) throw row.error
+
+  const old = await supabase
+    .from('account_setup')
+    .select(LIST_COLUMNS)
+    .eq('account_id', accountId)
+    .maybeSingle()
+  if (old.error) {
+    if (isMissingTable(old.error)) return null
+    throw old.error
+  }
+  return parseSetupState(old.data, false)
 }
 
 /**
@@ -25,23 +58,49 @@ export async function loadSetup(
   supabase: SupabaseClient,
   accountId: string,
 ): Promise<SetupData | null> {
-  const [signals, row] = await Promise.all([
+  const [signals, state] = await Promise.all([
     supabase.rpc('account_setup_signals', { p_account_id: accountId }),
-    supabase
-      .from('account_setup')
-      .select('skipped, confirmed, hidden_at, essentials_done_at')
-      .eq('account_id', accountId)
-      .maybeSingle(),
+    loadState(supabase, accountId),
   ])
   if (signals.error) {
     if (isMissingFunction(signals.error)) return null
     throw signals.error
   }
-  if (row.error) {
-    if (isMissingTable(row.error)) return null
-    throw row.error
+  if (!state) return null
+  return { signals: parseSetupSignals(signals.data), state }
+}
+
+/** The company's opening hours and time zone (084). */
+export interface CompanyHours {
+  hours: BusinessHours | null
+  timezone: string | null
+}
+
+/**
+ * The hours a CRM keeps. Nothing saved, or 084 not applied, reads as
+ * "no hours" — never as an error: the callers are the automation
+ * engine and the welcome, and neither should stop over this.
+ */
+export async function loadCompanyHours(
+  supabase: SupabaseClient,
+  accountId: string,
+): Promise<CompanyHours> {
+  const { data, error } = await supabase
+    .from('account_setup')
+    .select('business_hours, timezone')
+    .eq('account_id', accountId)
+    .maybeSingle()
+  if (error) {
+    if (!isMissingColumn(error) && !isMissingTable(error)) {
+      console.error('[setup] could not read the opening hours:', error)
+    }
+    return { hours: null, timezone: null }
   }
-  return { signals: parseSetupSignals(signals.data), state: parseSetupState(row.data) }
+  const row = (data ?? {}) as { business_hours?: unknown; timezone?: unknown }
+  return {
+    hours: parseBusinessHours(row.business_hours),
+    timezone: typeof row.timezone === 'string' && row.timezone ? row.timezone : null,
+  }
 }
 
 /**
@@ -84,4 +143,19 @@ export async function markEssentialsDone(
     .upsert({ account_id: accountId, essentials_done_at: nowIso }, { onConflict: 'account_id' })
   if (error) console.error('[setup] could not record the essentials as done:', error)
   return !error
+}
+
+/**
+ * "Configurar depois": the questions stop opening by themselves and
+ * stay as a step of the list. Only this column is written.
+ */
+export async function deferWelcome(
+  supabase: SupabaseClient,
+  accountId: string,
+  nowIso: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('account_setup')
+    .upsert({ account_id: accountId, welcome_later_at: nowIso }, { onConflict: 'account_id' })
+  if (error) throw error
 }

@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { CheckCircle2 } from "lucide-react";
 
 import { useSetup } from "@/hooks/use-setup";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 import { nextStepId, SetupProgress, SetupSteps } from "./setup-steps";
 
@@ -26,6 +27,7 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
   const essentials = setup.steps.filter((s) => s.group === "essencial");
   const more = setup.steps.filter((s) => s.group === "recomendado");
   const open = essentials.filter((s) => s.status !== "skipped");
+  const welcome = setup.welcome?.status;
 
   return (
     <div className="space-y-4">
@@ -70,6 +72,20 @@ export function SetupHelp({ fallback }: { fallback: React.ReactNode }) {
           >
             {t("show")}
           </Button>
+        </div>
+      ) : null}
+
+      {/* The welcome questions, for whoever may answer them and does not
+          have them as a step: answered already (to change the hours, say)
+          or a CRM from before the welcome, which never had the step. */}
+      {setup.canManage && (welcome === "done" || welcome === "exempt") ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-foreground/5 px-3.5 py-2.5 text-sm text-muted-foreground">
+          <span className="min-w-0 flex-1">
+            {welcome === "done" ? t("welcomeRedo") : t("welcomeExempt")}
+          </span>
+          <Link href="/boas-vindas" className={buttonVariants({ size: "sm", variant: "outline" })}>
+            {welcome === "done" ? t("welcomeRedoAction") : t("welcomeExemptAction")}
+          </Link>
         </div>
       ) : null}
 

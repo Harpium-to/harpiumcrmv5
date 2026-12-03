@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -24,6 +24,10 @@ import type { SetupAction, SetupStepId, SetupSummary } from "@/lib/setup/steps";
 // comes back from doing a step: on arriving at the Painel or at Ajuda,
 // and when the tab regains focus (they connected WhatsApp on the
 // phone, say). Once there is nothing left to watch it stops asking.
+//
+// It is also what takes the owner of a new CRM to the welcome
+// questions on the first entry (Fase 2): the list knows where the
+// welcome stands, and says when it should open by itself.
 // ============================================================
 
 export interface SetupContextValue {
@@ -71,6 +75,7 @@ export function SetupProvider({
 }) {
   const t = useTranslations("Setup");
   const pathname = usePathname();
+  const router = useRouter();
   const [setup, setSetup] = useState<SetupSummary | null>(null);
   const [celebrating, setCelebrating] = useState(false);
   const [saving, setSaving] = useState<SetupStepId | "list" | null>(null);
@@ -87,6 +92,13 @@ export function SetupProvider({
       lastAnswer.current = Date.now();
       setSetup(next);
       if (!next || !accountId) return;
+      // The owner's first entry in a new CRM: the questions come before
+      // anything else. Answering them, or "Configurar depois", ends
+      // this for good — the server stops saying so.
+      if (next.welcome?.autoOpen) {
+        router.replace("/boas-vindas");
+        return;
+      }
       // The card leaving the Painel with steps still open (the last one
       // left for later, the list hidden) must not look like the list is
       // gone: say where it went.
@@ -101,7 +113,7 @@ export function SetupProvider({
         setCelebrating(true);
       }
     },
-    [accountId, t],
+    [accountId, router, t],
   );
 
   const load = useCallback(async () => {

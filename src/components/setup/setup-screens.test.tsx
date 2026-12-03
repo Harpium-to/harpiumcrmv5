@@ -13,6 +13,8 @@ import {
   type SetupViewer,
 } from '@/lib/setup/steps';
 
+import { EMPTY_WELCOME_ANSWERS, type WelcomeStatus } from '@/lib/setup/welcome';
+
 import { SetupCard } from './setup-card';
 import { SetupHelp } from './setup-help';
 import { nextStepId } from './setup-steps';
@@ -213,6 +215,55 @@ describe('SetupHelp (Ajuda › Primeiros passos)', () => {
     const done = { ...EMPTY_SETUP_STATE, essentialsDoneAt: '2026-12-03T12:00:00Z' };
     const html = render(context(SEEDED_FUNNEL, OWNER, done), <SetupHelp fallback={FALLBACK} />);
     expect(html).toContain('O essencial deste CRM está pronto.');
+  });
+});
+
+describe('the welcome questions in the list (Fase 2)', () => {
+  const FALLBACK = <p>passos escritos</p>;
+  const withWelcome = (status: WelcomeStatus): SetupState => ({
+    ...EMPTY_SETUP_STATE,
+    welcome: { status, answers: EMPTY_WELCOME_ANSWERS },
+  });
+
+  it('a new CRM reads 0 de 5, and the questions are the step to do now', () => {
+    const html = render(context(NEW, OWNER, withWelcome('later')), <SetupCard />);
+    expect(html).toContain('0 de 5 prontos');
+    expect(html).toContain('Conferir os dados da empresa');
+    expect(html).toContain('href="/boas-vindas"');
+    expect(html).toContain('Responder');
+    expect(nextStepId(computeSetup(NEW, withWelcome('later'), OWNER).steps)).toBe('empresa');
+  });
+
+  it('once answered, Ajuda offers to answer again', () => {
+    const html = render(context(NEW, OWNER, withWelcome('done')), <SetupHelp fallback={FALLBACK} />);
+    expect(html).toContain('Refazer as perguntas');
+    expect(html).toContain('href="/boas-vindas"');
+  });
+
+  it('a CRM from before the welcome has no such step, but can answer from Ajuda', () => {
+    const state = withWelcome('exempt');
+    expect(render(context(NEW, OWNER, state), <SetupCard />)).toContain('0 de 4 prontos');
+    const html = render(context(NEW, OWNER, state), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('Conferir os dados da empresa');
+    expect(html).toContain('Responder as perguntas');
+  });
+
+  it('while the questions are a step, there is no second way in', () => {
+    const html = render(context(NEW, OWNER, withWelcome('later')), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('Refazer as perguntas');
+    expect(html).not.toContain('Responder as perguntas');
+  });
+
+  it('an attendant is never offered the questions', () => {
+    for (const status of ['open', 'done', 'exempt'] as const) {
+      const html = render(context(NEW, AGENT, withWelcome(status)), <SetupHelp fallback={FALLBACK} />);
+      expect(html).not.toContain('/boas-vindas');
+    }
+  });
+
+  it('without migration 084 nothing about the welcome shows', () => {
+    const html = render(context(NEW), <SetupHelp fallback={FALLBACK} />);
+    expect(html).not.toContain('/boas-vindas');
   });
 });
 
