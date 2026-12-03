@@ -11,6 +11,7 @@ import {
   parseEchoes,
   parseHistory,
   parseStateSync,
+  previewText,
   type CoexConfig,
 } from './coexistence-webhook'
 
@@ -236,6 +237,21 @@ describe('describeMessage and friends', () => {
     expect(describeMessage({ type: 'sticker', sticker: { id: 'S1' } }).contentType).toBe('image')
     expect(describeMessage({ type: 'location', location: { latitude: 1, longitude: 2 } }).contentText).toBe('1,2')
     expect(describeMessage({ type: 'poll' })).toEqual({ contentType: 'text', contentText: '[poll]', mediaUrl: null })
+  })
+
+  it('history Meta sent without its content reads in words, in the thread and in the list', () => {
+    const placeholder = { type: 'media_placeholder' }
+    expect(describeMessage(placeholder)).toEqual({
+      contentType: 'text',
+      contentText: '[mídia não sincronizada]',
+      mediaUrl: null,
+    })
+    expect(previewText(placeholder, describeMessage(placeholder))).toBe('[mídia não sincronizada]')
+    for (const type of ['errors', 'unsupported']) {
+      const m = { type }
+      expect(describeMessage(m).contentText).toBe('[mensagem não sincronizada]')
+      expect(previewText(m, describeMessage(m))).toBe('[mensagem não sincronizada]')
+    }
   })
 
   it('history delivery states', () => {

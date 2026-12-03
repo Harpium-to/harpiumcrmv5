@@ -105,6 +105,14 @@ export function describeMessage(m: RawCoexMessage): MessageContent {
     }
     case 'contacts':
       return { contentType: 'text', contentText: '[contato compartilhado]', mediaUrl: null }
+    // History from the phone that Meta delivers without its content: a
+    // photo or video it did not sync, or a message it could not read.
+    // Said in words, instead of the raw type ("[media_placeholder]").
+    case 'media_placeholder':
+      return { contentType: 'text', contentText: '[mídia não sincronizada]', mediaUrl: null }
+    case 'errors':
+    case 'unsupported':
+      return { contentType: 'text', contentText: '[mensagem não sincronizada]', mediaUrl: null }
     default:
       return { contentType: 'text', contentText: `[${m.type ?? 'mensagem'}]`, mediaUrl: null }
   }
