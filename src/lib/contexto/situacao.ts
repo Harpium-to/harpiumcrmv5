@@ -81,9 +81,16 @@ export const VOLTA_MS = 6 * 60 * 60 * 1000
 /** Opening a conversation reads it by itself only while it is recent. */
 export const AUTO_MAX_IDADE_MS = 7 * 24 * 60 * 60 * 1000
 
+/** Button replies and bursts read again, but no more often than this (090). */
+export const RELER_MIN_MS = 10 * 60 * 1000
+/** New customer messages since the reading that make it worth reading again. */
+export const RELER_MENSAGENS = 3
+
 export interface MensagemDoTempo {
   sender_type: string
   created_at: string
+  /** Set when the customer tapped a button or a list row. */
+  interactive_reply_id?: string | null
 }
 
 export interface ContextoGuardado {
@@ -91,13 +98,17 @@ export interface ContextoGuardado {
   situacao_dados: Situacao
   /** The newest message the AI read. */
   ultima_mensagem_em: string | null
+  /** When it was read. */
+  gerado_em?: string | null
 }
 
 /**
  * Whether the conversation should be read (again) by itself:
  *  - never read, and the customer wrote something;
  *  - the data changed since it was read (a deal won, lost, opened);
- *  - the customer came back after 6 hours without messages.
+ *  - the customer came back after 6 hours without messages;
+ *  - the customer tapped a button ("Já sou cliente") or sent 3 messages
+ *    since, at most once every 10 minutes (090).
  * `depois` are the messages from the last one read on (that one
  * included, when it is still there), oldest first.
  * Opening an old conversation reads nothing by itself (the button
@@ -132,5 +143,14 @@ export function precisaLer(args: {
     if (m.sender_type === 'customer' && anterior > 0 && t - anterior >= VOLTA_MS) return true
     anterior = t
   }
-  return false
+
+  // What the customer said since: a button tapped, or a few messages,
+  // can change who they are ("Já sou cliente" right after "Oi").
+  const novas = depois.filter(
+    (m) => m.sender_type === 'customer' && Date.parse(m.created_at) > lido,
+  )
+  const botao = novas.some((m) => !!m.interactive_reply_id)
+  if (!botao && novas.length < RELER_MENSAGENS) return false
+  const lidoEm = contexto.gerado_em ? Date.parse(contexto.gerado_em) : 0
+  return !lidoEm || Number.isNaN(lidoEm) || agora - lidoEm >= RELER_MIN_MS
 }

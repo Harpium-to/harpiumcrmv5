@@ -5,7 +5,10 @@ import { generateReply } from '@/lib/ai/generate'
 import type { AiConfig, AiUsage } from '@/lib/ai/types'
 import { loadContactProfile, renderContactProfile } from '@/lib/contacts/profile'
 
+import { isMissingColumn } from '@/lib/auth/account-context'
+
 import {
+  ETIQUETAS_MAX,
   instrucoes,
   lerResposta,
   MENSAGENS_LIDAS,
@@ -38,6 +41,8 @@ export interface ContextoSalvo extends ContextoGuardado {
   historico: string | null
   como_tratar: string | null
   gerado_em: string
+  /** The CRM tag the AI suggests for the person (090). */
+  etiqueta_sugerida_id?: string | null
 }
 
 /** What the Inbox shows, and whether it should ask for a reading. */
@@ -53,6 +58,8 @@ export interface EstadoDoContexto {
 
 const COLUNAS =
   'situacao, situacao_dados, assunto, historico, como_tratar, ultima_mensagem_em, gerado_em'
+/** With the suggested tag (090). */
+const COLUNAS_090 = `${COLUNAS}, etiqueta_sugerida_id`
 
 /** Deals and leads of the contact → its situation. */
 export async function situacaoDoContato(
@@ -84,13 +91,12 @@ export async function contextoSalvo(
   db: SupabaseClient,
   conversationId: string,
 ): Promise<ContextoSalvo | null> {
-  const { data, error } = await db
-    .from('conversation_contexts')
-    .select(COLUNAS)
-    .eq('conversation_id', conversationId)
-    .maybeSingle()
+  const read = (columns: string) =>
+    db.from('conversation_contexts').select(columns).eq('conversation_id', conversationId).maybeSingle()
+  let { data, error } = await read(COLUNAS_090)
+  if (error && isMissingColumn(error)) ({ data, error } = await read(COLUNAS))
   if (error) throw error
-  const row = data as ContextoSalvo | null
+  const row = data as unknown as ContextoSalvo | null
   if (!row || !isSituacao(row.situacao) || !isSituacao(row.situacao_dados)) return null
   return row
 }
@@ -118,7 +124,7 @@ export async function estadoDoContexto(
   const ultimaDoCliente =
     ((ultima.data ?? []) as { created_at: string }[])[0]?.created_at ?? null
 
-  let depois: { sender_type: string; created_at: string }[] = []
+  let depois: { sender_type: string; created_at: string; interactive_reply_id?: string | null }[] = []
   if (
     contexto?.ultima_mensagem_em &&
     ultimaDoCliente &&
@@ -126,7 +132,7 @@ export async function estadoDoContexto(
   ) {
     const { data, error } = await db
       .from('messages')
-      .select('sender_type, created_at')
+      .select('sender_type, created_at, interactive_reply_id')
       .eq('conversation_id', args.conversationId)
       .gte('created_at', contexto.ultima_mensagem_em)
       .order('created_at', { ascending: true })
@@ -186,7 +192,7 @@ export async function lerConversa(
   const mensagens = ((msgs ?? []) as MensagemLida[]).reverse()
   if (!mensagens.some((m) => m.sender_type === 'customer')) throw new SemMensagensError()
 
-  const [modelos, perfil, notas] = await Promise.all([
+  const [modelos, perfil, notas, etiquetas] = await Promise.all([
     loadTemplateBodies(
       db,
       args.conversationId,
@@ -196,12 +202,16 @@ export async function lerConversa(
       ? loadContactProfile(db, args.accountId, args.contactId).catch(() => null)
       : Promise.resolve(null),
     args.contactId ? notasDoContato(db, args.accountId, args.contactId) : Promise.resolve([]),
+    etiquetasDoCrm(db, args.accountId),
   ])
   const dados: Situacao = perfil?.situacao ?? 'sem_historico'
 
   const { text, usage } = await generateReply({
     config: args.config,
-    systemPrompt: instrucoes(dados),
+    systemPrompt: instrucoes(
+      dados,
+      etiquetas.map((e) => e.name),
+    ),
     messages: [
       {
         role: 'user',
@@ -214,26 +224,55 @@ export async function lerConversa(
       },
     ],
   })
-  const lido: ContextoLido | null = lerResposta(text, dados)
+  const lido: ContextoLido | null = lerResposta(
+    text,
+    dados,
+    etiquetas.map((e) => e.name),
+  )
   if (!lido) throw new RespostaInvalidaError()
 
+  const { etiqueta, ...leitura } = lido
   const contexto: ContextoSalvo = {
-    ...lido,
+    ...leitura,
     situacao_dados: dados,
     ultima_mensagem_em: mensagens[mensagens.length - 1]?.created_at ?? null,
     gerado_em: new Date().toISOString(),
+    etiqueta_sugerida_id: etiqueta ? (etiquetas.find((e) => e.name === etiqueta)?.id ?? null) : null,
   }
-  const { error: saveErr } = await admin.from('conversation_contexts').upsert(
-    {
-      conversation_id: args.conversationId,
-      account_id: args.accountId,
-      ...contexto,
-      gerado_por: args.userId,
-    },
-    { onConflict: 'conversation_id' },
-  )
+  const save = (row: Record<string, unknown>) =>
+    admin.from('conversation_contexts').upsert(row, { onConflict: 'conversation_id' })
+  const row = {
+    conversation_id: args.conversationId,
+    account_id: args.accountId,
+    ...contexto,
+    gerado_por: args.userId,
+  }
+  let { error: saveErr } = await save(row)
+  if (saveErr && isMissingColumn(saveErr)) {
+    // A database without 090: the reading is kept, the suggestion not.
+    const { etiqueta_sugerida_id: _semColuna, ...sem } = row
+    void _semColuna
+    ;({ error: saveErr } = await save(sem))
+  }
   if (saveErr) throw saveErr
   return { contexto, dados, usage }
+}
+
+/** The CRM's tags, for the AI to suggest one (090). Best-effort. */
+async function etiquetasDoCrm(
+  db: SupabaseClient,
+  accountId: string,
+): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await db
+    .from('tags')
+    .select('id, name')
+    .eq('account_id', accountId)
+    .order('name')
+    .limit(ETIQUETAS_MAX)
+  if (error) return []
+  return ((data ?? []) as { id: string; name: string | null }[])
+    .filter((t) => t.name?.trim())
+    .map((t) => ({ id: t.id, name: (t.name as string).trim() }))
 }
 
 async function notasDoContato(db: SupabaseClient, accountId: string, contactId: string) {

@@ -76,6 +76,11 @@ export function describeAgendaError(
       return 'O contato ou a agenda não pertence a este CRM.'
     case '23514':
       return 'Confira os dados: o fim precisa ser depois do início.'
+    // Raised by the repeating-appointment functions (089), already in
+    // words for the person.
+    case '22023':
+    case 'P0002':
+      return error?.message || fallback
     default:
       return fallback
   }

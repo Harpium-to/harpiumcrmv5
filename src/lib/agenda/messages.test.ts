@@ -31,6 +31,10 @@ describe('messageVars', () => {
       dia: 'segunda-feira',
       data: '7 de janeiro',
       hora: '14:30',
+      // 089: empty unless the appointment was moved / repeats.
+      data_anterior: '',
+      hora_anterior: '',
+      repeticao: '',
     })
   })
 

@@ -317,6 +317,7 @@
       "resumed": "AI resumed.",
       "updateError": "Couldn’t update the AI assistant.",
       "networkError": "Couldn’t reach the server.",
+      "loopPausedTitle": "AI sent too many replies within a few minutes and paused (maybe a robot on the other side)",
       "capPausedTitle": "AI reached this chat’s reply limit and paused",
       "failure": {
         "title": "AI couldn’t answer the customer’s last message",
@@ -401,7 +402,12 @@
       "readHint": "AI reads the latest messages and says who the person is and what they want",
       "showMore": "Show more",
       "showLess": "Show less",
-      "error": "Couldn't read the conversation right now."
+      "error": "Couldn't read the conversation right now.",
+      "suggestedTag": "Suggested tag",
+      "applyTag": "Apply",
+      "applyTagHint": "Add this tag to the contact",
+      "tagApplied": "Tag “{name}” applied",
+      "tagApplyError": "Couldn't apply the tag"
     }
   },
   "Contacts": {
@@ -1089,6 +1095,7 @@
         "no": "No"
       },
       "addStep": "Add step",
+      "delete": "Delete",
       "config": {
         "messageText": "Message text",
         "placeholderMessageText": "Hi! Thanks for reaching out…",
@@ -1822,7 +1829,11 @@
       "api": "API keys",
       "quick-replies": "Quick replies",
       "agencia": "Agency access",
-      "extensao": "Chrome extension"
+      "extensao": "Chrome extension",
+      "atendimento": "Service and teams",
+      "agenda": "Calendar",
+      "radar": "Radar",
+      "assistente": "Harpi (assistant)"
     },
     "groups": {
       "account": "Account",
@@ -1970,8 +1981,8 @@
       "enableAssistantDesc": "Master switch. Turns on the “Draft with AI” button in the inbox.",
       "autoReply": "Auto-reply to inbound messages",
       "autoReplyDesc": "The bot answers new inbound messages automatically (only when no flow handles them and no agent is assigned). Hands off to a human when it can’t help.",
-      "maxAutoReplies": "Max auto-replies per conversation",
-      "maxAutoRepliesDesc": "After this many bot replies in one thread, the bot goes quiet.",
+      "maxAutoReplies": "Auto-replies per conversation",
+      "maxAutoRepliesDesc": "At the limit, the AI hands the conversation to a person. With or without a limit, if it sends too many replies within a few minutes (a robot on the other side), it pauses and calls someone.",
       "handoffTo": "Hand off to",
       "handoffToDesc": "When the bot can’t help — or hits the reply cap — it pauses and routes the chat here, with a short note on what happened.",
       "handoffQueue": "Unassigned queue (any agent can pick it up)",
@@ -2049,7 +2060,7 @@
     "formPriorityHint": "Higher wins when two agents match the same message.",
     "formFallback": "Default agent",
     "formFallbackHint": "Takes over when no keyword matches. Only one agent can be the default.",
-    "formMaxReplies": "Max replies per conversation",
+    "formMaxReplies": "Replies per conversation",
     "save": "Save",
     "cancel": "Cancel",
     "saved": "Agent saved",

@@ -305,6 +305,75 @@ html[data-theme="rose"] {
   --sidebar-ring: oklch(0.645 0.22 16);
 }
 
+/* ---- ACCENT in light mode ----
+ * The accents above are tuned for the dark plane. On the light one
+ * several of them read as text or as an icon at 1.2:1 (sand) to
+ * 3.2:1 (emerald) against the card — "Ver tudo", the "+45 vs ontem"
+ * line, the quick-action icons and the selected Settings item all
+ * vanished. So light mode gets its own step of each accent, chosen
+ * for >= 4:1 against the light card (9:1 for sand), and a foreground
+ * that keeps a filled button readable. Sand turns into the espresso
+ * it sits on in dark mode. Violet already passes and is left alone.
+ * ------------------------------------------------------------ */
+html[data-mode="light"][data-theme="sand"] {
+  --primary: oklch(0.4 0.05 65);
+  --primary-foreground: oklch(0.97 0.02 88);
+  --primary-hover: oklch(0.34 0.045 65);
+  --primary-soft: oklch(0.4 0.05 65 / 0.1);
+  --primary-soft-2: oklch(0.4 0.05 65 / 0.18);
+  --ring: oklch(0.4 0.05 65);
+  --chart-1: oklch(0.4 0.05 65);
+  --sidebar-primary: oklch(0.4 0.05 65);
+  --sidebar-primary-foreground: oklch(0.97 0.02 88);
+  --sidebar-ring: oklch(0.4 0.05 65);
+}
+
+html[data-mode="light"][data-theme="emerald"] {
+  --primary: oklch(0.52 0.13 162);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.46 0.12 162);
+  --primary-soft: oklch(0.52 0.13 162 / 0.1);
+  --primary-soft-2: oklch(0.52 0.13 162 / 0.18);
+  --ring: oklch(0.52 0.13 162);
+  --chart-1: oklch(0.52 0.13 162);
+  --sidebar-primary: oklch(0.52 0.13 162);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.52 0.13 162);
+}
+
+html[data-mode="light"][data-theme="cobalt"] {
+  --primary: oklch(0.54 0.2 254);
+  --primary-hover: oklch(0.48 0.19 254);
+  --primary-soft: oklch(0.54 0.2 254 / 0.1);
+  --primary-soft-2: oklch(0.54 0.2 254 / 0.18);
+  --ring: oklch(0.54 0.2 254);
+  --chart-1: oklch(0.54 0.2 254);
+  --sidebar-primary: oklch(0.54 0.2 254);
+  --sidebar-ring: oklch(0.54 0.2 254);
+}
+
+html[data-mode="light"][data-theme="amber"] {
+  --primary: oklch(0.6 0.15 58);
+  --primary-hover: oklch(0.55 0.15 55);
+  --primary-soft: oklch(0.6 0.15 58 / 0.12);
+  --primary-soft-2: oklch(0.6 0.15 58 / 0.2);
+  --ring: oklch(0.6 0.15 58);
+  --chart-1: oklch(0.6 0.15 58);
+  --sidebar-primary: oklch(0.6 0.15 58);
+  --sidebar-ring: oklch(0.6 0.15 58);
+}
+
+html[data-mode="light"][data-theme="rose"] {
+  --primary: oklch(0.56 0.21 16);
+  --primary-hover: oklch(0.5 0.2 16);
+  --primary-soft: oklch(0.56 0.21 16 / 0.1);
+  --primary-soft-2: oklch(0.56 0.21 16 / 0.18);
+  --ring: oklch(0.56 0.21 16);
+  --chart-1: oklch(0.56 0.21 16);
+  --sidebar-primary: oklch(0.56 0.21 16);
+  --sidebar-ring: oklch(0.56 0.21 16);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -918,5 +987,96 @@ html[data-theme="rose"] {
 @media (prefers-reduced-motion: reduce) {
   .harpi-eye, .harpi-thinking .harpi-pupil, .harpi-thinking .harpi-head, .harpi-happy .harpi-head, .harpi-caret {
     animation: none;
+  }
+}
+
+/* ============================================================
+ * Light mode: pale status text.
+ *
+ * Status colours across the app were picked on the dark plane:
+ * `text-amber-400`, `text-emerald-300`, `text-red-400`… On the light
+ * card those measure 1.4:1 to 2.9:1 — a warning icon or a "+3 vs
+ * ontem" that nobody can read. Rather than touch ~250 class lists,
+ * light mode swaps each pale step for the 600/700 step of the same
+ * hue (>= 4.5:1 on the light card). Text and icons only: tints,
+ * borders and dots keep their own steps.
+ *
+ * `:where()` keeps the selector at the specificity of the utility it
+ * replaces, and the block sits after Tailwind's utilities in the same
+ * layer — so it wins over the plain class but a `hover:` variant on
+ * the same element still wins over it.
+ * ============================================================ */
+@layer utilities {
+  :where(html[data-mode="light"]) :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-amber-500) {
+    color: oklch(0.555 0.163 49);
+  }
+  :where(html[data-mode="light"]) :is(.text-yellow-300, .text-yellow-400, .text-yellow-500) {
+    color: oklch(0.554 0.135 66.4);
+  }
+  :where(html[data-mode="light"]) :is(.text-lime-400, .text-lime-500) {
+    color: oklch(0.532 0.157 131.6);
+  }
+  :where(html[data-mode="light"]) :is(.text-orange-300, .text-orange-400, .text-orange-500) {
+    color: oklch(0.553 0.195 38.4);
+  }
+  :where(html[data-mode="light"]) :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-emerald-500) {
+    color: oklch(0.508 0.118 165.6);
+  }
+  :where(html[data-mode="light"]) :is(.text-green-300, .text-green-400, .text-green-500) {
+    color: oklch(0.527 0.154 150.1);
+  }
+  :where(html[data-mode="light"]) :is(.text-teal-300, .text-teal-400, .text-teal-500) {
+    color: oklch(0.511 0.096 186.4);
+  }
+  :where(html[data-mode="light"]) :is(.text-cyan-300, .text-cyan-400, .text-cyan-500) {
+    color: oklch(0.52 0.105 223.1);
+  }
+  :where(html[data-mode="light"]) :is(.text-sky-300, .text-sky-400, .text-sky-500) {
+    color: oklch(0.5 0.134 242.7);
+  }
+  :where(html[data-mode="light"]) :is(.text-blue-300, .text-blue-400, .text-blue-500) {
+    color: oklch(0.546 0.245 262.9);
+  }
+  :where(html[data-mode="light"]) :is(.text-indigo-300, .text-indigo-400) {
+    color: oklch(0.511 0.262 277);
+  }
+  :where(html[data-mode="light"]) :is(.text-violet-300, .text-violet-400) {
+    color: oklch(0.541 0.281 293);
+  }
+  :where(html[data-mode="light"]) :is(.text-purple-300, .text-purple-400) {
+    color: oklch(0.558 0.288 302.3);
+  }
+  :where(html[data-mode="light"]) :is(.text-fuchsia-300, .text-fuchsia-400) {
+    color: oklch(0.591 0.293 322.9);
+  }
+  :where(html[data-mode="light"]) :is(.text-pink-300, .text-pink-400) {
+    color: oklch(0.592 0.249 0.6);
+  }
+  :where(html[data-mode="light"]) :is(.text-rose-300, .text-rose-400) {
+    color: oklch(0.586 0.253 17.6);
+  }
+  :where(html[data-mode="light"]) :is(.text-red-200, .text-red-300, .text-red-400) {
+    color: oklch(0.577 0.245 27.3);
+  }
+
+  /* The ambient wash follows --primary; in light sand that is now
+   * espresso, which would muddy the page. Keep it the warm sand. */
+  :where(html[data-mode="light"][data-theme="sand"]) .fx-glow {
+    background: radial-gradient(50% 50% at 50% 50%, oklch(0.86 0.06 80) 0%, transparent 70%);
+  }
+}
+
+/* ============================================================
+ * Agenda — "Imprimir o dia": the team's sheet, one column per
+ * professional, printed lying down like the studio's paper one.
+ * ============================================================ */
+@page agenda-dia {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  .agenda-print {
+    page: agenda-dia;
   }
 }

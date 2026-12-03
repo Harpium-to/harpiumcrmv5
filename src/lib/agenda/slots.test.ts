@@ -112,6 +112,19 @@ describe('freeSlots', () => {
     expect(times(slots).slice(0, 6)).toEqual(['08:00', '08:45', '09:30', '10:15', '11:00', '14:00'])
   })
 
+  it('089: 50-minute sessions that start on the hour', () => {
+    const slots = freeSlots({ ...base, slotMinutes: 50, stepMinutes: 60 })
+    expect(times(slots)).toEqual(['08:00', '09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '17:00'])
+    expect(formatTime(slots[0].end, SP)).toBe('08:50')
+    // Without a step they follow one another.
+    expect(times(freeSlots({ ...base, slotMinutes: 50 })).slice(0, 4)).toEqual(['08:00', '08:50', '09:40', '10:30'])
+  })
+
+  it('089: a step shorter than the session offers overlapping starts, on the clock', () => {
+    const hours = [{ weekday: 1, starts: '08:10:00', ends: '10:00:00' }]
+    expect(times(freeSlots({ ...base, hours, slotMinutes: 60, stepMinutes: 30 }))).toEqual(['08:30', '09:00'])
+  })
+
   it('does not offer what has already started', () => {
     const now = at(MONDAY, '15:01')
     expect(times(freeSlots({ ...base, now }))).toEqual(['16:00', '17:00'])

@@ -1,5 +1,6 @@
 import { AiError, type ChatMessage, type ProviderResult } from '../types'
 import { MAX_OUTPUT_TOKENS } from '../defaults'
+import { anthropicTuning } from '../models'
 import {
   mergeConsecutive,
   normalizeUsage,
@@ -42,6 +43,9 @@ function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
 export async function generateAnthropic(args: ProviderArgs): Promise<ProviderResult> {
   const { apiKey, model, systemPrompt, messages, timeoutMs } = args
 
+  // The Claude 5 models think first: a short think, and room for it.
+  const tuning = anthropicTuning(model, MAX_OUTPUT_TOKENS)
+
   let res: Response
   try {
     res = await fetch(ANTHROPIC_URL, {
@@ -54,7 +58,8 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
       body: JSON.stringify({
         model,
         system: systemPrompt,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: tuning.maxTokens,
+        ...(tuning.effort ? { output_config: { effort: tuning.effort } } : {}),
         messages: normalizeForAnthropic(messages),
       }),
       signal: AbortSignal.timeout(timeoutMs),

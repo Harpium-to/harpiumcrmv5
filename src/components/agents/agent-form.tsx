@@ -1,5 +1,15 @@
 "use client";
 
+import { ModelPicker } from "@/components/settings/model-picker";
+import { ReplyCapField } from "@/components/settings/reply-cap-field";
+import {
+  NEW_AGENT_REPLY_STYLE,
+  ReplyStyleFields,
+  type ReplyStyle,
+} from "@/components/settings/reply-style-fields";
+import { AgentAudienceField } from "./agent-audience-field";
+import { useAccountAiModel } from "@/hooks/use-account-ai-model";
+import { modelLabel } from "@/lib/ai/models";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -30,7 +40,7 @@ import {
   findGoalMetric,
   goalLabelKey,
 } from "@/lib/agents/goals";
-import type { Agent } from "@/lib/agents/types";
+import type { Agent, AgentAudienceMode } from "@/lib/agents/types";
 import { AGENT_ICONS, FALLBACK_AGENT_ICON, TOOL_ICONS } from "./agent-icon";
 import { AgentFace } from "./agent-face";
 import { HandoffTargetField, type HandoffTargetValue } from "@/components/atendimento/handoff-target-field";
@@ -78,6 +88,11 @@ interface FormState {
   timezone: string;
   isFallback: boolean;
   isActive: boolean;
+  /** How replies go out (090). */
+  replyStyle: ReplyStyle;
+  /** Who it answers, by tag (090). */
+  audienceMode: AgentAudienceMode;
+  audienceTagIds: string[];
 }
 
 const EMPTY: FormState = {
@@ -91,7 +106,8 @@ const EMPTY: FormState = {
   keywords: "",
   model: "",
   priority: "10",
-  maxReplies: "3",
+  // "" = "Sem limite": new agents start there (090).
+  maxReplies: "",
   autonomy: 1,
   tools: [],
   channels: [],
@@ -101,6 +117,9 @@ const EMPTY: FormState = {
   timezone: "America/Sao_Paulo",
   isFallback: false,
   isActive: false,
+  replyStyle: NEW_AGENT_REPLY_STYLE,
+  audienceMode: "todos",
+  audienceTagIds: [],
 };
 
 type Source = "factory" | "library" | "blank";
@@ -133,6 +152,7 @@ export function AgentForm({
   const supabase = createClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
+  const accountAi = useAccountAiModel();
   const [source, setSource] = useState<Source>("factory");
   const [section, setSection] = useState<Section>("basics");
   const [description, setDescription] = useState("");
@@ -198,7 +218,8 @@ export function AgentForm({
             keywords: agent.keywords.join(", "),
             model: agent.model ?? "",
             priority: String(agent.priority),
-            maxReplies: String(agent.maxRepliesPerConversation),
+            maxReplies:
+              agent.maxRepliesPerConversation === null ? "" : String(agent.maxRepliesPerConversation),
             autonomy: agent.autonomy,
             tools: agent.tools,
             channels: agent.channels,
@@ -208,6 +229,13 @@ export function AgentForm({
             timezone: agent.timezone,
             isFallback: agent.isFallback,
             isActive: agent.isActive,
+            replyStyle: {
+              splitReplies: agent.splitReplies,
+              replyDelaySeconds: agent.replyDelaySeconds,
+              showTyping: agent.showTyping,
+            },
+            audienceMode: agent.audienceMode,
+            audienceTagIds: agent.audienceTagIds,
           }
         : EMPTY,
     );
@@ -401,7 +429,7 @@ export function AgentForm({
         keywords: form.keywords,
         model: form.model,
         priority: Number(form.priority),
-        max_replies_per_conversation: Number(form.maxReplies),
+        max_replies_per_conversation: form.maxReplies === "" ? null : Number(form.maxReplies),
         autonomy: form.autonomy,
         tools: form.tools,
         channels: form.channels,
@@ -411,6 +439,11 @@ export function AgentForm({
         timezone: form.timezone,
         is_fallback: form.isFallback,
         is_active: form.isActive,
+        split_replies: form.replyStyle.splitReplies,
+        reply_delay_seconds: form.replyStyle.replyDelaySeconds,
+        show_typing: form.replyStyle.showTyping,
+        audience_mode: form.audienceMode,
+        audience_tag_ids: form.audienceMode === "todos" ? [] : form.audienceTagIds,
         ...(handoffDirty
           ? {
               handoff_mode: handoff.mode,
@@ -697,6 +730,21 @@ export function AgentForm({
             {section === "behavior" ? (
               <div className="space-y-5">
                 <div className="space-y-2">
+                  <Label>Atende</Label>
+                  <AgentAudienceField
+                    mode={form.audienceMode}
+                    tagIds={form.audienceTagIds}
+                    onChange={({ mode, tagIds }) =>
+                      setForm((prev) => ({ ...prev, audienceMode: mode, audienceTagIds: tagIds }))
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Por exemplo, um agente de suporte só para quem tem a etiqueta “Cliente”. Quem
+                    nenhum agente atende segue a regra de chegada (uma pessoa ou um setor).
+                  </p>
+                </div>
+
+                <div className="space-y-2">
                   <Label htmlFor="agent-keywords">{t("formKeywords")}</Label>
                   <Input
                     id="agent-keywords"
@@ -806,7 +854,7 @@ export function AgentForm({
                   </p>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="agent-priority">{t("formPriority")}</Label>
                     <Input
@@ -820,24 +868,30 @@ export function AgentForm({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="agent-max">{t("formMaxReplies")}</Label>
-                    <Input
+                    <ReplyCapField
                       id="agent-max"
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={form.maxReplies}
-                      onChange={(e) => set("maxReplies", e.target.value)}
+                      value={form.maxReplies === "" ? null : Number(form.maxReplies)}
+                      onChange={(v) => set("maxReplies", v === null ? "" : String(v))}
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="agent-model">{t("formModel")}</Label>
-                    <Input
-                      id="agent-model"
-                      value={form.model}
-                      onChange={(e) => set("model", e.target.value)}
-                      placeholder="—"
-                    />
-                  </div>
+                </div>
+                <ReplyStyleFields
+                  value={form.replyStyle}
+                  onChange={(replyStyle) => setForm((prev) => ({ ...prev, replyStyle }))}
+                />
+                <div className="space-y-2">
+                  <Label htmlFor="agent-model">{t("formModel")}</Label>
+                  <ModelPicker
+                    id="agent-model"
+                    provider={accountAi?.provider ?? "anthropic"}
+                    value={form.model}
+                    onChange={(model) => set("model", model)}
+                    inheritLabel={
+                      accountAi
+                        ? `Igual ao da IA (${modelLabel(accountAi.provider, accountAi.model)})`
+                        : "Igual ao da IA"
+                    }
+                  />
                 </div>
                 <p className="-mt-3 text-xs text-muted-foreground">
                   {t("formPriorityHint")} {t("formModelHint")}

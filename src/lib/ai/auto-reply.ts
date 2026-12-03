@@ -17,7 +17,7 @@ import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { loadActiveAgents } from '@/lib/agents/store'
-import { agentsForChannel, pickAgent } from '@/lib/agents/routing'
+import { acceptsContact, agentsForChannel, pickAgent } from '@/lib/agents/routing'
 import {
   finishAgentRun,
   recordInstantRun,
@@ -37,6 +37,20 @@ import {
 } from '@/lib/atendimento/destino'
 import { transferirConversa } from '@/lib/atendimento/transferir'
 import { channelOf, sendChannelText } from '@/lib/channels/send-text'
+import { prepareTyping, TYPING_REFRESH_MS } from '@/lib/channels/typing'
+import {
+  claimPendingReply,
+  closePendingReply,
+  deliveryFor,
+  describeStop,
+  holdPendingReply,
+  openPendingReply,
+  reasonToStop,
+  runReasonFor,
+  sendParts,
+  waitTyping,
+} from './pending-replies'
+import { SPLIT_REPLY_PROMPT, splitReply } from './reply-parts'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { decide, toAutonomy, type ApprovalReason } from '@/lib/agents/autonomy'
 import { requestApproval } from '@/lib/agents/approvals'
@@ -198,19 +212,29 @@ async function runAutoReply(
     let matchedKeyword: string | null = null
 
     if (agentMode) {
+      // Who may take this contact at all, by its tags (090): an agent
+      // for "Cliente" only never sees a lead, and the other way round.
+      // Before the owner check, so a contact who loses the tag leaves
+      // the agent that had the thread.
+      let eligible = agents
+      if (agents.some((a) => a.audienceMode !== 'todos')) {
+        const contactTags = await loadContactTagIds(db, contactId)
+        eligible = agents.filter((a) => acceptsContact(a, contactTags))
+      }
+
       // A thread sticks to the agent that already owns it. Re-routing
       // every turn would let "quero comprar" land on sales and the
       // follow-up "quanto custa?" land somewhere else mid-conversation.
       // `agents` is already narrowed to this channel, so an owner that
       // no longer speaks on it is not found and the thread re-routes.
       const owner = conv.agent_id
-        ? agents.find((a) => a.id === conv.agent_id)
+        ? eligible.find((a) => a.id === conv.agent_id)
         : undefined
 
       if (owner) {
         agent = owner
       } else {
-        const route = pickAgent(agents, inbound)
+        const route = pickAgent(eligible, inbound)
         if (!route) {
           // Nobody claims it — the arrival rule decides who gets it.
           report('no_route')
@@ -406,6 +430,35 @@ async function runAutoReply(
       }
     }
 
+    /** Same as the cap, for the anti-loop rule (090). */
+    const handOffAtLoop = async (
+      replyCount: number,
+      run: RunHandle | null,
+      usage: AiUsage | null = null,
+    ) => {
+      const flipped = await handOff('reply_loop', replyCount)
+      const outcome:
+        | { status: 'handoff' | 'skipped'; reason: string; output?: string }
+        | { status: 'failed'; reason: string } = !flipped
+        ? { status: 'skipped', reason: 'reply_loop_detected' }
+        : await sendHandoffNotice(DEFAULT_HANDOFF_NOTICE).then((sent) =>
+            sent.status === 'handoff' ? { ...sent, reason: 'reply_loop_detected' } : sent,
+          )
+      if (run) {
+        await finishAgentRun(db, run, { ...outcome, usage })
+      } else if (agent) {
+        await recordInstantRun(db, {
+          accountId,
+          agent,
+          conversationId,
+          contactId,
+          matchedKeyword,
+          inbound,
+          ...outcome,
+        })
+      }
+    }
+
     // ---- Eligibility ----
 
     // Deterministic, user-configured responders win over the LLM — the
@@ -445,7 +498,7 @@ async function runAutoReply(
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound). Reaching it is a
     // handoff, not a silent skip — see `handOffAtCap`.
-    if (conv.ai_reply_count >= maxReplies) {
+    if (maxReplies !== null && conv.ai_reply_count >= maxReplies) {
       await handOffAtCap(conv.ai_reply_count, null)
       return
     }
@@ -482,6 +535,28 @@ async function runAutoReply(
           inbound,
         })
       : null
+
+    // How this reply goes out (090): split, held for a few seconds,
+    // "digitando…" meanwhile. Its row is what the inbox shows as
+    // "escrevendo…", and opening it replaces an older reply still
+    // writing or waiting on this conversation. null on a database
+    // without 090: the reply then goes straight out, as before.
+    const delivery = deliveryFor(config, agent)
+    const pendingSince = new Date().toISOString()
+    const pendingId = await openPendingReply(db, {
+      accountId,
+      conversationId,
+      contactId,
+      agentId: agent?.id ?? null,
+      agentName: agent?.name ?? null,
+      senderUserId: configOwnerUserId,
+      runId: run?.id ?? null,
+    })
+    const typing =
+      pendingId && delivery.showTyping
+        ? await prepareTyping(db, { accountId, conversationId })
+        : null
+    if (typing) void typing(TYPING_REFRESH_MS)
 
     try {
       // Ground the reply in the account's knowledge base (best-effort).
@@ -565,6 +640,7 @@ async function runAutoReply(
         teamsBlock,
         memoryBlock,
         agent ? MEMORY_MARKER_PROMPT : null,
+        delivery.splitReplies ? SPLIT_REPLY_PROMPT : null,
       ].filter((c): c is string => !!c)
 
       const systemPrompt = buildSystemPrompt({
@@ -683,6 +759,7 @@ async function runAutoReply(
       if (handoff || !text) {
         // The model can't (or shouldn't) answer — stop auto-replying on
         // this thread and hand it to a human (see `handOff`).
+        await closePendingReply(db, pendingId, 'dropped', { reason: 'passou_para_pessoa' })
         const flipped = await handOff(
           'model',
           conv.ai_reply_count ?? 0,
@@ -711,25 +788,67 @@ async function runAutoReply(
         return
       }
 
+      // ---- Hold, then take the reply (090) ----
+      //
+      // The written reply waits `delaySeconds` ("Envia em 5 s" in the
+      // inbox, with Cancelar / Assumir), unless it books a time: a slot
+      // can go meanwhile, so that one is settled and sent now. Then it
+      // is taken for sending — only one taker wins, so a cancel, a
+      // newer message or the scheduler can never race the send — and
+      // dropped if a person stepped in while it waited.
+      if (pendingId) {
+        const waitSeconds = booking ? 0 : delivery.delaySeconds
+        if (waitSeconds > 0) {
+          const held = await holdPendingReply(
+            db,
+            pendingId,
+            delivery.splitReplies ? splitReply(text) : [text],
+            new Date(Date.now() + waitSeconds * 1000),
+          )
+          if (held) await waitTyping(typing, waitSeconds * 1000)
+        }
+        const taken = await claimPendingReply(db, pendingId)
+        if (!taken.ok) {
+          // Cancelled, taken over or replaced while it waited.
+          if (run) {
+            await finishAgentRun(db, run, {
+              status: 'skipped',
+              reason: await describeStop(db, taken.reason, taken.by),
+              output: text,
+              usage,
+            })
+          }
+          return
+        }
+        const stop = await reasonToStop(db, conversationId, pendingSince)
+        if (stop) {
+          await closePendingReply(db, pendingId, 'dropped', { reason: stop })
+          if (run) {
+            await finishAgentRun(db, run, {
+              status: 'skipped',
+              reason: runReasonFor(stop),
+              output: text,
+              usage,
+            })
+          }
+          return
+        }
+      }
+
       // Atomically claim a reply slot: the cap check + increment happen
       // in one UPDATE, so concurrent inbounds can never overshoot the
       // cap. If another inbound just took the last slot, `claimed` is
       // false and we skip the send. (We consume a slot slightly before
       // the send lands — fail-safe: under-reply rather than
       // over-reply.)
-      const { data: claimed, error: claimErr } = await db.rpc(
-        'claim_ai_reply_slot',
-        {
-          conversation_id: conversationId,
-          max_replies: maxReplies,
-        },
-      )
+      const { claim, error: claimErr } = await claimReply(db, conversationId, maxReplies)
       if (claimErr) {
         // A real error here (vs. losing the cap race) is almost always a
         // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by
         // the service role, or the migration not applied. Log it loudly:
         // a silent return makes "auto-reply never fires" undiagnosable.
         console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
+        await closePendingReply(db, pendingId, 'failed', { error: 'claim_slot_failed' })
         if (run) {
           await finishAgentRun(db, run, {
             status: 'failed',
@@ -739,26 +858,39 @@ async function runAutoReply(
         }
         return
       }
-      if (claimed !== true) {
+      if (claim !== 'ok') {
+        await closePendingReply(db, pendingId, 'dropped', { reason: 'limite' })
+      }
+      if (claim === 'loop') {
+        // Replies are coming faster than a person types: most likely
+        // a robot answering ours. Stop here and call someone (090).
+        await handOffAtLoop(conv.ai_reply_count, run, usage)
+        return
+      }
+      if (claim !== 'ok') {
         // Lost the per-conversation cap race: another inbound took the
         // last slot while this one was generating. The budget is spent
         // either way, so this is the same handoff as the pre-check.
-        await handOffAtCap(maxReplies, run, usage)
+        await handOffAtCap(maxReplies ?? conv.ai_reply_count, run, usage)
         return
       }
 
       // After the reply slot is claimed, so a reply that will not be
       // sent never leaves a booking behind.
       const reply = await settleBooking(text)
+      // One message, or up to four when the agent writes in parts.
+      const split = delivery.splitReplies ? splitReply(reply) : []
+      const parts = split.length > 0 ? split : [reply]
 
-      await sendChannelText({
+      await sendParts({
         accountId,
         userId: configOwnerUserId,
         conversationId,
         contactId,
-        text: reply,
-        aiGenerated: true,
+        parts,
+        typing,
       })
+      await closePendingReply(db, pendingId, 'sent', { parts })
 
       if (agent) {
         // Stamp the thread so the next inbound stays with this agent,
@@ -773,7 +905,7 @@ async function runAutoReply(
       if (run) {
         await finishAgentRun(db, run, {
           status: 'replied',
-          output: reply,
+          output: parts.join('\n\n'),
           usage,
         })
       }
@@ -787,6 +919,7 @@ async function runAutoReply(
       // list: (#131030) …`) so the inbox banner can tell the operator,
       // in their language, that the customer got nothing and what to
       // fix — the raw text alone only ever reached the monitor.
+      await closePendingReply(db, pendingId, 'failed', { error: describeReplyFailure(err) })
       if (run) {
         await finishAgentRun(db, run, {
           status: 'failed',
@@ -798,6 +931,19 @@ async function runAutoReply(
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
+}
+
+/** The contact's tag ids; none when they cannot be read. */
+async function loadContactTagIds(
+  db: ReturnType<typeof supabaseAdmin>,
+  contactId: string,
+): Promise<string[]> {
+  const { data, error } = await db.from('contact_tags').select('tag_id').eq('contact_id', contactId)
+  if (error) {
+    console.error('[ai auto-reply] could not read the contact tags:', error)
+    return []
+  }
+  return ((data ?? []) as { tag_id: string }[]).map((r) => r.tag_id)
 }
 
 /**
@@ -816,4 +962,32 @@ function composePrompt(config: AiConfig, agent: Agent | null): string | null {
   if (!role) return business
   const block = `Your specific role in this conversation:\n${role}`
   return business ? `${business}\n\n${block}` : block
+}
+
+/**
+ * Claim one reply: the cap (when there is one) and the anti-loop rule,
+ * in one atomic step (`claim_ai_reply`, 090). A database without 090
+ * falls back to the old cap-only claim, where "no cap" is a high one.
+ */
+export async function claimReply(
+  db: ReturnType<typeof supabaseAdmin>,
+  conversationId: string,
+  maxReplies: number | null,
+): Promise<{ claim: 'ok' | 'cap' | 'loop' | 'missing'; error: unknown }> {
+  const { data, error } = await db.rpc('claim_ai_reply', {
+    p_conversation_id: conversationId,
+    p_max_replies: maxReplies,
+  })
+  if (!error) {
+    const claim = data === 'ok' || data === 'cap' || data === 'loop' ? data : 'missing'
+    return { claim, error: null }
+  }
+  const code = (error as { code?: string }).code
+  if (code !== 'PGRST202' && code !== '42883') return { claim: 'missing', error }
+  const old = await db.rpc('claim_ai_reply_slot', {
+    conversation_id: conversationId,
+    max_replies: maxReplies ?? 1000,
+  })
+  if (old.error) return { claim: 'missing', error: old.error }
+  return { claim: old.data === true ? 'ok' : 'cap', error: null }
 }

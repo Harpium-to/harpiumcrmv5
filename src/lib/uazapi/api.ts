@@ -218,6 +218,32 @@ export function readNumberCheck(body: unknown): boolean | null {
   return null
 }
 
+/**
+ * Show "digitando…" in the customer's chat for `delayMs` (UAZAPI
+ * `message/presence`). A courtesy: it never throws, and a gateway that
+ * does not know the call just answers an error we ignore.
+ */
+export async function sendUazapiPresence(
+  srv: UazapiServer,
+  toPhone: string,
+  delayMs: number,
+): Promise<void> {
+  try {
+    await fetch(endpoint(srv.baseUrl, 'message/presence'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', token: srv.token },
+      body: JSON.stringify({
+        number: toPhone,
+        presence: 'composing',
+        delay: Math.max(1000, Math.min(Math.round(delayMs), 300_000)),
+      }),
+      signal: AbortSignal.timeout(5000),
+    })
+  } catch {
+    /* only a courtesy */
+  }
+}
+
 /** Send a plain text message. `toPhone` should be digits only. */
 export async function sendUazapiText(
   srv: UazapiServer,

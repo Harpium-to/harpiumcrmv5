@@ -26,7 +26,11 @@ import {
 } from '@/components/ui/select';
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
+import { ModelPicker } from './model-picker';
+import { ReplyCapField } from './reply-cap-field';
+import { ReplyStyleFields, type ReplyStyle } from './reply-style-fields';
 import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
+import { knownModel } from '@/lib/ai/models';
 import type { AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
 import { fetchAccountMembers } from '@/lib/account/members';
@@ -73,7 +77,11 @@ export function AiConfig() {
   const [systemPrompt, setSystemPrompt] = useState('');
   const [isActive, setIsActive] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
-  const [maxPerConversation, setMaxPerConversation] = useState(3);
+  // null = "Sem limite" (090). A new setup starts there; the anti-loop rule still applies.
+  const [maxPerConversation, setMaxPerConversation] = useState<number | null>(null);
+  // How replies go out (090). Off until someone turns it on, like the
+  // CRMs that already answer; null = the server has no 090 yet.
+  const [replyStyle, setReplyStyle] = useState<ReplyStyle | null>(null);
   // Empty string = leave unassigned (shared queue).
   const [handoffTarget, setHandoffTarget] = useState<HandoffTargetValue>({ mode: null, teamId: null, userId: null });
   const { teams } = useTeams();
@@ -101,7 +109,16 @@ export function AiConfig() {
         setSystemPrompt(data.system_prompt ?? '');
         setIsActive(data.is_active);
         setAutoReplyEnabled(data.auto_reply_enabled);
-        setMaxPerConversation(data.auto_reply_max_per_conversation ?? 3);
+        setMaxPerConversation(data.auto_reply_max_per_conversation ?? null);
+        setReplyStyle(
+          'split_replies' in data
+            ? {
+                splitReplies: data.split_replies === true,
+                replyDelaySeconds: Number(data.reply_delay_seconds ?? 0),
+                showTyping: data.show_typing === true,
+              }
+            : null,
+        );
         setHandoffTarget({
           mode: isHandoffMode(data.handoff_mode) ? data.handoff_mode : null,
           teamId: data.handoff_team_id ?? null,
@@ -135,10 +152,13 @@ export function AiConfig() {
   // typed a custom model.
   const handleProviderChange = (next: AiProvider) => {
     setProvider(next);
+    // A model of the list (or empty) follows the provider; a name the
+    // person typed stays until they change it.
     const isDefaultModel =
+      model.trim() === '' ||
+      knownModel(provider, model) !== null ||
       model === AI_PROVIDER_DEFAULT_MODEL.openai ||
-      model === AI_PROVIDER_DEFAULT_MODEL.anthropic ||
-      model.trim() === '';
+      model === AI_PROVIDER_DEFAULT_MODEL.anthropic;
     if (isDefaultModel) setModel(AI_PROVIDER_DEFAULT_MODEL[next]);
   };
 
@@ -157,6 +177,13 @@ export function AiConfig() {
     is_active: isActive,
     auto_reply_enabled: autoReplyEnabled,
     auto_reply_max_per_conversation: maxPerConversation,
+    ...(replyStyle
+      ? {
+          split_replies: replyStyle.splitReplies,
+          reply_delay_seconds: replyStyle.replyDelaySeconds,
+          show_typing: replyStyle.showTyping,
+        }
+      : {}),
     // "Quando passar para uma pessoa" (077): the mode, and the person or
     // setor it needs. A legacy save (no mode) keeps only the person.
     handoff_agent_id:
@@ -299,12 +326,14 @@ export function AiConfig() {
 
               <div className="space-y-2">
                 <Label htmlFor="ai-model">{t('model')}</Label>
-                <Input
+                <ModelPicker
                   id="ai-model"
+                  provider={provider}
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
+                  onChange={setModel}
                   disabled={disabled}
+                  typedKey={keyEdited ? apiKey : undefined}
+                  canRefresh={canEdit}
                 />
               </div>
             </div>
@@ -452,21 +481,19 @@ export function AiConfig() {
                   {t('maxAutoRepliesDesc')}
                 </p>
               </div>
-              <Input
+              <ReplyCapField
                 id="ai-max"
-                type="number"
-                min={1}
-                max={20}
                 value={maxPerConversation}
-                onChange={(e) =>
-                  setMaxPerConversation(
-                    Math.min(20, Math.max(1, Number(e.target.value) || 1)),
-                  )
-                }
+                onChange={setMaxPerConversation}
                 disabled={disabled || !autoReplyEnabled}
-                className="w-20"
               />
             </div>
+
+            <ReplyStyleFields
+              value={replyStyle ?? { splitReplies: false, replyDelaySeconds: 0, showTyping: false }}
+              onChange={setReplyStyle}
+              disabled={disabled || !autoReplyEnabled}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="ai-handoff">{t('handoffTo')}</Label>

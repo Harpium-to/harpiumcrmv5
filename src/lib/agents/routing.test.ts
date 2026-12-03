@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  acceptsContact,
   agentsForChannel,
   fold,
   matchesKeyword,
@@ -36,6 +37,11 @@ function agent(over: Partial<Agent> & { id: string }): Agent {
     isFallback: false,
     isActive: true,
     maxRepliesPerConversation: 3,
+    splitReplies: false,
+    replyDelaySeconds: 0,
+    showTyping: false,
+    audienceMode: "todos",
+    audienceTagIds: [],
     handoffAgentId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -217,5 +223,26 @@ describe('agentsForChannel', () => {
 
   it('returns nobody for a channel no agent covers', () => {
     expect(agentsForChannel(team, 'email')).toEqual([])
+  })
+})
+
+describe('acceptsContact (090)', () => {
+  const cliente = 'tag-cliente'
+  it('takes everyone by default', () => {
+    expect(acceptsContact(agent({ id: 'a' }), [])).toBe(true)
+  })
+  it('"only these tags" takes only contacts with one of them', () => {
+    const a = agent({ id: 'a', audienceMode: 'com_etiquetas', audienceTagIds: [cliente, 'tag-vip'] })
+    expect(acceptsContact(a, [cliente])).toBe(true)
+    expect(acceptsContact(a, ['tag-lead'])).toBe(false)
+    expect(acceptsContact(a, [])).toBe(false)
+  })
+  it('"everyone but these" leaves those contacts out', () => {
+    const a = agent({ id: 'a', audienceMode: 'sem_etiquetas', audienceTagIds: [cliente] })
+    expect(acceptsContact(a, [cliente])).toBe(false)
+    expect(acceptsContact(a, ['tag-lead'])).toBe(true)
+  })
+  it('a rule with no tags left takes everyone', () => {
+    expect(acceptsContact(agent({ id: 'a', audienceMode: 'com_etiquetas', audienceTagIds: [] }), [])).toBe(true)
   })
 })

@@ -322,6 +322,37 @@ export async function sendTextMessage(
   return { messageId: data.messages[0].id }
 }
 
+/**
+ * Show "digitando…" to the customer on the official API. Meta ties it
+ * to a message they sent, marks that message read (blue ticks) and
+ * hides it when we reply or after 25 s. Never throws: it is a courtesy.
+ */
+export async function sendTypingIndicator(args: {
+  phoneNumberId: string
+  accessToken: string
+  /** Meta's id of the customer's message being answered. */
+  messageId: string
+}): Promise<void> {
+  try {
+    await fetch(`${META_API_BASE}/${args.phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${args.accessToken}`,
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: args.messageId,
+        typing_indicator: { type: 'text' },
+      }),
+      signal: AbortSignal.timeout(5000),
+    })
+  } catch {
+    /* only a courtesy */
+  }
+}
+
 export type MediaKind = 'image' | 'video' | 'document' | 'audio'
 
 export interface SendMediaMessageArgs {

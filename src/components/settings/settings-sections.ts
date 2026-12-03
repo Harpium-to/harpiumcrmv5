@@ -1,5 +1,6 @@
 import {
   Bot,
+  CalendarDays,
   Coins,
   FileText,
   Headset,
@@ -39,6 +40,7 @@ export const SETTINGS_SECTIONS = [
   'deals',
   'members',
   'atendimento',
+  'agenda',
   'radar',
   'agencia',
   'assistente',
@@ -70,6 +72,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   deals: { id: 'deals', label: 'Negócios e moeda', icon: Coins, group: 'workspace' },
   members: { id: 'members', label: 'Membros da equipe', icon: UsersRound, group: 'workspace' },
   atendimento: { id: 'atendimento', label: 'Atendimento e setores', icon: Headset, group: 'workspace' },
+  agenda: { id: 'agenda', label: 'Agenda', icon: CalendarDays, group: 'workspace' },
   radar: { id: 'radar', label: 'Radar', icon: Radar, group: 'workspace' },
   agencia: { id: 'agencia', label: 'Acesso da agência', icon: ShieldCheck, group: 'workspace' },
   assistente: { id: 'assistente', label: 'Harpi (assistente)', icon: Bot, group: 'workspace' },

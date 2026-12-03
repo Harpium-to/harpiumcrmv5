@@ -364,13 +364,15 @@ export function AiThreadBanner({
   if (paused) {
     const capReached =
       latestRun?.status === "handoff" && latestRun.reason === "reply_cap_reached";
+    const loopStopped =
+      latestRun?.status === "handoff" && latestRun.reason === "reply_loop_detected";
     return (
       <>
         {failureNotice}
         <Banner tone="muted">
           <div className="min-w-0 flex-1">
             <p className="font-medium text-foreground">
-              {capReached ? t("capPausedTitle") : t("pausedTitle")}
+              {loopStopped ? t("loopPausedTitle") : capReached ? t("capPausedTitle") : t("pausedTitle")}
             </p>
             {handoffSummary && (
               <p className="truncate text-muted-foreground" title={handoffSummary}>

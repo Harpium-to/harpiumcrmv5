@@ -1,22 +1,43 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Ban,
   CalendarClock,
-  Hourglass,
   CalendarDays,
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
+  Hourglass,
+  List,
   Loader2,
+  Minus,
+  Plus,
+  Printer,
   Settings2,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { PillNav } from '@/components/ui/pill-nav';
 import { Switch } from '@/components/ui/switch';
+import {
+  DEFAULT_HOUR_PX,
+  nearestZoom,
+  startStep,
+  workingCalendars,
+  ZOOM_LEVELS,
+} from '@/lib/agenda/layout';
+import { describeSeries } from '@/lib/agenda/recurrence';
 import {
   busyOf,
   dayRanges,
@@ -25,7 +46,17 @@ import {
   type Interval,
   type Slot,
 } from '@/lib/agenda/slots';
-import type { AgendaStore, CalendarsResult, TemplateOption } from '@/lib/agenda/store';
+import { describeAgendaError } from '@/lib/agenda/status';
+import type {
+  AgendaStore,
+  CalendarsResult,
+  EventWrite,
+  SeriesAction,
+  SeriesInput,
+  SeriesPatch,
+  SeriesScope,
+  TemplateOption,
+} from '@/lib/agenda/store';
 import {
   addDays,
   dayKeyOf,
@@ -40,16 +71,32 @@ import {
   zonedToUtc,
 } from '@/lib/agenda/time';
 import { googleResultMessage } from '@/lib/google/oauth-flow';
-import type { AgendaCalendar, AgendaEvent, GoogleBusyBlock, GoogleConnection } from '@/types';
+import { cn } from '@/lib/utils';
+import type {
+  AgendaCalendar,
+  AgendaEvent,
+  AgendaSeries,
+  GoogleBusyBlock,
+  GoogleConnection,
+} from '@/types';
 
+import { AgendaPrint } from './agenda-print';
 import { CalendarsDialog } from './calendars-dialog';
-import { EventDialog, type EventSeed } from './event-dialog';
+import { DayList } from './day-list';
+import { EventDialog, type EventSeed, type SaveOutcome } from './event-dialog';
 import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
-import { OptionSelect } from './option-select';
-import { eventLabel, TimeGrid, type GridColumn } from './time-grid';
+import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
+import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
 
-type View = 'day' | 'week';
+/**
+ * team  the day, one column per professional (the studio's sheet);
+ *       "Dia" when only one agenda is shown
+ * week  seven days; with several professionals, their appointments
+ *       side by side in each day, each in its agenda's colour
+ * list  the day as a list, every professional together, by time
+ */
+type View = 'team' | 'week' | 'list';
 
 /** How often the screen re-reads the agenda while it is open. */
 const REFRESH_MS = 60_000;
@@ -67,10 +114,57 @@ interface AgendaViewProps {
   linkEventId?: string | null;
 }
 
+// ---- Choices remembered on this device ----
+//
+// Read after hydration (the server has no storage): useSyncExternalStore
+// renders the server snapshot (null) first, then the saved value.
+
+const noSubscribe = () => () => {};
+
+function readStored(key: string): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // private window / blocked storage: the choice just isn't remembered
+  }
+}
+
+/** The saved value until the person picks another. */
+function usePreference(key: string): [string | null, (value: string) => void] {
+  const stored = useSyncExternalStore(noSubscribe, () => readStored(key), () => null);
+  const [chosen, setChosen] = useState<{ key: string; value: string } | null>(null);
+  const set = useCallback(
+    (value: string) => {
+      setChosen({ key, value });
+      writeStored(key, value);
+    },
+    [key],
+  );
+  return [chosen && chosen.key === key ? chosen.value : stored, set];
+}
+
+function parseIds(raw: string | null): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const value = JSON.parse(raw);
+    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * When a new appointment should start if nobody picked a slot: the
- * next slot from now if `dayKey` is today, otherwise the day's first
- * opening (08:00 for an agenda with no hours that day).
+ * next free-time start from now if `dayKey` is today, otherwise the
+ * day's first opening (08:00 for an agenda with no hours that day).
  */
 export function defaultStart(
   calendar: AgendaCalendar,
@@ -79,7 +173,7 @@ export function defaultStart(
   now: Date,
 ): Date {
   const zone = calendar.timezone;
-  const step = Math.max(5, calendar.slot_minutes);
+  const step = startStep(calendar);
   if (dayKeyOf(now, zone) === dayKey) {
     const next = Math.ceil((minutesOfDay(now, zone) + 1) / step) * step;
     return zonedToUtc(dayKey, Math.min(next, 24 * 60 - step), zone);
@@ -96,10 +190,11 @@ export function defaultStart(
 export function gridRange(columns: GridColumn[], events: AgendaEvent[]): [number, number] {
   let [from, until] = visibleRange(columns.flatMap((c) => c.hours));
   for (const column of columns) {
-    const zone = column.calendar.timezone;
+    const zone = column.zone;
+    const ids = new Set(column.calendars.map((c) => c.id));
     for (const event of events) {
       // A block may cover whole days; it does not decide the grid's size.
-      if (event.kind === 'block' || event.calendar_id !== column.calendar.id) continue;
+      if (event.kind === 'block' || !ids.has(event.calendar_id)) continue;
       const start = new Date(event.starts_at);
       const end = new Date(event.ends_at);
       if (dayKeyOf(start, zone) !== column.dayKey) continue;
@@ -111,6 +206,49 @@ export function gridRange(columns: GridColumn[], events: AgendaEvent[]): [number
   }
   return [from, until];
 }
+
+/** The row an existing event is written back as, with some fields changed. */
+export function writeOf(event: AgendaEvent, patch: Partial<EventWrite> = {}): EventWrite {
+  return {
+    calendar_id: event.calendar_id,
+    kind: event.kind,
+    contact_id: event.contact_id,
+    title: event.title,
+    notes: event.notes,
+    starts_at: event.starts_at,
+    ends_at: event.ends_at,
+    status: event.status,
+    notify: event.notify,
+    ...patch,
+  };
+}
+
+/**
+ * What a moved appointment would land on in its agenda: the first
+ * other event (not cancelled) it would overlap, or null.
+ */
+export function clashOf(
+  events: AgendaEvent[],
+  event: Pick<AgendaEvent, 'id'>,
+  move: EventMove,
+): AgendaEvent | null {
+  return (
+    events.find(
+      (e) =>
+        e.id !== event.id &&
+        e.calendar_id === move.calendarId &&
+        e.status !== 'cancelled' &&
+        new Date(e.starts_at) < move.end &&
+        new Date(e.ends_at) > move.start,
+    ) ?? null
+  );
+}
+
+const firstNameOf = (event: AgendaEvent) =>
+  (event.contact?.name?.trim() || event.contact?.phone || 'o cliente').split(/\s+/)[0];
+
+const minutesBetween = (from: string | Date, to: string | Date) =>
+  Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000);
 
 export function AgendaView({
   store,
@@ -126,14 +264,14 @@ export function AgendaView({
   const [pending, setPending] = useState<AgendaEvent[]>([]);
   // What is busy in the professionals' Google Agenda (071), for the window.
   const [googleBusy, setGoogleBusy] = useState<GoogleBusyBlock[]>([]);
-  const [view, setView] = useState<View>('week');
+  // The rules of the repeating appointments on screen (089).
+  const [seriesById, setSeriesById] = useState<Record<string, AgendaSeries>>({});
   const [anchor, setAnchor] = useState(() =>
     linkDay && /^\d{4}-\d{2}-\d{2}$/.test(linkDay)
       ? linkDay
       : dayKeyOf(new Date(), DEFAULT_TIMEZONE),
   );
   const linkedEventOpened = useRef(false);
-  const [pickedCalendarId, setPickedCalendarId] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
@@ -145,6 +283,16 @@ export function AgendaView({
   const [googleConnections, setGoogleConnections] = useState<GoogleConnection[] | null>(null);
   // The agenda to open the form on, coming back from Google's sign-in.
   const [editingFromGoogle, setEditingFromGoogle] = useState<string | null>(null);
+  // A move to tell the customer about ("Perguntar antes", 089).
+  const [reschedule, setReschedule] = useState<ReschedulePrompt | null>(null);
+  // A dragged occurrence of a series: only it, or it and the next ones?
+  const [scopeMove, setScopeMove] = useState<{ event: AgendaEvent; move: EventMove } | null>(null);
+
+  // How this person likes the agenda, on this device.
+  const [storedView, setStoredView] = usePreference('harpium.agenda.view');
+  const [storedZoom, setStoredZoom] = usePreference('harpium.agenda.zoom');
+  const [storedHidden, setStoredHidden] = usePreference(`harpium.agenda.hidden.${accountId ?? '-'}`);
+  const [storedWorking, setStoredWorking] = usePreference(`harpium.agenda.working.${accountId ?? '-'}`);
 
   // Only the agenda form needs the templates, so they are read when it opens.
   useEffect(() => {
@@ -162,6 +310,10 @@ export function AgendaView({
     () => (data?.status === 'ready' ? data.calendars : []),
     [data],
   );
+  const calendarsById = useMemo(
+    () => Object.fromEntries(allCalendars.map((c) => [c.id, c])) as Record<string, AgendaCalendar>,
+    [allCalendars],
+  );
   const activeCalendars = useMemo(() => allCalendars.filter((c) => c.is_active), [allCalendars]);
   const hoursByCalendar = useMemo(() => {
     const map: Record<string, HoursRow[]> = {};
@@ -170,11 +322,28 @@ export function AgendaView({
     }
     return map;
   }, [data]);
+  // Whether this server has 089 (known once the agendas were read).
+  const teamAgenda = data?.status === 'ready' && store.supportsTeamAgenda();
 
-  // The week view is one agenda's week; fall back to the first active
-  // one until the person picks, or if the picked one was archived.
-  const calendar =
-    activeCalendars.find((c) => c.id === pickedCalendarId) ?? activeCalendars[0] ?? null;
+  // The professionals on screen: the chips switch them off and on.
+  const hidden = useMemo(() => parseIds(storedHidden), [storedHidden]);
+  const shownCalendars = useMemo(() => {
+    const shown = activeCalendars.filter((c) => !hidden.has(c.id));
+    return shown.length > 0 ? shown : activeCalendars;
+  }, [activeCalendars, hidden]);
+  const someHidden = shownCalendars.length < activeCalendars.length;
+  const view: View =
+    storedView === 'team' || storedView === 'week' || storedView === 'list'
+      ? storedView
+      : activeCalendars.length > 1
+        ? 'team'
+        : 'week';
+  const zoomValue = Number(storedZoom);
+  const hourPx = storedZoom && Number.isFinite(zoomValue) ? nearestZoom(zoomValue) : DEFAULT_HOUR_PX;
+  const onlyWorking = storedWorking !== '0';
+
+  const setShown = (ids: string[]) =>
+    setStoredHidden(JSON.stringify(activeCalendars.filter((c) => !ids.includes(c.id)).map((c) => c.id)));
 
   const reloadCalendars = useCallback(async () => {
     setData(await store.loadCalendars());
@@ -219,9 +388,8 @@ export function AgendaView({
     window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
   }, [canManage]);
 
-
-  // What the grid shows, and the window of events that feeds it.
-  const zone = calendar?.timezone ?? DEFAULT_TIMEZONE;
+  // What the screen shows, and the window of events that feeds it.
+  const zone = shownCalendars[0]?.timezone ?? DEFAULT_TIMEZONE;
   const weekStart = startOfWeek(anchor);
   const firstDay = view === 'week' ? weekStart : anchor;
   const dayCount = view === 'week' ? 7 : 1;
@@ -246,6 +414,11 @@ export function AgendaView({
       toast.error('Não consegui carregar os agendamentos.');
     } else {
       setEvents(rows);
+      const seriesIds = [...new Set(rows.map((e) => e.series_id).filter((id): id is string => !!id))];
+      if (seriesIds.length > 0) {
+        const series = await store.loadSeries(seriesIds);
+        setSeriesById((prev) => ({ ...prev, ...Object.fromEntries(series.map((s) => [s.id, s])) }));
+      }
     }
     if (waiting !== null) setPending(waiting);
     setGoogleBusy(busy);
@@ -319,23 +492,36 @@ export function AgendaView({
     [events, showCancelled],
   );
 
+  // The team's day: whoever attends that day (or has something booked).
+  const teamCalendars = useMemo(() => {
+    if (!onlyWorking) return shownCalendars;
+    const working = workingCalendars(shownCalendars, hoursByCalendar, shownEvents, anchor);
+    return working.length > 0 ? working : shownCalendars;
+  }, [anchor, hoursByCalendar, onlyWorking, shownCalendars, shownEvents]);
+  const offToday = shownCalendars.length - teamCalendars.length;
+
   const columns = useMemo<GridColumn[]>(() => {
     if (view === 'week') {
-      if (!calendar) return [];
-      const today = dayKeyOf(now, calendar.timezone);
+      const first = shownCalendars[0];
+      if (!first) return [];
+      const today = dayKeyOf(now, first.timezone);
+      // Several professionals: one column a day, everyone's appointments
+      // side by side, and the union of their opening hours.
+      const hours = shownCalendars.flatMap((c) => hoursByCalendar[c.id] ?? []);
       return Array.from({ length: 7 }, (_, i) => {
         const dayKey = addDays(weekStart, i);
         return {
           key: dayKey,
-          calendar,
+          calendars: shownCalendars,
           dayKey,
-          hours: hoursByCalendar[calendar.id] ?? [],
+          zone: first.timezone,
+          hours,
           title: formatDayShort(dayKey),
           isToday: dayKey === today,
         };
       });
     }
-    return activeCalendars.map((c) => {
+    return teamCalendars.map((c) => {
       const dayStart = zonedToUtc(anchor, 0, c.timezone);
       const dayEnd = zonedToUtc(addDays(anchor, 1), 0, c.timezone);
       const count = shownEvents.filter(
@@ -348,15 +534,17 @@ export function AgendaView({
       ).length;
       return {
         key: c.id,
-        calendar: c,
+        calendars: [c],
         dayKey: anchor,
+        zone: c.timezone,
         hours: hoursByCalendar[c.id] ?? [],
         title: c.name,
-        subtitle: count === 1 ? '1 agendamento' : `${count} agendamentos`,
+        subtitle: count === 0 ? 'Nada marcado' : count === 1 ? '1 agendamento' : `${count} agendamentos`,
+        color: teamCalendars.length > 1 ? c.color : undefined,
         isToday: anchor === dayKeyOf(now, c.timezone),
       };
     });
-  }, [activeCalendars, anchor, calendar, hoursByCalendar, now, shownEvents, view, weekStart]);
+  }, [anchor, hoursByCalendar, now, shownCalendars, shownEvents, teamCalendars, view, weekStart]);
 
   const range = useMemo(() => gridRange(columns, shownEvents), [columns, shownEvents]);
 
@@ -381,7 +569,7 @@ export function AgendaView({
   // ---- What the buttons open ----
 
   function openNew(kind: 'appointment' | 'block') {
-    const target = calendar ?? activeCalendars[0];
+    const target = shownCalendars[0] ?? activeCalendars[0];
     if (!target) return;
     const start =
       kind === 'block'
@@ -397,13 +585,51 @@ export function AgendaView({
     });
   }
 
+  /** A column of several professionals books with the first one free then. */
+  function freeCalendarIn(column: GridColumn, start: Date, end: Date): AgendaCalendar {
+    return (
+      column.calendars.find(
+        (c) =>
+          !events.some(
+            (e) =>
+              e.calendar_id === c.id &&
+              e.status !== 'cancelled' &&
+              new Date(e.starts_at) < end &&
+              new Date(e.ends_at) > start,
+          ),
+      ) ?? column.calendars[0]
+    );
+  }
+
   function openSlot(column: GridColumn, minute: number) {
+    const start = zonedToUtc(column.dayKey, minute, column.zone);
+    const length = column.calendars[0]?.slot_minutes ?? 30;
+    const target = freeCalendarIn(column, start, new Date(start.getTime() + length * 60000));
     setSeed({
       key: `slot-${column.key}-${minute}-${Date.now()}`,
-      calendarId: column.calendar.id,
+      calendarId: target.id,
       kind: 'appointment',
-      start: zonedToUtc(column.dayKey, minute, column.calendar.timezone),
+      start,
     });
+  }
+
+  function openRange(column: GridColumn, startMinute: number, endMinute: number) {
+    const start = zonedToUtc(column.dayKey, startMinute, column.zone);
+    const end = zonedToUtc(column.dayKey, endMinute, column.zone);
+    setSeed({
+      key: `range-${column.key}-${startMinute}-${Date.now()}`,
+      calendarId: freeCalendarIn(column, start, end).id,
+      kind: 'appointment',
+      start,
+      duration: endMinute - startMinute,
+    });
+  }
+
+  function openColumnWeek(column: GridColumn) {
+    const calendar = column.calendars[0];
+    if (!calendar) return;
+    setShown([calendar.id]);
+    setStoredView('week');
   }
 
   // Open the linked appointment once its week has loaded.
@@ -429,13 +655,234 @@ export function AgendaView({
   function pickFreeSlot(target: AgendaCalendar, slot: Slot) {
     setSlotsOpen(false);
     setAnchor(slot.dayKey);
-    setPickedCalendarId(target.id);
+    if (!shownCalendars.some((c) => c.id === target.id)) setShown([...shownCalendars.map((c) => c.id), target.id]);
     setSeed({
       key: `free-${target.id}-${slot.start.toISOString()}`,
       calendarId: target.id,
       kind: 'appointment',
       start: slot.start,
     });
+  }
+
+  // ---- Moving: drag on the grid, or a new time in the form ----
+
+  async function undoMove(before: AgendaEvent): Promise<boolean> {
+    const error = await store.saveEvent(writeOf(before), before.id);
+    await reloadEvents();
+    if (error) {
+      toast.error(describeAgendaError(error, 'Não consegui desfazer.'));
+      return false;
+    }
+    toast.success('Remarcação desfeita.');
+    return true;
+  }
+
+  /**
+   * After a move was saved: say so, and tell the customer as the agenda
+   * says — on its own ('auto'), asking first ('ask'), or not ('off').
+   * `noticeId` is the appointment the customer may hear about (the one
+   * moved, or the first of a series moved with "este e os próximos").
+   */
+  async function afterMove(before: AgendaEvent, noticeId: string | null, scope: 'this' | 'following') {
+    const after = noticeId ? await store.loadEvent(noticeId) : null;
+    const calendar = calendarsById[after?.calendar_id ?? before.calendar_id];
+    const tellable = before.kind === 'appointment' && !!before.contact_id && before.notify;
+    const name = firstNameOf(before);
+    const undo =
+      scope === 'this' ? { action: { label: 'Desfazer', onClick: () => void undoMove(before) } } : {};
+
+    if (!teamAgenda) {
+      // Before 089 the database confirms a moved appointment again, if the agenda confirms.
+      if (tellable && calendar?.confirm_enabled) {
+        toast.success(`Remarcado. ${name} recebe a confirmação do novo horário.`);
+      } else {
+        toast.success('Remarcado.', undo);
+      }
+      return;
+    }
+    if (!tellable || !after || !calendar) {
+      toast.success('Remarcado.', undo);
+      return;
+    }
+    if (!after.previous_starts_at) {
+      // Moved minutes after booking, before its confirmation went: the
+      // confirmation simply goes with the new time.
+      if (calendar.confirm_enabled) {
+        toast.success(`Remarcado. A confirmação para ${name} vai com o novo horário.`);
+      } else {
+        toast.success('Remarcado.', undo);
+      }
+      return;
+    }
+    const mode = calendar.reschedule_mode ?? 'ask';
+    if (mode === 'auto') {
+      toast.success(`Remarcado. ${name} recebe o aviso no WhatsApp.`);
+      return;
+    }
+    if (mode === 'off') {
+      toast.success('Remarcado. O cliente não foi avisado.', undo);
+      return;
+    }
+    let repeatText: string | null = null;
+    if (scope === 'following' && after.series_id) {
+      const [series] = await store.loadSeries([after.series_id]);
+      if (series) repeatText = describeSeries(series);
+    }
+    setReschedule({
+      key: `${after.id}-${Date.now()}`,
+      event: after,
+      previousStartsAt: after.previous_starts_at,
+      previousCalendarId: before.calendar_id,
+      calendar,
+      repeatText,
+      canUndo: scope === 'this',
+    });
+  }
+
+  function reportBusyDays(busy: string[]) {
+    if (busy.length === 0) return;
+    const days = busy.slice(0, 5).map((d) => formatDayShort(d)).join(', ');
+    toast.warning(
+      busy.length === 1
+        ? `${days} ficou no horário antigo: o novo já estava ocupado.`
+        : `${busy.length} dias ficaram no horário antigo, porque o novo já estava ocupado: ${days}${busy.length > 5 ? '…' : ''}.`,
+    );
+  }
+
+  async function applyMove(event: AgendaEvent, move: EventMove, scope: 'this' | 'following') {
+    const patch = {
+      calendar_id: move.calendarId,
+      starts_at: move.start.toISOString(),
+      ends_at: move.end.toISOString(),
+    };
+    // Where it was dropped, right away; the database has the last word.
+    setEvents((list) => list.map((e) => (e.id === event.id ? { ...e, ...patch } : e)));
+    if (scope === 'following') {
+      const delta = minutesBetween(event.starts_at, move.start);
+      const length = minutesBetween(move.start, move.end);
+      const seriesPatch: SeriesPatch = {};
+      if (delta !== 0) seriesPatch.delta_minutes = delta;
+      if (length !== minutesBetween(event.starts_at, event.ends_at)) seriesPatch.duration_minutes = length;
+      if (move.calendarId !== event.calendar_id) seriesPatch.calendar_id = move.calendarId;
+      const result = await store.applySeries(event.id, 'following', 'update', seriesPatch);
+      await reloadEvents();
+      if (!result.ok) {
+        toast.error(describeAgendaError(result.error, 'Não consegui remarcar.'));
+        return;
+      }
+      reportBusyDays(result.result.busy);
+      await afterMove(event, result.result.notice, 'following');
+      return;
+    }
+    const error = await store.saveEvent(writeOf(event, patch), event.id);
+    await reloadEvents();
+    if (error) {
+      toast.error(describeAgendaError(error, 'Não consegui remarcar.'));
+      return;
+    }
+    await afterMove(event, event.id, 'this');
+  }
+
+  function moveEvent(event: AgendaEvent, move: EventMove) {
+    const clash = clashOf(events, event, move);
+    if (clash) {
+      const owner = calendarsById[clash.calendar_id];
+      const clashZone = owner?.timezone ?? zone;
+      toast.error(
+        `Horário ocupado: ${eventLabel(clash)}, ${formatTime(new Date(clash.starts_at), clashZone)} às ${formatTime(new Date(clash.ends_at), clashZone)}.`,
+      );
+      return;
+    }
+    if (event.series_id && teamAgenda) {
+      setScopeMove({ event, move });
+      return;
+    }
+    void applyMove(event, move, 'this');
+  }
+
+  // ---- The form's saves that are more than a save ----
+
+  async function saveFromDialog(payload: EventWrite, id?: string): Promise<SaveOutcome> {
+    const before = id ? events.find((e) => e.id === id) : undefined;
+    const error = await store.saveEvent(payload, id);
+    if (error) return error;
+    await reloadEvents();
+    const moved =
+      before &&
+      before.kind === 'appointment' &&
+      payload.status !== 'cancelled' &&
+      before.status !== 'cancelled' &&
+      before.status !== 'pending' &&
+      (new Date(payload.starts_at).getTime() !== new Date(before.starts_at).getTime() ||
+        payload.calendar_id !== before.calendar_id);
+    if (!moved) return null;
+    // After the form has closed, so the two dialogs do not overlap.
+    window.setTimeout(() => void afterMove(before, before.id, 'this'), 150);
+    return 'quiet';
+  }
+
+  async function createSeries(input: SeriesInput): Promise<SaveOutcome> {
+    const dry = await store.createSeries(input, true);
+    if (!dry.ok) return dry.error;
+    const total = dry.days.length;
+    const busy = dry.days.filter((d) => d.busy);
+    if (total === 0) {
+      toast.error('Essa repetição não cai em nenhum dia. Confira os dias e até quando vai.');
+      return 'stay';
+    }
+    if (busy.length === total) {
+      toast.error('Todos os dias dessa repetição já estão ocupados nesse horário.');
+      return 'stay';
+    }
+    if (busy.length > 0) {
+      const days = busy.slice(0, 6).map((d) => formatDayShort(d.day)).join(', ');
+      const ok = window.confirm(
+        `${busy.length} de ${total} datas já estão ocupadas nesse horário (${days}${busy.length > 6 ? '…' : ''}). Marcar as outras ${total - busy.length}?`,
+      );
+      if (!ok) return 'stay';
+    }
+    const created = await store.createSeries(input, false);
+    if (!created.ok) return created.error;
+    await reloadEvents();
+    const booked = created.days.filter((d) => d.eventId).length;
+    toast.success(
+      booked === 1
+        ? 'Marcado. As próximas datas vão sendo marcadas sozinhas.'
+        : `${booked} horários marcados${input.max_count || input.until_date ? '' : '. O CRM segue marcando as próximas semanas'}.`,
+    );
+    return 'quiet';
+  }
+
+  async function applySeriesFromDialog(
+    event: AgendaEvent,
+    scope: SeriesScope,
+    action: SeriesAction,
+    patch: SeriesPatch,
+  ): Promise<SaveOutcome> {
+    const result = await store.applySeries(event.id, scope, action, patch);
+    await reloadEvents();
+    if (!result.ok) return result.error;
+    const { changed, busy, notice } = result.result;
+    reportBusyDays(busy);
+    if (action === 'update' && (patch.delta_minutes || patch.calendar_id) && notice) {
+      toast.success(changed === 1 ? '1 horário alterado.' : `${changed} horários alterados.`);
+      window.setTimeout(() => void afterMove(event, notice, 'following'), 150);
+      return 'quiet';
+    }
+    toast.success(
+      action === 'delete'
+        ? changed === 1
+          ? '1 horário apagado.'
+          : `${changed} horários apagados.`
+        : action === 'cancel'
+          ? changed === 1
+            ? '1 horário cancelado.'
+            : `${changed} horários cancelados.`
+          : changed === 1
+            ? '1 horário alterado.'
+            : `${changed} horários alterados.`,
+    );
+    return 'quiet';
   }
 
   // ---- States before there is a grid to show ----
@@ -477,6 +924,7 @@ export function AgendaView({
       initialEditing={editingFromGoogle}
       hoursByCalendar={hoursByCalendar}
       templates={templates}
+      teamAgenda={teamAgenda}
       onSave={async (values, hours, id) => {
         const error = await store.saveCalendar(values, hours, id);
         // Reload even on failure: the agenda may exist without its hours.
@@ -523,192 +971,308 @@ export function AgendaView({
 
   const step = view === 'week' ? 7 : 1;
   const today = dayKeyOf(now, zone);
+  const zoomIndex = ZOOM_LEVELS.indexOf(hourPx as (typeof ZOOM_LEVELS)[number]);
+  const dayViewLabel = shownCalendars.length > 1 ? 'Equipe' : 'Dia';
 
   return (
     <div className="space-y-3">
-      {/* ---- Toolbar ---- */}
-      <div className="flex flex-wrap items-center gap-2">
-        <PillNav
-          ariaLabel="Visão"
-          value={view}
-          onChange={(v) => setView(v as View)}
-          items={[
-            { value: 'week', label: 'Semana', icon: CalendarDays },
-            { value: 'day', label: 'Dia', icon: CalendarClock },
-          ]}
-        />
-
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={view === 'week' ? 'Semana anterior' : 'Dia anterior'}
-            onClick={() => setAnchor((a) => addDays(a, -step))}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={view === 'week' ? startOfWeek(today) === weekStart : today === anchor}
-            onClick={() => setAnchor(today)}
-          >
-            Hoje
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={view === 'week' ? 'Próxima semana' : 'Próximo dia'}
-            onClick={() => setAnchor((a) => addDays(a, step))}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
-
-        <label className="relative flex min-w-0 cursor-pointer items-center">
-          <span className="truncate text-sm font-medium first-letter:uppercase">
-            {view === 'week' ? formatWeekRange(weekStart) : formatDayLong(anchor)}
-          </span>
-          {/* The label is the button; the native field only supplies the picker. */}
-          <input
-            type="date"
-            value={anchor}
-            aria-label="Ir para a data"
-            onChange={(e) => {
-              if (e.target.value) setAnchor(e.target.value);
-            }}
-            className="absolute inset-0 cursor-pointer opacity-0"
+      <div className="space-y-3" data-print="hide">
+        {/* ---- Toolbar ---- */}
+        <div className="flex flex-wrap items-center gap-2">
+          <PillNav
+            ariaLabel="Visão"
+            value={view}
+            onChange={(v) => setStoredView(v)}
+            items={[
+              { value: 'team', label: dayViewLabel, icon: shownCalendars.length > 1 ? Users : CalendarClock },
+              { value: 'week', label: 'Semana', icon: CalendarDays },
+              { value: 'list', label: 'Lista', icon: List },
+            ]}
           />
-        </label>
 
-        {!eventsLoaded ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
-        ) : null}
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {view === 'week' && calendar && activeCalendars.length > 1 ? (
-            <OptionSelect
-              ariaLabel="Agenda"
-              className="w-48"
-              value={calendar.id}
-              onChange={setPickedCalendarId}
-              options={activeCalendars.map((c) => ({ value: c.id, label: c.name, color: c.color }))}
-            />
-          ) : null}
-          <Button variant="outline" size="sm" onClick={() => setSlotsOpen(true)}>
-            <CalendarClock className="size-3.5" />
-            Horários livres
-          </Button>
-          {canBook ? (
-            <>
-              <Button variant="outline" size="sm" onClick={() => openNew('block')}>
-                <Ban className="size-3.5" />
-                Bloquear
-              </Button>
-              <Button size="sm" onClick={() => openNew('appointment')}>
-                <CalendarPlus className="size-3.5" />
-                Agendar
-              </Button>
-            </>
-          ) : null}
-          {canManage ? (
+          <div className="flex items-center gap-1">
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Agendas e horários de atendimento"
-              title="Agendas e horários de atendimento"
-              onClick={() => setCalendarsOpen(true)}
+              aria-label={view === 'week' ? 'Semana anterior' : 'Dia anterior'}
+              onClick={() => setAnchor((a) => addDays(a, -step))}
             >
-              <Settings2 className="size-4" />
+              <ChevronLeft className="size-4" />
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={view === 'week' ? startOfWeek(today) === weekStart : today === anchor}
+              onClick={() => setAnchor(today)}
+            >
+              Hoje
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={view === 'week' ? 'Próxima semana' : 'Próximo dia'}
+              onClick={() => setAnchor((a) => addDays(a, step))}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+
+          <label className="relative flex min-w-0 cursor-pointer items-center">
+            <span className="truncate text-sm font-medium first-letter:uppercase">
+              {view === 'week' ? formatWeekRange(weekStart) : formatDayLong(anchor)}
+            </span>
+            {/* The label is the button; the native field only supplies the picker. */}
+            <input
+              type="date"
+              value={anchor}
+              aria-label="Ir para a data"
+              onChange={(e) => {
+                if (e.target.value) setAnchor(e.target.value);
+              }}
+              className="absolute inset-0 cursor-pointer opacity-0"
+            />
+          </label>
+
+          {!eventsLoaded ? (
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
           ) : null}
-        </div>
-      </div>
 
-      {view === 'week' && calendar && activeCalendars.length === 1 ? (
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ backgroundColor: calendar.color }}
-          />
-          {calendar.name}
-        </p>
-      ) : null}
-
-      {/* Google refused a stored access (G3): say so where admins look. */}
-      {canManage && googleConnections?.some((c) => c.status === 'needs_reconnect') ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm">
-          <span>
-            Reconecte o Google Agenda de{' '}
-            {googleConnections
-              .filter((c) => c.status === 'needs_reconnect')
-              .map((c) => c.email)
-              .join(', ')}
-            : enquanto isso, nada vai para o Google e os compromissos de lá não aparecem aqui.
-          </span>
-          <Button size="sm" variant="outline" onClick={() => setCalendarsOpen(true)}>
-            Resolver
-          </Button>
-        </div>
-      ) : null}
-
-      {pending.length > 0 ? (
-        <div className="surface flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2.5">
-          <span className="flex items-center gap-1.5 text-sm font-medium">
-            <Hourglass className="size-3.5 text-amber-500" />
-            Aguardando aprovação ({pending.length})
-          </span>
-          {pending.map((event) => {
-            const owner = allCalendars.find((c) => c.id === event.calendar_id);
-            const zone = owner?.timezone ?? DEFAULT_TIMEZONE;
-            const start = new Date(event.starts_at);
-            return (
-              <button
-                key={event.id}
-                type="button"
-                onClick={() => {
-                  // Show its week too, so it is seen where it sits.
-                  setAnchor(dayKeyOf(start, zone));
-                  if (owner) setPickedCalendarId(owner.id);
-                  openEvent(event);
-                }}
-                className="chip px-3 py-1 text-xs"
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {view !== 'list' ? (
+              <div className="flex items-center rounded-full border border-border" role="group" aria-label="Zoom">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Diminuir"
+                  title="Diminuir"
+                  disabled={zoomIndex <= 0}
+                  onClick={() => setStoredZoom(String(ZOOM_LEVELS[Math.max(0, zoomIndex - 1)]))}
+                >
+                  <Minus className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Aumentar"
+                  title="Aumentar"
+                  disabled={zoomIndex >= ZOOM_LEVELS.length - 1}
+                  onClick={() =>
+                    setStoredZoom(String(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, zoomIndex + 1)]))
+                  }
+                >
+                  <Plus className="size-3.5" />
+                </Button>
+              </div>
+            ) : null}
+            {view !== 'week' ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Imprimir o dia"
+                title="Imprimir o dia"
+                onClick={() => window.print()}
               >
-                {eventLabel(event)} · {formatDayShort(dayKeyOf(start, zone))} {formatTime(start, zone)}
-                {activeCalendars.length > 1 && owner ? ` · ${owner.name}` : ''}
-              </button>
-            );
-          })}
+                <Printer className="size-4" />
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={() => setSlotsOpen(true)}>
+              <CalendarClock className="size-3.5" />
+              Horários livres
+            </Button>
+            {canBook ? (
+              <>
+                <Button variant="outline" size="sm" onClick={() => openNew('block')}>
+                  <Ban className="size-3.5" />
+                  Bloquear
+                </Button>
+                <Button size="sm" onClick={() => openNew('appointment')}>
+                  <CalendarPlus className="size-3.5" />
+                  Agendar
+                </Button>
+              </>
+            ) : null}
+            {canManage ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Agendas e horários de atendimento"
+                title="Agendas e horários de atendimento"
+                onClick={() => setCalendarsOpen(true)}
+              >
+                <Settings2 className="size-4" />
+              </Button>
+            ) : null}
+          </div>
         </div>
-      ) : null}
 
-      <TimeGrid
-        columns={columns}
-        events={shownEvents}
-        range={range}
-        now={now}
-        canBook={canBook}
-        onPickSlot={openSlot}
-        onOpenEvent={openEvent}
-        googleBusy={googleBusy}
-      />
+        {/* ---- Who is on screen ---- */}
+        {activeCalendars.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeCalendars.map((c) => {
+              const on = shownCalendars.some((s) => s.id === c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={on}
+                  data-active={on}
+                  title="Clique para mostrar ou esconder. Dois cliques: só este."
+                  onClick={() => {
+                    const ids = shownCalendars.map((s) => s.id);
+                    // The last one on stays on: an empty agenda helps nobody.
+                    if (on && ids.length === 1) return;
+                    setShown(on ? ids.filter((id) => id !== c.id) : [...ids, c.id]);
+                  }}
+                  onDoubleClick={() => setShown([c.id])}
+                  className={cn('chip flex items-center gap-1.5 px-3 py-1 text-xs', !on && 'opacity-60')}
+                >
+                  <span
+                    aria-hidden
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: on ? c.color : 'transparent', boxShadow: `inset 0 0 0 1.5px ${c.color}` }}
+                  />
+                  {c.name}
+                </button>
+              );
+            })}
+            {someHidden ? (
+              <button
+                type="button"
+                onClick={() => setShown(activeCalendars.map((c) => c.id))}
+                className="px-1 text-xs text-primary hover:underline"
+              >
+                Mostrar todos
+              </button>
+            ) : null}
+            {view === 'team' && shownCalendars.length > 1 ? (
+              <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  checked={onlyWorking}
+                  onCheckedChange={(checked) => setStoredWorking(checked ? '1' : '0')}
+                  aria-label="Só quem atende no dia"
+                />
+                Só quem atende no dia
+                {onlyWorking && offToday > 0 ? ` (${offToday} de folga)` : ''}
+              </label>
+            ) : null}
+          </div>
+        ) : (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <span
+              aria-hidden
+              className="size-2 rounded-full"
+              style={{ backgroundColor: activeCalendars[0].color }}
+            />
+            {activeCalendars[0].name}
+          </p>
+        )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
-        <p>
-          {canBook
-            ? 'Clique em um horário vazio para marcar. A área mais escura fica fora do horário de atendimento.'
-            : 'A área mais escura fica fora do horário de atendimento.'}
-        </p>
-        <label className="flex cursor-pointer items-center gap-2">
-          <Switch
-            checked={showCancelled}
-            onCheckedChange={setShowCancelled}
-            aria-label="Mostrar cancelados"
+        {/* Google refused a stored access (G3): say so where admins look. */}
+        {canManage && googleConnections?.some((c) => c.status === 'needs_reconnect') ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm">
+            <span>
+              Reconecte o Google Agenda de{' '}
+              {googleConnections
+                .filter((c) => c.status === 'needs_reconnect')
+                .map((c) => c.email)
+                .join(', ')}
+              : enquanto isso, nada vai para o Google e os compromissos de lá não aparecem aqui.
+            </span>
+            <Button size="sm" variant="outline" onClick={() => setCalendarsOpen(true)}>
+              Resolver
+            </Button>
+          </div>
+        ) : null}
+
+        {pending.length > 0 ? (
+          <div className="surface flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2.5">
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <Hourglass className="size-3.5 text-amber-500" />
+              Aguardando aprovação ({pending.length})
+            </span>
+            {pending.map((event) => {
+              const owner = calendarsById[event.calendar_id];
+              const ownerZone = owner?.timezone ?? DEFAULT_TIMEZONE;
+              const start = new Date(event.starts_at);
+              return (
+                <button
+                  key={event.id}
+                  type="button"
+                  onClick={() => {
+                    // Show its day too, so it is seen where it sits.
+                    setAnchor(dayKeyOf(start, ownerZone));
+                    if (owner && !shownCalendars.some((c) => c.id === owner.id)) {
+                      setShown([...shownCalendars.map((c) => c.id), owner.id]);
+                    }
+                    openEvent(event);
+                  }}
+                  className="chip px-3 py-1 text-xs"
+                >
+                  {eventLabel(event)} · {formatDayShort(dayKeyOf(start, ownerZone))}{' '}
+                  {formatTime(start, ownerZone)}
+                  {activeCalendars.length > 1 && owner ? ` · ${owner.name}` : ''}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {view === 'list' ? (
+          <DayList
+            calendars={shownCalendars}
+            events={shownEvents}
+            dayKey={anchor}
+            now={now}
+            onOpenEvent={openEvent}
           />
-          Mostrar cancelados
-        </label>
+        ) : (
+          <TimeGrid
+            columns={columns}
+            events={shownEvents}
+            calendarsById={calendarsById}
+            range={range}
+            now={now}
+            hourPx={hourPx}
+            canBook={canBook}
+            onPickSlot={openSlot}
+            onPickRange={openRange}
+            onOpenEvent={openEvent}
+            onMoveEvent={moveEvent}
+            onOpenColumn={view === 'team' && teamCalendars.length > 1 ? openColumnWeek : undefined}
+            googleBusy={googleBusy}
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
+          <p>
+            {view === 'list'
+              ? 'Clique em um horário para abrir.'
+              : canBook
+                ? `Clique em um horário vazio para marcar, ou arraste para marcar de um horário a outro. Arraste um agendamento para remarcar${view === 'team' && teamCalendars.length > 1 ? ' ou passar para outro profissional' : ''}, ou puxe a borda de baixo para mudar a duração.`
+                : 'A área mais escura fica fora do horário de atendimento.'}
+          </p>
+          <label className="flex cursor-pointer items-center gap-2">
+            <Switch
+              checked={showCancelled}
+              onCheckedChange={setShowCancelled}
+              aria-label="Mostrar cancelados"
+            />
+            Mostrar cancelados
+          </label>
+        </div>
       </div>
+
+      {/* Only on paper: "Imprimir o dia". */}
+      {view !== 'week' ? (
+        <AgendaPrint
+          calendars={teamCalendars}
+          hoursByCalendar={hoursByCalendar}
+          events={events}
+          dayKey={anchor}
+          step={Math.min(30, ...teamCalendars.map((c) => startStep(c)))}
+          now={now}
+        />
+      ) : null}
 
       <EventDialog
         seed={seed}
@@ -723,15 +1287,48 @@ export function AgendaView({
         googleBusy={googleBusy}
         accountId={accountId}
         canBook={canBook}
-        onSave={async (payload, id) => {
-          const error = await store.saveEvent(payload, id);
-          if (!error) await reloadEvents();
-          return error;
-        }}
+        onSave={saveFromDialog}
         onDelete={async (id) => {
           const error = await store.deleteEvent(id);
           if (!error) await reloadEvents();
           return error;
+        }}
+        onCreateSeries={teamAgenda ? createSeries : undefined}
+        onSeriesApply={teamAgenda ? applySeriesFromDialog : undefined}
+        seriesById={seriesById}
+      />
+
+      <RescheduleDialog
+        prompt={reschedule}
+        calendarsById={calendarsById}
+        onClose={() => setReschedule(null)}
+        onSend={async (eventId, text) => {
+          const outcome = await store.sendReschedule(eventId, text);
+          await reloadEvents();
+          return outcome;
+        }}
+        onUndo={async (prompt) => {
+          const before = {
+            ...prompt.event,
+            calendar_id: prompt.previousCalendarId,
+            starts_at: prompt.previousStartsAt,
+            ends_at: new Date(
+              new Date(prompt.previousStartsAt).getTime() +
+                (new Date(prompt.event.ends_at).getTime() - new Date(prompt.event.starts_at).getTime()),
+            ).toISOString(),
+          };
+          return undoMove(before);
+        }}
+      />
+
+      <MoveScopeDialog
+        pending={scopeMove}
+        series={scopeMove?.event.series_id ? (seriesById[scopeMove.event.series_id] ?? null) : null}
+        onClose={() => setScopeMove(null)}
+        onChoose={(scope) => {
+          const chosen = scopeMove;
+          setScopeMove(null);
+          if (chosen) void applyMove(chosen.event, chosen.move, scope);
         }}
       />
 
@@ -740,7 +1337,7 @@ export function AgendaView({
         onClose={() => setSlotsOpen(false)}
         calendars={activeCalendars}
         hoursByCalendar={hoursByCalendar}
-        initialCalendarId={calendar?.id ?? null}
+        initialCalendarId={shownCalendars[0]?.id ?? null}
         loadBusy={loadBusy}
         canBook={canBook}
         onPick={pickFreeSlot}
@@ -748,6 +1345,44 @@ export function AgendaView({
 
       {calendarsDialog}
     </div>
+  );
+}
+
+/** A dragged occurrence of a repeating appointment: only it, or the next ones too? */
+function MoveScopeDialog({
+  pending,
+  series,
+  onClose,
+  onChoose,
+}: {
+  pending: { event: AgendaEvent; move: EventMove } | null;
+  series: AgendaSeries | null;
+  onClose: () => void;
+  onChoose: (scope: 'this' | 'following') => void;
+}) {
+  return (
+    <Dialog open={pending !== null} onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Mudar só este ou os próximos também?</DialogTitle>
+          <DialogDescription>
+            {series ? `Este horário se repete ${describeSeries(series)}. ` : 'Este horário se repete. '}
+            Os que já aconteceram ficam como estão.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-wrap gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChoose('following')}>
+            Este e os próximos
+          </Button>
+          <Button type="button" size="sm" onClick={() => onChoose('this')}>
+            Só este
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

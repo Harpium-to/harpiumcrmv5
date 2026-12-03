@@ -16,6 +16,8 @@ import type {
   AgendaCalendar,
   AgendaEvent,
   AgendaHours,
+  AgendaRescheduleMode,
+  AgendaSeries,
   GoogleBusyBlock,
   GoogleConnection,
 } from '@/types'
@@ -55,7 +57,76 @@ export interface CalendarWrite {
   public_enabled: boolean
   public_auto_confirm: boolean
   feed_enabled: boolean
+  // 089 — left out when this server does not have it yet.
+  reschedule_mode?: AgendaRescheduleMode
+  reschedule_text?: string | null
+  reschedule_template?: string | null
+  reschedule_template_language?: string | null
+  start_step_minutes?: number | null
 }
+
+/** The 089 fields of CalendarWrite, dropped for a database without them. */
+const CALENDAR_089_KEYS = [
+  'reschedule_mode',
+  'reschedule_text',
+  'reschedule_template',
+  'reschedule_template_language',
+  'start_step_minutes',
+] as const
+
+/** A repeating appointment to create (089, calendar_series_create). */
+export interface SeriesInput {
+  calendar_id: string
+  contact_id: string | null
+  title: string | null
+  notes: string | null
+  notify: boolean
+  status: 'scheduled' | 'confirmed'
+  freq: 'weekly' | 'monthly'
+  interval_count: number
+  weekdays: number[]
+  /** First day, "YYYY-MM-DD", on the agenda's clock. */
+  start_date: string
+  /** "HH:MM", on the agenda's clock. */
+  start_time: string
+  duration_minutes: number
+  until_date: string | null
+  max_count: number | null
+}
+
+/** One day of a repeating appointment, as creating it answered. */
+export interface SeriesDay {
+  day: string
+  startsAt: string
+  /** Taken: skipped (or, in a dry run, would be). */
+  busy: boolean
+  eventId: string | null
+}
+
+export type SeriesScope = 'following' | 'all'
+export type SeriesAction = 'update' | 'cancel' | 'delete'
+
+/** What may change on "este e os próximos" / "todos" (calendar_series_apply). */
+export interface SeriesPatch {
+  delta_minutes?: number
+  duration_minutes?: number
+  calendar_id?: string
+  title?: string | null
+  notes?: string | null
+  contact_id?: string | null
+  notify?: boolean
+}
+
+export type SeriesApplied = {
+  changed: number
+  /** Days left as they were because the new time was taken ("YYYY-MM-DD"). */
+  busy: string[]
+  /** The one occurrence the customer may be told about the move on. */
+  notice: string | null
+}
+
+/** What telling the customer about a move came to. */
+export type RescheduleOutcome = 'sent' | 'failed' | 'none' | 'error'
 
 /** An approved WhatsApp template an agenda's message can use. */
 export interface TemplateOption {
@@ -85,6 +156,27 @@ export interface AgendaStore {
   loadTemplates(): Promise<TemplateOption[]>
   saveEvent(event: EventWrite, id?: string): Promise<WriteError>
   deleteEvent(id: string): Promise<WriteError>
+  /** One appointment as it is now (after the database's trigger); null if not found. */
+  loadEvent(id: string): Promise<AgendaEvent | null>
+  /**
+   * Whether this server has migration 089 (telling about a move,
+   * repeating appointments, when free times start). Known once the
+   * agendas were loaded.
+   */
+  supportsTeamAgenda(): boolean
+  /** "Perguntar antes": the person chose to tell the customer, with this text. */
+  sendReschedule(eventId: string, text: string): Promise<RescheduleOutcome>
+  /** Create a repeating appointment, or (dryRun) only say which days are taken. */
+  createSeries(input: SeriesInput, dryRun: boolean): Promise<{ ok: true; days: SeriesDay[] } | { ok: false; error: WriteError }>
+  /** Change, cancel or delete "este e os próximos" / "todos" of a series. */
+  applySeries(
+    eventId: string,
+    scope: SeriesScope,
+    action: SeriesAction,
+    patch?: SeriesPatch,
+  ): Promise<{ ok: true; result: SeriesApplied } | { ok: false; error: WriteError }>
+  /** The rules of these series (for "Repete toda segunda às 06:00"). */
+  loadSeries(ids: string[]): Promise<AgendaSeries[]>
   /** Creates or updates an agenda and replaces its opening hours. */
   saveCalendar(calendar: CalendarWrite, hours: HoursRow[], id?: string): Promise<WriteError>
   setCalendarActive(id: string, active: boolean): Promise<WriteError>
@@ -149,6 +241,18 @@ function isMissingColumn(error: { code?: string } | null): boolean {
   return !!error && (error.code === '42703' || error.code === 'PGRST204')
 }
 
+/** Ask the server to send what is due for this appointment now. Fire and forget. */
+function nudgeNotify(eventId: string) {
+  void fetch('/api/agenda/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ eventId }),
+  }).catch(() => {})
+}
+
+const SERIES_COLUMNS =
+  'id, calendar_id, freq, interval_count, weekdays, start_date, start_time, duration_minutes, timezone, until_date, max_count, ended_at'
+
 const CALENDAR_COLUMNS =
   'id, account_id, name, color, slot_minutes, timezone, is_active, created_at, confirm_enabled, confirm_text, confirm_template, confirm_template_language, reminder_enabled, reminder_hours, reminder_text, reminder_template, reminder_template_language, public_enabled, public_auto_confirm, public_token, feed_enabled, feed_token'
 const HOURS_COLUMNS = 'id, calendar_id, weekday, starts, ends'
@@ -158,11 +262,16 @@ const EVENT_COLUMNS =
 // list. A database without a migration answers "no such column" and
 // the next list is used from then on.
 const CALENDAR_COLUMN_SETS = [
+  `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name, google_show_busy, reschedule_mode, reschedule_text, reschedule_template, reschedule_template_language, start_step_minutes`,
   `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name, google_show_busy`,
   `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name`,
   CALENDAR_COLUMNS,
 ]
 const EVENT_COLUMN_SETS = [
+  EVENT_COLUMNS.replace(
+    ', contact:contacts',
+    ', google_sync_state, google_sync_error, google_remote_notice, previous_starts_at, reschedule_notice_at, reschedule_notice_error, series_id, contact:contacts',
+  ),
   EVENT_COLUMNS.replace(
     ', contact:contacts',
     ', google_sync_state, google_sync_error, google_remote_notice, contact:contacts',
@@ -293,12 +402,8 @@ export function createSupabaseAgendaStore(
       // Ask for the customer's confirmation now rather than at the
       // scheduler's next run. Whether one is due is the database's
       // rule; if this request is lost, the scheduler still sends it.
-      if (event.kind === 'appointment' && event.contact_id && event.notify) {
-        void fetch('/api/agenda/notify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ eventId }),
-        }).catch(() => {})
+      if (event.kind === 'appointment' && event.contact_id && event.notify && eventId) {
+        nudgeNotify(eventId)
       }
       // Same for Google Agenda: the database already knows whether this
       // agenda writes there (069); this only makes it go now.
@@ -313,12 +418,98 @@ export function createSupabaseAgendaStore(
       return error
     },
 
-    async saveCalendar(calendar, hours, id) {
+    async loadEvent(id) {
+      const rows = await readEvents((columns) =>
+        supabase.from('calendar_events').select(columns).eq('account_id', accountId).eq('id', id).limit(1),
+      )
+      return rows?.[0] ?? null
+    },
+
+    supportsTeamAgenda() {
+      return calendarLevel === 0
+    },
+
+    async sendReschedule(eventId, text) {
+      try {
+        const response = await fetch('/api/agenda/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ eventId, reschedule: { text } }),
+        })
+        if (!response.ok) return 'error'
+        const json = (await response.json().catch(() => ({}))) as { outcome?: string }
+        return json.outcome === 'sent' || json.outcome === 'failed' || json.outcome === 'none'
+          ? json.outcome
+          : 'error'
+      } catch {
+        return 'error'
+      }
+    },
+
+    async createSeries(input, dryRun) {
+      const { data, error } = await supabase.rpc('calendar_series_create', {
+        p_series: input,
+        p_dry_run: dryRun,
+      })
+      if (error) return { ok: false, error }
+      const days = ((data ?? []) as {
+        r_day: string
+        r_starts: string
+        r_busy: boolean
+        r_event: string | null
+      }[]).map((r) => ({ day: r.r_day, startsAt: r.r_starts, busy: r.r_busy, eventId: r.r_event }))
+      if (!dryRun) {
+        // The first one's confirmation (the rest are not confirmed), and Google.
+        const first = days.find((d) => d.eventId)?.eventId
+        if (first && input.contact_id && input.notify) nudgeNotify(first)
+        if (withGoogle) nudgeGoogle(null)
+      }
+      return { ok: true, days }
+    },
+
+    async applySeries(eventId, scope, action, patch = {}) {
+      const { data, error } = await supabase.rpc('calendar_series_apply', {
+        p_event_id: eventId,
+        p_scope: scope,
+        p_action: action,
+        p_patch: patch,
+      })
+      if (error) return { ok: false, error }
+      const row = ((data ?? []) as { r_changed: number; r_busy: string[] | null; r_notice: string | null }[])[0]
+      const result: SeriesApplied = {
+        changed: row?.r_changed ?? 0,
+        busy: row?.r_busy ?? [],
+        notice: row?.r_notice ?? null,
+      }
+      // An agenda that tells on its own sends the notice now.
+      if (result.notice) nudgeNotify(result.notice)
+      if (withGoogle) nudgeGoogle(null)
+      return { ok: true, result }
+    },
+
+    async loadSeries(ids) {
+      if (ids.length === 0 || calendarLevel !== 0) return []
+      const { data, error } = await supabase
+        .from('calendar_series')
+        .select(SERIES_COLUMNS)
+        .eq('account_id', accountId)
+        .in('id', ids)
+      return error ? [] : ((data ?? []) as AgendaSeries[])
+    },
+
+    async saveCalendar(input, hours, id) {
       let calendarId = id
-      if (calendarId) {
-        const { error } = await supabase.from('calendars').update(calendar).eq('id', calendarId)
-        if (error) return error
-      } else {
+      // Without 089 its fields are left out; a database that turns out
+      // not to have them is asked again without them.
+      const without089 = () => {
+        const copy: Partial<CalendarWrite> = { ...input }
+        for (const key of CALENDAR_089_KEYS) delete copy[key]
+        return copy
+      }
+      const write = async (calendar: Partial<CalendarWrite>): Promise<WriteError> => {
+        if (calendarId) {
+          return (await supabase.from('calendars').update(calendar).eq('id', calendarId)).error
+        }
         const { data, error } = await supabase
           .from('calendars')
           .insert({ ...calendar, account_id: accountId, created_by: userId })
@@ -326,7 +517,14 @@ export function createSupabaseAgendaStore(
           .single()
         if (error || !data) return error ?? { message: 'insert returned nothing' }
         calendarId = (data as { id: string }).id
+        return null
       }
+      let written = await write(calendarLevel === 0 ? input : without089())
+      if (calendarLevel === 0 && isMissingColumn(written)) {
+        calendarLevel = 1
+        written = await write(without089())
+      }
+      if (written) return written
       const { error } = await supabase.rpc('set_calendar_hours', {
         p_calendar_id: calendarId,
         p_hours: hours,

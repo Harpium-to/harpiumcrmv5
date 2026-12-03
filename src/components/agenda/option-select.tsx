@@ -27,6 +27,7 @@ export function OptionSelect({
   ariaLabel,
   disabled,
   className,
+  contentClassName,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -34,6 +35,8 @@ export function OptionSelect({
   ariaLabel: string;
   disabled?: boolean;
   className?: string;
+  /** For lists whose labels are longer than the trigger is wide. */
+  contentClassName?: string;
 }) {
   const byValue = new Map(options.map((o) => [o.value, o]));
   return (
@@ -65,7 +68,7 @@ export function OptionSelect({
           }}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={contentClassName}>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
             {option.color ? <Dot color={option.color} /> : null}

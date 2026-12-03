@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { AGENT_COLUMNS, mapAgentRow } from '@/lib/agents/store'
+import { withAgentColumns, mapAgentRow } from '@/lib/agents/store'
 import { parseAgentPayload, bad } from '@/lib/agents/payload'
 import { validateHandoffRefs } from '@/lib/atendimento/destino'
 
@@ -46,17 +46,19 @@ export async function PATCH(
         .neq('id', id)
     }
 
-    const { data, error } = await supabase
-      .from('agents')
-      .update(parsed.values)
-      // RLS already scopes writes to the caller's account; the explicit
-      // filter makes that true in the query as well, so a leaked id
-      // from another account reads as "not found" rather than relying
-      // on the policy alone.
-      .eq('id', id)
-      .eq('account_id', accountId)
-      .select(AGENT_COLUMNS)
-      .maybeSingle()
+    const { data, error } = await withAgentColumns((columns) =>
+      supabase
+        .from('agents')
+        .update(parsed.values)
+        // RLS already scopes writes to the caller's account; the explicit
+        // filter makes that true in the query as well, so a leaked id
+        // from another account reads as "not found" rather than relying
+        // on the policy alone.
+        .eq('id', id)
+        .eq('account_id', accountId)
+        .select(columns)
+        .maybeSingle(),
+    )
 
     if (error) {
       console.error('[agents PATCH] update error:', error)
@@ -69,7 +71,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Agente não encontrado' }, { status: 404 })
     }
 
-    return NextResponse.json({ agent: mapAgentRow(data) })
+    return NextResponse.json({ agent: mapAgentRow(data as unknown as Parameters<typeof mapAgentRow>[0]) })
   } catch (err) {
     return toErrorResponse(err)
   }

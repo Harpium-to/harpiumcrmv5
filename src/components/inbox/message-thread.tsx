@@ -51,6 +51,9 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { AiPendingReply } from "./ai-pending-reply";
+import { ContactTagChips } from "./contact-tag-chips";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
@@ -277,18 +280,36 @@ export function MessageThread({
   // empty for a moment — don't flash "closed" over it.
   const messagesReady = !loading && !!conversation && loadedFor === conversation.id;
   const sessionInfo = useMemo(() => {
-    if (!messagesReady) return { expired: false, remaining: "" };
+    if (!messagesReady) return { expired: false, remaining: "", hint: "" };
     const w = sessionWindow(messages, windowRule);
     if (w.state === "no_customer_message") {
-      return { expired: true, remaining: "Nenhuma mensagem do cliente" };
+      return {
+        expired: true,
+        remaining: "Nenhuma mensagem do cliente",
+        hint: "O cliente ainda não escreveu. No WhatsApp oficial, a primeira mensagem precisa ser um modelo aprovado pela Meta.",
+      };
     }
-    if (w.state === "expired") return { expired: true, remaining: tTimer("expired") };
-    if (w.minutesLeft === null) return { expired: false, remaining: "" };
+    if (w.state === "expired") {
+      return {
+        expired: true,
+        remaining: tTimer("expired"),
+        hint: "A janela de 24h do WhatsApp oficial fechou: agora só dá para escrever com um modelo aprovado pela Meta. Ela abre de novo quando o cliente responder.",
+      };
+    }
+    if (w.minutesLeft === null) return { expired: false, remaining: "", hint: "" };
     const remaining =
       w.minutesLeft >= 60
         ? tTimer("xhRemaining", { hours: Math.floor(w.minutesLeft / 60) })
         : tTimer("xmRemaining", { minutes: w.minutesLeft });
-    return { expired: false, remaining };
+    // The window closes 24h after the customer's last message.
+    const lastFromCustomer = [...messages].reverse().find((m) => m.sender_type === "customer");
+    const until = lastFromCustomer
+      ? format(new Date(Date.parse(lastFromCustomer.created_at) + 24 * 3600_000), "dd/MM 'às' HH:mm")
+      : null;
+    const hint = `Janela de 24h do WhatsApp oficial: dá para responder livremente${
+      until ? ` até ${until}` : ""
+    }. Depois disso, só com um modelo aprovado pela Meta.`;
+    return { expired: false, remaining, hint };
   }, [messagesReady, messages, tTimer, windowRule]);
 
   // "Nova conversa" on the official API: the contact never wrote, so
@@ -979,18 +1000,32 @@ export function MessageThread({
             <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>
             <p className="truncate text-xs text-muted-foreground">{contact.phone}</p>
           </div>
+          {/* The contact's tags, and "+" to put one on (090). */}
+          <ContactTagChips contactId={contact.id} />
           {/* Session timer badge — hidden on the narrowest phones so
-              the name + back arrow keep their room. */}
-          <Badge
-            variant="outline"
-            className={cn(
-              "ml-1 hidden gap-1 border-border text-[10px] sm:inline-flex sm:ml-2",
-              sessionInfo.expired ? "text-red-400" : "text-primary"
-            )}
-          >
-            <Clock className="h-3 w-3" />
-            {sessionInfo.remaining}
-          </Badge>
+              the name + back arrow keep their room. Hovering explains
+              Meta's 24h window (090). */}
+          {sessionInfo.remaining ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "ml-1 hidden cursor-help gap-1 border-border text-[10px] sm:inline-flex sm:ml-2",
+                      sessionInfo.expired ? "text-red-400" : "text-primary"
+                    )}
+                  >
+                    <Clock className="h-3 w-3" />
+                    {sessionInfo.remaining}
+                  </Badge>
+                }
+              />
+              <TooltipContent side="bottom" className="max-w-xs">
+                {sessionInfo.hint}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -1216,6 +1251,15 @@ export function MessageThread({
           </div>
         )}
       </div>
+
+      {/* The AI reply on its way (090): "escrevendo…", then the text
+          with "Envia em N s", Cancelar and Assumir. */}
+      <AiPendingReply
+        conversationId={conversation.id}
+        onTakenOver={() => {
+          if (user?.id) onAssignChange(conversation.id, user.id);
+        }}
+      />
 
       {/* AI auto-reply banner — take over an active bot, resume it
           after a handoff, and see why its last reply failed. Renders

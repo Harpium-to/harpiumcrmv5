@@ -3,6 +3,8 @@ import { fold } from './routing'
 import { sanitizeChannels, sanitizeTools } from './tools'
 import { parseTimeOfDay } from './schedule'
 import { toAutonomy, type ActionKind } from './autonomy'
+import { AGENT_AUDIENCE_MODES, type AgentAudienceMode } from './types'
+import { clampDelaySeconds } from '@/lib/ai/reply-parts'
 
 // ============================================================
 // Request-body validation for the agent routes.
@@ -49,11 +51,18 @@ export interface AgentValues {
   priority?: number
   is_fallback?: boolean
   is_active?: boolean
-  max_replies_per_conversation?: number
+  max_replies_per_conversation?: number | null
   /** "Quando passar para uma pessoa" (077); null = the account's. */
   handoff_mode?: 'ia_escolhe' | 'setor' | 'pessoa' | 'fila' | null
   handoff_team_id?: string | null
   handoff_agent_id?: string | null
+  /** How replies are delivered (090). */
+  split_replies?: boolean
+  reply_delay_seconds?: number
+  show_typing?: boolean
+  /** Who it answers, by tag (090). */
+  audience_mode?: AgentAudienceMode
+  audience_tag_ids?: string[]
 }
 
 /**
@@ -268,9 +277,15 @@ export function parseAgentPayload(
   if ('is_active' in b) values.is_active = b.is_active === true
 
   if ('max_replies_per_conversation' in b) {
-    const max = Number(b.max_replies_per_conversation)
-    if (!Number.isFinite(max)) return { error: 'Limite de respostas inválido' }
-    values.max_replies_per_conversation = Math.min(20, Math.max(1, Math.floor(max)))
+    // null / '' = "Sem limite" (090).
+    const raw = b.max_replies_per_conversation
+    if (raw === null || raw === '') {
+      values.max_replies_per_conversation = null
+    } else {
+      const max = Number(raw)
+      if (!Number.isFinite(max)) return { error: 'Limite de respostas inválido' }
+      values.max_replies_per_conversation = Math.min(20, Math.max(1, Math.floor(max)))
+    }
   }
 
   // Where this agent sends a conversation it hands off. Shape only here;
@@ -291,6 +306,28 @@ export function parseAgentPayload(
       values[key] = raw as string | null
     }
   }
+  if ('split_replies' in b) values.split_replies = b.split_replies === true
+  if ('show_typing' in b) values.show_typing = b.show_typing === true
+  if ('reply_delay_seconds' in b) values.reply_delay_seconds = clampDelaySeconds(b.reply_delay_seconds)
+
+  if ('audience_mode' in b) {
+    const mode = b.audience_mode
+    if (typeof mode !== 'string' || !AGENT_AUDIENCE_MODES.includes(mode as AgentAudienceMode)) {
+      return { error: 'Escolha quem o agente atende' }
+    }
+    values.audience_mode = mode as AgentAudienceMode
+  }
+  if ('audience_tag_ids' in b) {
+    const raw = b.audience_tag_ids
+    if (!Array.isArray(raw) || raw.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) {
+      return { error: 'Etiquetas inválidas' }
+    }
+    values.audience_tag_ids = [...new Set(raw as string[])].slice(0, 50)
+  }
+  if (values.audience_mode && values.audience_mode !== 'todos' && values.audience_tag_ids?.length === 0) {
+    return { error: 'Escolha pelo menos uma etiqueta' }
+  }
+
   if (values.handoff_mode === 'setor' && !values.handoff_team_id) return { error: 'Escolha o setor' }
   if (values.handoff_mode === 'pessoa' && !values.handoff_agent_id) return { error: 'Escolha a pessoa' }
 

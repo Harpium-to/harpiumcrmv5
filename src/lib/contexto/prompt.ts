@@ -91,7 +91,11 @@ const SITUACAO_DOS_DADOS: Record<Situacao, string> = {
   sem_historico: 'sem_historico (nenhum negócio nem lead)',
 }
 
-export function instrucoes(situacaoDados: Situacao): string {
+/** Tags offered to the AI to suggest one (090). */
+export const ETIQUETAS_MAX = 60
+
+export function instrucoes(situacaoDados: Situacao, etiquetas: string[] = []): string {
+  const lista = etiquetas.slice(0, ETIQUETAS_MAX)
   return [
     'Você ajuda quem atende o WhatsApp de uma empresa. Leia os dados do CRM e a conversa e diga, em português do Brasil, quem é a pessoa e o que ela quer agora.',
     '',
@@ -106,10 +110,17 @@ export function instrucoes(situacaoDados: Situacao): string {
     `Pelos dados do CRM, a situação é: ${SITUACAO_DOS_DADOS[situacaoDados]}. Siga os dados, a não ser que a conversa mostre outra coisa. Exemplo: tem negócio aberto, mas a pessoa fala como aluna e pede a segunda via do boleto: é cliente.`,
     '',
     'Responda só com um objeto JSON, sem nada antes ou depois:',
-    '{"situacao": "...", "assunto": "...", "historico": "...", "como_tratar": "..."}',
+    lista.length > 0
+      ? '{"situacao": "...", "assunto": "...", "historico": "...", "como_tratar": "...", "etiqueta": "..."}'
+      : '{"situacao": "...", "assunto": "...", "historico": "...", "como_tratar": "..."}',
     `- assunto: uma frase curta com o que a pessoa quer agora (até ${LIMITES.assunto} caracteres). Exemplo: "Quer remarcar a aula experimental".`,
     `- historico: uma ou duas frases com o que já aconteceu com ela: compras, negociações, atendimentos, com datas quando houver (até ${LIMITES.historico} caracteres).`,
     `- como_tratar: uma sugestão curta de como responder (até ${LIMITES.como_tratar} caracteres). Exemplo: "É aluna: tratar como suporte, não oferecer matrícula".`,
+    ...(lista.length > 0
+      ? [
+          `- etiqueta: o nome de UMA etiqueta desta lista que mais combina com a pessoa agora, escrito exatamente como está, ou null se nenhuma combinar. Nunca crie outra. Lista: ${JSON.stringify(lista)}.`,
+        ]
+      : []),
     'Não invente nada que não esteja nos dados nem na conversa. Sem dados de histórico, diga que é o primeiro contato.',
   ].join('\n')
 }
@@ -147,6 +158,18 @@ export interface ContextoLido {
   assunto: string | null
   historico: string | null
   como_tratar: string | null
+  /** One of the CRM's tags, as listed; null when none fits (090). */
+  etiqueta?: string | null
+}
+
+const dobra = (v: string) =>
+  v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+
+/** The listed tag the AI named (accents and case aside), or null. */
+export function etiquetaDaLista(v: unknown, etiquetas: string[]): string | null {
+  if (typeof v !== 'string' || !v.trim()) return null
+  const alvo = dobra(v)
+  return etiquetas.find((e) => dobra(e) === alvo) ?? null
 }
 
 function campo(v: unknown, max: number): string | null {
@@ -160,7 +183,11 @@ function campo(v: unknown, max: number): string | null {
  * The AI's answer as a context, or null when it isn't the JSON asked
  * for. A situation it made up becomes the data's.
  */
-export function lerResposta(raw: string, situacaoDados: Situacao): ContextoLido | null {
+export function lerResposta(
+  raw: string,
+  situacaoDados: Situacao,
+  etiquetas: string[] = [],
+): ContextoLido | null {
   const inicio = raw.indexOf('{')
   const fim = raw.lastIndexOf('}')
   if (inicio < 0 || fim <= inicio) return null
@@ -177,6 +204,7 @@ export function lerResposta(raw: string, situacaoDados: Situacao): ContextoLido 
     assunto: campo(o.assunto, LIMITES.assunto),
     historico: campo(o.historico, LIMITES.historico),
     como_tratar: campo(o.como_tratar, LIMITES.como_tratar),
+    etiqueta: etiquetaDaLista(o.etiqueta, etiquetas),
   }
   if (!lido.assunto && !lido.historico && !lido.como_tratar) return null
   return lido

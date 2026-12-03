@@ -18,6 +18,7 @@ import { FieldsAndTagsPanel } from '@/components/settings/fields-and-tags-panel'
 import { DealsSettings } from '@/components/settings/deals-settings';
 import { MembersTab } from '@/components/settings/members-tab';
 import { AtendimentoSettings } from '@/components/settings/atendimento-settings';
+import { AgendaSettings } from '@/components/settings/agenda-settings';
 import { RadarSettings } from '@/components/settings/radar-settings';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import { AgencyAccessPanel } from '@/components/settings/agency-access-panel';
@@ -71,6 +72,7 @@ export default function SettingsPage() {
     deals: <DealsSettings />,
     members: <MembersTab />,
     atendimento: <AtendimentoSettings />,
+    agenda: <AgendaSettings />,
     radar: <RadarSettings />,
     agencia: <AgencyAccessPanel />,
     assistente: <AssistenteSettings />,

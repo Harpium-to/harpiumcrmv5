@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 import { isSituacao, VOLTA_MS, type Situacao } from "@/lib/contexto/situacao";
+import { createClient } from "@/lib/supabase/client";
 
 import { SituacaoBadge } from "./situacao-badge";
 
@@ -29,13 +31,26 @@ interface ContextoDaIa {
   gerado_em: string;
 }
 
+interface EtiquetaSugerida {
+  id: string;
+  name: string;
+  color: string;
+}
+
 export interface ContextoResposta {
   situacao: Situacao;
   dados: Situacao;
   contexto: ContextoDaIa | null;
   pode_ler: boolean;
   ler: boolean;
+  /** The contact, to apply the suggested tag to. */
+  contact_id: string | null;
+  /** A tag of the CRM the reading suggests, not on the contact yet (090). */
+  etiqueta_sugerida: EtiquetaSugerida | null;
 }
+
+/** Tells the header chips (and anyone else) that a contact's tags changed. */
+export const CONTACT_TAGS_EVENT = "harpium:contact-tags";
 
 function valida(v: unknown): ContextoResposta | null {
   const r = v as Partial<ContextoResposta> | null;
@@ -46,6 +61,9 @@ function valida(v: unknown): ContextoResposta | null {
     contexto: r.contexto ?? null,
     pode_ler: Boolean(r.pode_ler),
     ler: Boolean(r.ler),
+    contact_id: typeof r.contact_id === "string" ? r.contact_id : null,
+    etiqueta_sugerida:
+      r.etiqueta_sugerida && typeof r.etiqueta_sugerida.id === "string" ? r.etiqueta_sugerida : null,
   };
 }
 
@@ -137,15 +155,41 @@ export function ContextoCard({
     void load();
   }, [load]);
 
-  // The customer came back after a long pause while the conversation is
-  // open: ask the server again (it decides whether to read).
+  // New messages while the conversation is open: ask the server again,
+  // a few seconds after the last one (it decides whether to read: the
+  // customer came back after 6 hours, tapped a button or wrote 3 times).
   const seen = useRef(lastMessageAt ?? null);
   useEffect(() => {
     const before = seen.current;
     seen.current = lastMessageAt ?? null;
-    if (!before || !lastMessageAt) return;
-    if (Date.parse(lastMessageAt) - Date.parse(before) >= VOLTA_MS) void load();
+    if (!before || !lastMessageAt || before === lastMessageAt) return;
+    const wait = Date.parse(lastMessageAt) - Date.parse(before) >= VOLTA_MS ? 0 : 4000;
+    const timer = setTimeout(() => void load(), wait);
+    return () => clearTimeout(timer);
   }, [lastMessageAt, load]);
+
+  const [applying, setApplying] = useState(false);
+  const applyTag = useCallback(async () => {
+    const tag = data?.etiqueta_sugerida;
+    const contactId = data?.contact_id;
+    if (!tag || !contactId) return;
+    setApplying(true);
+    try {
+      const { error } = await createClient()
+        .from("contact_tags")
+        .insert({ contact_id: contactId, tag_id: tag.id });
+      // Already there (someone was faster): the suggestion is done too.
+      if (error && error.code !== "23505") {
+        toast.error(t("tagApplyError"));
+        return;
+      }
+      setData((prev) => (prev ? { ...prev, etiqueta_sugerida: null } : prev));
+      window.dispatchEvent(new CustomEvent(CONTACT_TAGS_EVENT, { detail: { contactId } }));
+      toast.success(t("tagApplied", { name: tag.name }));
+    } finally {
+      setApplying(false);
+    }
+  }, [data, t]);
 
   if (!data) return null;
   const ctx = data.contexto;
@@ -209,6 +253,30 @@ export function ContextoCard({
           </button>
         )}
       </div>
+      {data.etiqueta_sugerida && !reading && (
+        <div className="mt-1.5 flex items-center gap-2 pl-5 text-muted-foreground">
+          <span>{t("suggestedTag")}:</span>
+          <span
+            className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+            style={{
+              backgroundColor: `${data.etiqueta_sugerida.color}20`,
+              color: data.etiqueta_sugerida.color,
+            }}
+          >
+            {data.etiqueta_sugerida.name}
+          </span>
+          <button
+            type="button"
+            onClick={() => void applyTag()}
+            disabled={applying}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-primary hover:bg-muted disabled:opacity-60"
+            title={t("applyTagHint")}
+          >
+            {applying ? <Loader2 className="h-3 w-3 animate-spin" /> : <Tag className="h-3 w-3" />}
+            {t("applyTag")}
+          </button>
+        </div>
+      )}
       {open && ctx && (
         <dl className="mt-1.5 space-y-1 pl-5 text-muted-foreground">
           {ctx.historico && (

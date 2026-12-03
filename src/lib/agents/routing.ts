@@ -108,6 +108,23 @@ export function agentsForChannel(agents: Agent[], channel: string): Agent[] {
  * Returns the matched keyword alongside the agent so the run log can
  * record *why* this agent was chosen; the fallback path reports null.
  */
+/**
+ * Whether an agent takes this contact, by its tags (090): everyone,
+ * only contacts with one of the agent's tags, or everyone but them.
+ * Applied before keywords and before the agent that owns the thread,
+ * so a contact who stops being a "Cliente" leaves the support agent.
+ */
+export function acceptsContact(
+  agent: Pick<Agent, 'audienceMode' | 'audienceTagIds'>,
+  contactTagIds: readonly string[],
+): boolean {
+  const mode = agent.audienceMode ?? 'todos'
+  const tags = agent.audienceTagIds ?? []
+  if (mode === 'todos' || tags.length === 0) return true
+  const has = tags.some((id) => contactTagIds.includes(id))
+  return mode === 'com_etiquetas' ? has : !has
+}
+
 export function pickAgent(
   agents: Agent[],
   text: string,

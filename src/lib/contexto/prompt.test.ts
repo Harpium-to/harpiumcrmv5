@@ -62,7 +62,18 @@ describe('lerResposta', () => {
       assunto: 'Quer a 2ª via',
       historico: 'Matriculou em 12/10.',
       como_tratar: 'Suporte.',
+      etiqueta: null,
     })
+  })
+
+  it('suggests only a tag of the CRM, as the CRM writes it (090)', () => {
+    const tags = ['Cliente', 'Lead quente', 'Fornecedor']
+    const base = { situacao: 'cliente', assunto: 'Quer a 2ª via' }
+    expect(lerResposta(JSON.stringify({ ...base, etiqueta: 'cliente' }), 'cliente', tags)?.etiqueta).toBe('Cliente')
+    expect(lerResposta(JSON.stringify({ ...base, etiqueta: 'VIP' }), 'cliente', tags)?.etiqueta).toBeNull()
+    expect(lerResposta(JSON.stringify({ ...base, etiqueta: null }), 'cliente', tags)?.etiqueta).toBeNull()
+    // With no list, nothing is suggested.
+    expect(lerResposta(JSON.stringify({ ...base, etiqueta: 'Cliente' }), 'cliente')?.etiqueta).toBeNull()
   })
 
   it('a made-up situation becomes the data’s; long text is cut', () => {
