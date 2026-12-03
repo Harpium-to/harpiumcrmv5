@@ -1,9 +1,11 @@
 // ============================================================
 // Telling the customer about their appointment (migration 067, Fase 2).
 //
-// Two messages, each turned on per agenda by an admin: a confirmation
-// when an appointment is booked or moved, and a reminder some hours
-// before it. Which ones are due is the database's call
+// Three messages, each turned on per agenda by an admin: a confirmation
+// when an appointment is booked, a reminder some hours before it, and
+// (089) a notice when it is moved — sent on its own ('auto') or, when
+// the agenda asks first ('ask'), with the text the person approved
+// (sendRescheduleNotice). Which ones are due is the database's call
 // (claim_calendar_notifications); this module words them and sends
 // them through the same send core as the inbox, so they leave by
 // whichever WhatsApp the CRM uses.
@@ -26,57 +28,26 @@ import { resolveWhatsAppProvider } from '@/lib/channels/whatsapp-route'
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation'
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message'
 
-import { dayKeyOf, formatDayAndMonth, formatTime, safeTimeZone, weekdayLong, weekdayOf } from './time'
+import {
+  DEFAULT_CONFIRM_TEXT,
+  DEFAULT_REMINDER_TEXT,
+  DEFAULT_RESCHEDULE_TEXT,
+  messageVars,
+  renderMessage,
+  withRepeat,
+  type MessageVars,
+} from './message-text'
+import { describeSeries } from './recurrence'
 
-export const DEFAULT_CONFIRM_TEXT =
-  'Olá, {nome}! Seu horário com {agenda} está marcado para {dia}, {data}, às {hora}.'
-
-export const DEFAULT_REMINDER_TEXT =
-  'Olá, {nome}! Passando para lembrar do seu horário com {agenda}: {dia}, {data}, às {hora}. Se não puder vir, é só avisar por aqui.'
-
-/** What a message's text may use, in the order the form lists them. */
-export const MESSAGE_VARIABLES = ['nome', 'agenda', 'dia', 'data', 'hora'] as const
-
-export type MessageVars = Record<(typeof MESSAGE_VARIABLES)[number], string>
-
-/** The words an appointment is described with, on the agenda's own clock. */
-export function messageVars(input: {
-  contactName: string | null | undefined
-  calendarName: string
-  startsAt: string
-  timezone: string
-}): MessageVars {
-  const zone = safeTimeZone(input.timezone)
-  const start = new Date(input.startsAt)
-  const dayKey = dayKeyOf(start, zone)
-  return {
-    // First name only: "Olá, Ana Paula Souza Lima!" reads like a form.
-    nome: (input.contactName ?? '').trim().split(/\s+/)[0] ?? '',
-    agenda: input.calendarName,
-    dia: weekdayLong(weekdayOf(dayKey)),
-    data: formatDayAndMonth(dayKey),
-    hora: formatTime(start, zone),
-  }
-}
-
-/**
- * Fill a message's `{variables}`. A contact saved without a name must
- * not get "Olá, !", so the gap an empty variable leaves is closed up.
- * Anything in braces that is not a variable is left as written.
- */
-export function renderMessage(text: string, vars: MessageVars): string {
-  const filled = text
-    .replace(/\{(\w+)\}/g, (whole, key: string) =>
-      key in vars ? vars[key as keyof MessageVars] : whole,
-    )
-    .replace(/,\s*([!.?])/g, '$1')
-    .replace(/\s+([!.?,])/g, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim()
-  // "{nome}, seu horário…" with no name would open on a comma.
-  const opened = filled.replace(/^[\s,]+/, '')
-  return opened === filled ? filled : opened.charAt(0).toUpperCase() + opened.slice(1)
-}
+export {
+  DEFAULT_CONFIRM_TEXT,
+  DEFAULT_REMINDER_TEXT,
+  DEFAULT_RESCHEDULE_TEXT,
+  MESSAGE_VARIABLES,
+  messageVars,
+  renderMessage,
+  type MessageVars,
+} from './message-text'
 
 /** How many `{{n}}` a template's body has — Meta refuses a wrong count. */
 export function countTemplateVariables(body: string | null | undefined): number {
@@ -94,7 +65,7 @@ export function templateParams(vars: MessageVars, count: number): string[] {
 /** One row of claim_calendar_notifications(). */
 export interface ClaimedNotification {
   event_id: string
-  notification: 'confirmation' | 'reminder'
+  notification: 'confirmation' | 'reminder' | 'reschedule'
   account_id: string
   contact_id: string
   starts_at: string
@@ -120,8 +91,50 @@ const defaultDeps: NotifyDeps = {
   resolveProvider: resolveWhatsAppProvider,
 }
 
+const ERROR_COLUMN: Record<ClaimedNotification['notification'], string> = {
+  confirmation: 'confirmation_error',
+  reminder: 'reminder_error',
+  reschedule: 'reschedule_notice_error',
+}
+
+const FALLBACK_TEXT: Record<ClaimedNotification['notification'], string> = {
+  confirmation: DEFAULT_CONFIRM_TEXT,
+  reminder: DEFAULT_REMINDER_TEXT,
+  reschedule: DEFAULT_RESCHEDULE_TEXT,
+}
+
+/**
+ * What a message needs beyond the claimed row (089): where a moved
+ * appointment was, and how a repeating one repeats. Nothing on a
+ * database without 089 — the read fails and the message goes as before.
+ */
+async function extraVars(
+  db: SupabaseClient,
+  row: ClaimedNotification,
+): Promise<{ previousStartsAt: string | null; repeticao: string | null }> {
+  const none = { previousStartsAt: null, repeticao: null }
+  if (row.notification === 'reminder') return none
+  const { data, error } = await db
+    .from('calendar_events')
+    .select('previous_starts_at, series_id')
+    .eq('id', row.event_id)
+    .maybeSingle()
+  if (error || !data) return none
+  const event = data as { previous_starts_at: string | null; series_id: string | null }
+  let repeticao: string | null = null
+  if (row.notification === 'confirmation' && event.series_id) {
+    const { data: series } = await db
+      .from('calendar_series')
+      .select('freq, interval_count, weekdays, start_date, start_time')
+      .eq('id', event.series_id)
+      .maybeSingle()
+    if (series) repeticao = describeSeries(series as Parameters<typeof describeSeries>[0])
+  }
+  return { previousStartsAt: event.previous_starts_at, repeticao }
+}
+
 async function fail(db: SupabaseClient, row: ClaimedNotification, reason: string) {
-  const column = row.notification === 'confirmation' ? 'confirmation_error' : 'reminder_error'
+  const column = ERROR_COLUMN[row.notification]
   await db
     .from('calendar_events')
     .update({ [column]: reason.slice(0, 500) })
@@ -157,11 +170,13 @@ async function processOne(
       ((convs ?? []) as { id: string }[])[0]?.id ??
       (await deps.openConversation(db, row.account_id, contact.phone))
 
+    const extra = await extraVars(db, row)
     const vars = messageVars({
       contactName: contact.name,
       calendarName: row.calendar_name,
       startsAt: row.starts_at,
       timezone: row.timezone,
+      ...extra,
     })
 
     const useTemplate =
@@ -191,12 +206,14 @@ async function processOne(
         ),
       })
     } else {
-      const fallback =
-        row.notification === 'confirmation' ? DEFAULT_CONFIRM_TEXT : DEFAULT_REMINDER_TEXT
+      const text = row.message_text?.trim() || FALLBACK_TEXT[row.notification]
       await deps.send(db, row.account_id, {
         conversationId,
         messageType: 'text',
-        contentText: renderMessage(row.message_text?.trim() || fallback, vars),
+        contentText: renderMessage(
+          row.notification === 'confirmation' ? withRepeat(text, extra.repeticao) : text,
+          vars,
+        ),
       })
     }
     return 'sent'
@@ -242,3 +259,35 @@ export async function processCalendarNotifications(
     return null
   }
 }
+
+/**
+ * "Perguntar antes" (089): the person moved an appointment and chose
+ * to tell the customer, with this text (already filled in on screen,
+ * maybe edited). Claims the notice so it goes once, then sends it the
+ * same way as the others — a template instead, on the official API,
+ * when the agenda names one. 'none' when there was nothing to tell
+ * (not moved, already told, in the past, or the customer opted out).
+ *
+ * `db` must be the service-role client.
+ */
+export async function sendRescheduleNotice(
+  db: SupabaseClient,
+  eventId: string,
+  text: string,
+  deps: NotifyDeps = defaultDeps,
+): Promise<'sent' | 'failed' | 'none'> {
+  try {
+    const { data, error } = await db.rpc('claim_calendar_reschedule', { p_event_id: eventId })
+    if (error) {
+      if (!isMissingFunction(error)) console.error('[agenda] claim_calendar_reschedule error:', error)
+      return 'none'
+    }
+    const row = ((data ?? []) as ClaimedNotification[])[0]
+    if (!row) return 'none'
+    return await processOne(db, { ...row, message_text: text.slice(0, 1000) }, deps)
+  } catch (error) {
+    console.error('[agenda] sendRescheduleNotice threw:', error)
+    return 'failed'
+  }
+}
+

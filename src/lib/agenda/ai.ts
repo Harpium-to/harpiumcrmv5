@@ -79,6 +79,8 @@ interface CalendarRow {
   id: string
   name: string
   slot_minutes: number
+  /** 089; absent before it. */
+  start_step_minutes?: number | null
   timezone: string
 }
 
@@ -116,18 +118,24 @@ export async function loadAgendaForAi(
   contactId: string,
   now: Date,
 ): Promise<AgendaForAi | null> {
-  const { data: calendarRows, error } = await db
-    .from('calendars')
-    .select('id, name, slot_minutes, timezone')
-    .eq('account_id', accountId)
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-    .limit(AI_MAX_CALENDARS)
+  const readCalendars = (columns: string) =>
+    db
+      .from('calendars')
+      .select(columns)
+      .eq('account_id', accountId)
+      .eq('is_active', true)
+      .order('created_at', { ascending: true })
+      .limit(AI_MAX_CALENDARS)
+  let { data: calendarRows, error } = await readCalendars('id, name, slot_minutes, start_step_minutes, timezone')
+  // Before migration 089 there is no start_step_minutes.
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ;({ data: calendarRows, error } = await readCalendars('id, name, slot_minutes, timezone'))
+  }
   if (error) {
     if (!isMissingTable(error)) console.error('[agenda ai] calendars read failed:', error)
     return null
   }
-  const rows = (calendarRows ?? []) as CalendarRow[]
+  const rows = (calendarRows ?? []) as unknown as CalendarRow[]
   if (rows.length === 0) return null
 
   // One window for every agenda, a day wider than the look-ahead so a
@@ -177,6 +185,7 @@ export async function loadAgendaForAi(
           freeSlots({
             hours: hours.filter((h) => h.calendar_id === row.id),
             slotMinutes: row.slot_minutes,
+            stepMinutes: row.start_step_minutes ?? null,
             timezone,
             busy: [
               ...busyOf(events.filter((e) => e.calendar_id === row.id)),

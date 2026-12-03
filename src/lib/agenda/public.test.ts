@@ -27,6 +27,7 @@ const calendar: PublicCalendar = {
   ownerUserId: 'owner',
   name: 'Dr. João',
   slotMinutes: 60,
+  stepMinutes: null,
   timezone: SP,
   autoConfirm: true,
 }
@@ -114,6 +115,7 @@ describe('loadPublicCalendar', () => {
       ownerUserId: 'owner',
       name: 'Dr. João',
       slotMinutes: 30,
+      stepMinutes: null,
       timezone: SP,
       autoConfirm: false,
     })

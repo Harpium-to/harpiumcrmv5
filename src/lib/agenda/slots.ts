@@ -72,8 +72,14 @@ export function busyOf<T extends { starts_at: string; ends_at: string; status: s
 
 export interface FreeSlotsInput {
   hours: HoursRow[]
-  /** Length of a slot, and the step between two of them. */
+  /** Length of a slot (and, without stepMinutes, the step between two of them). */
   slotMinutes: number
+  /**
+   * Where slots start (089, calendars.start_step_minutes): every this
+   * many minutes on the clock — 60 is 08:00, 09:00, 10:00 for a 50-minute
+   * session. Unset: one right after the other from the opening time.
+   */
+  stepMinutes?: number | null
   timezone: string
   busy: Interval[]
   /** First agenda-local day to look at. */
@@ -87,18 +93,22 @@ export interface FreeSlotsInput {
 }
 
 export function freeSlots(input: FreeSlotsInput): Slot[] {
-  const step = Math.max(5, Math.round(input.slotMinutes))
+  const length = Math.max(5, Math.round(input.slotMinutes))
+  const aligned = !!input.stepMinutes
+  const step = aligned ? Math.max(5, Math.round(input.stepMinutes!)) : length
   const limit = input.limit ?? Number.POSITIVE_INFINITY
   const out: Slot[] = []
 
   for (let i = 0; i < input.days && out.length < limit; i++) {
     const dayKey = addDays(input.fromDay, i)
     for (const [from, until] of dayRanges(input.hours, weekdayOf(dayKey))) {
-      for (let minute = from; minute + step <= until; minute += step) {
+      // On the clock's multiples of the step (09:00, 10:00), or from the opening.
+      const first = aligned ? Math.ceil(from / step) * step : from
+      for (let minute = first; minute + length <= until; minute += step) {
         const slot: Slot = {
           dayKey,
           start: zonedToUtc(dayKey, minute, input.timezone),
-          end: zonedToUtc(dayKey, minute + step, input.timezone),
+          end: zonedToUtc(dayKey, minute + length, input.timezone),
         }
         if (slot.start < input.now) continue
         if (input.busy.some((b) => overlaps(slot, b))) continue

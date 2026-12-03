@@ -1095,6 +1095,7 @@
         "no": "Não"
       },
       "addStep": "Adicionar etapa",
+      "delete": "Excluir",
       "config": {
         "messageText": "Texto da mensagem",
         "placeholderMessageText": "Olá! Obrigado por entrar em contato…",
@@ -1828,7 +1829,11 @@
       "api": "Chaves de API",
       "quick-replies": "Respostas rápidas",
       "agencia": "Acesso da agência",
-      "extensao": "Extensão do Chrome"
+      "extensao": "Extensão do Chrome",
+      "atendimento": "Atendimento e setores",
+      "agenda": "Agenda",
+      "radar": "Radar",
+      "assistente": "Harpi (assistente)"
     },
     "groups": {
       "account": "Conta",
