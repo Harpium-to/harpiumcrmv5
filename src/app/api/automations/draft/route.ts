@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       void logAiUsage(admin, {
         accountId: account.accountId,
         conversationId: null,
-        mode: 'assistant',
+        source: 'automation',
         provider: config.provider,
         model: config.model,
         usage: generated.usage,

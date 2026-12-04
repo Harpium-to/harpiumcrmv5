@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       void logAiUsage(supabaseAdmin(), {
         accountId,
         conversationId,
-        mode: 'draft',
+        source: 'draft',
         provider: config.provider,
         model: config.model,
         usage,

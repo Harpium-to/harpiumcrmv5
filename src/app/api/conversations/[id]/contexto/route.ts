@@ -116,7 +116,7 @@ export async function POST(request: Request, { params }: Params) {
       void logAiUsage(admin, {
         accountId,
         conversationId: id,
-        mode: 'context',
+        source: 'context',
         provider: config.provider,
         model: config.model,
         usage,

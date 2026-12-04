@@ -24,6 +24,13 @@ const BATCH_SIZE = 96
 
 interface EmbeddingResponse {
   data?: { embedding?: number[]; index?: number }[]
+  usage?: { prompt_tokens?: number; total_tokens?: number }
+}
+
+export interface EmbedOptions {
+  /** Told the tokens billed across every batch, once, after the last
+   *  one (for ai_usage_log). Not called when a batch fails. */
+  onUsage?: (tokens: number) => void
 }
 
 /** Format a vector for a pgvector column / RPC param: `[0.1,0.2,...]`.
@@ -41,10 +48,12 @@ export function toVectorLiteral(embedding: number[]): string {
 export async function embedTexts(
   apiKey: string,
   inputs: string[],
+  opts: EmbedOptions = {},
 ): Promise<number[][]> {
   if (inputs.length === 0) return []
   const timeoutMs = aiRequestTimeoutMs()
   const out: number[][] = []
+  let tokens = 0
 
   for (let start = 0; start < inputs.length; start += BATCH_SIZE) {
     const batch = inputs.slice(start, start + BATCH_SIZE)
@@ -69,6 +78,7 @@ export async function embedTexts(
     }
 
     const data = (await res.json().catch(() => null)) as EmbeddingResponse | null
+    tokens += Math.max(0, Number(data?.usage?.prompt_tokens ?? data?.usage?.total_tokens) || 0)
     const rows = data?.data
     if (!rows || rows.length !== batch.length) {
       throw new AiError('A resposta de embeddings veio malformada.', {
@@ -96,5 +106,12 @@ export async function embedTexts(
     }
   }
 
+  if (opts.onUsage && tokens > 0) {
+    try {
+      opts.onUsage(tokens)
+    } catch {
+      // Accounting never fails an embed.
+    }
+  }
   return out
 }

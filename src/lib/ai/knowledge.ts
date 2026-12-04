@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AiConfig } from './types'
 import { chunkText } from './chunk'
 import { embedTexts, toVectorLiteral } from './embeddings'
+import { logEmbeddingUsage } from './usage'
 
 // ============================================================
 // Knowledge base: ingest (chunk + optionally embed) and hybrid
@@ -52,7 +53,9 @@ export async function ingestDocument(
   let embedError: unknown = null
   if (config.embeddingsApiKey) {
     try {
-      embeddings = await embedTexts(config.embeddingsApiKey, chunks)
+      embeddings = await embedTexts(config.embeddingsApiKey, chunks, {
+        onUsage: (tokens) => void logEmbeddingUsage(db, { accountId, source: 'knowledge', tokens }),
+      })
     } catch (err) {
       embedError = err
     }
@@ -110,7 +113,9 @@ export async function retrieveKnowledge(
   // Semantic path.
   if (config.embeddingsApiKey) {
     try {
-      const [queryEmbedding] = await embedTexts(config.embeddingsApiKey, [query])
+      const [queryEmbedding] = await embedTexts(config.embeddingsApiKey, [query], {
+        onUsage: (tokens) => void logEmbeddingUsage(db, { accountId, source: 'knowledge', tokens }),
+      })
       if (queryEmbedding) {
         const { data, error } = await db.rpc('match_ai_knowledge_semantic', {
           p_account_id: accountId,
