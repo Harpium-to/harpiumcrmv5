@@ -2021,7 +2021,8 @@
       "atendimento": "Service and teams",
       "agenda": "Calendar",
       "radar": "Radar",
-      "assistente": "Harpi (assistant)"
+      "assistente": "Harpi (assistant)",
+      "ia": "AI: key and model"
     },
     "groups": {
       "account": "Account",

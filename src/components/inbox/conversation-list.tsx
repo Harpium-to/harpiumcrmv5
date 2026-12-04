@@ -45,6 +45,12 @@ import {
 } from "@/lib/inbox/estado";
 
 import { inboxKey, neighbor } from "@/lib/inbox/atalhos";
+import {
+  CONVERSATION_FIRST_PAGE,
+  CONVERSATION_MAX,
+  conversationRange,
+  pageWasFull,
+} from "@/lib/inbox/paginas";
 
 import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
@@ -53,7 +59,14 @@ interface ConversationListProps {
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
   conversations: Conversation[];
-  onConversationsLoaded: (conversations: Conversation[]) => void;
+  /**
+   * replace: the first page, on opening. append: an older page read in
+   * the background. refresh: the newest page read again (C8).
+   */
+  onConversationsLoaded: (
+    conversations: Conversation[],
+    mode?: "replace" | "append" | "refresh",
+  ) => void;
   /**
    * Increment to force the fetch effect below to refire. The parent
    * bumps this on realtime reconnect / tab visibility → visible so the
@@ -76,6 +89,12 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
   pending: "bg-amber-500",
   closed: "bg-muted-foreground",
+};
+
+const STATUS_TITLE: Record<ConversationStatus, string> = {
+  open: "Aberta",
+  pending: "Pendente",
+  closed: "Encerrada",
 };
 
 
@@ -188,6 +207,12 @@ export function ConversationList({
     writeStored(TEAM_STORAGE_KEY, next);
   }, []);
   const [loading, setLoading] = useState(true);
+  // The older conversations, coming in pages behind the first (C8).
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [capped, setCapped] = useState(false);
+  // The next page to read; null once every page came.
+  const nextPageRef = useRef<number | null>(null);
+  const loadedOnceRef = useRef(false);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
@@ -217,12 +242,20 @@ export function ConversationList({
   useEffect(() => {
     const supabase = createClient();
     let cancelled = false;
-
-    (async () => {
-      const { data, error } = await supabase
+    const again = loadedOnceRef.current;
+    // Newest first; the id breaks ties so the pages never overlap.
+    const readPage = (index: number) => {
+      const [from, to] = conversationRange(index);
+      return supabase
         .from("conversations")
         .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false });
+        .order("last_message_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+    };
+
+    (async () => {
+      const { data, error } = await readPage(0);
 
       if (cancelled) return;
 
@@ -238,8 +271,39 @@ export function ConversationList({
         return;
       }
 
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
+      const first = normalizeConversations(data ?? []);
+      // Read again (connection back, tab back in view): what changed is
+      // on top, so the newest page is enough; the older ones stay.
+      onConversationsLoadedRef.current(first, again ? "refresh" : "replace");
+      loadedOnceRef.current = true;
       setLoading(false);
+      if (!again) nextPageRef.current = pageWasFull(first.length, CONVERSATION_FIRST_PAGE) ? 1 : null;
+
+      // The rest, page by page behind the first — or what a re-read
+      // interrupted. The filters work on them as they arrive.
+      let index = nextPageRef.current;
+      if (index === null) return;
+      setLoadingMore(true);
+      try {
+        while (index !== null && !cancelled) {
+          const [from, to] = conversationRange(index);
+          const { data: more, error: moreError } = await readPage(index);
+          if (cancelled) return;
+          if (moreError) {
+            console.error("Failed to fetch older conversations:", moreError.message);
+            return;
+          }
+          const rows = normalizeConversations(more ?? []);
+          if (rows.length > 0) onConversationsLoadedRef.current(rows, "append");
+          const full = pageWasFull(rows.length, to - from + 1);
+          const reachedMax = full && to + 1 >= CONVERSATION_MAX;
+          if (reachedMax) setCapped(true);
+          index = full && !reachedMax ? index + 1 : null;
+          nextPageRef.current = index;
+        }
+      } finally {
+        setLoadingMore(false);
+      }
     })();
 
     return () => {
@@ -771,6 +835,15 @@ export function ConversationList({
                 withMenu={statesAvailable}
               />
             ))}
+            {loadingMore ? (
+              <p className="px-4 py-3 text-center text-xs text-muted-foreground">
+                Carregando conversas mais antigas…
+              </p>
+            ) : capped ? (
+              <p className="px-4 py-3 text-center text-xs text-muted-foreground">
+                As conversas mais antigas aparecem na busca geral (Ctrl+K).
+              </p>
+            ) : null}
           </div>
         )}
       </ScrollArea>
@@ -955,7 +1028,7 @@ export function ConversationItem({
                 "h-2 w-2 rounded-full",
                 STATUS_COLORS[conversation.status]
               )}
-              title={conversation.status}
+              title={STATUS_TITLE[conversation.status] ?? conversation.status}
             />
           </div>
         </div>

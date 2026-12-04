@@ -2021,7 +2021,8 @@
       "atendimento": "Atendimento e setores",
       "agenda": "Agenda",
       "radar": "Radar",
-      "assistente": "Harpi (assistente)"
+      "assistente": "Harpi (assistente)",
+      "ia": "IA: chave e modelo"
     },
     "groups": {
       "account": "Conta",

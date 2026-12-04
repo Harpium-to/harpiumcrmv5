@@ -13,12 +13,15 @@ import {
   Puzzle,
   Shield,
   ShieldCheck,
+  Sparkles,
   Tags,
   User,
   UsersRound,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+
+import { hasMinRole, type AccountRole } from '@/lib/auth/roles';
 
 /**
  * Settings information architecture for the redesigned page.
@@ -46,6 +49,7 @@ export const SETTINGS_SECTIONS = [
   'radar',
   'agencia',
   'assistente',
+  'ia',
   'api',
 ] as const;
 
@@ -59,6 +63,8 @@ export interface SectionMeta {
   label: string;
   icon: LucideIcon;
   group: 'top' | 'account' | 'workspace';
+  /** How the whole CRM works (C8): an agent or a viewer never sees it. */
+  adminOnly?: boolean;
 }
 
 export const SECTION_META: Record<SettingsSection, SectionMeta> = {
@@ -68,18 +74,19 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   appearance: { id: 'appearance', label: 'Aparência', icon: Palette, group: 'account' },
   avisos: { id: 'avisos', label: 'Avisos', icon: BellRing, group: 'account' },
   extensao: { id: 'extensao', label: 'Extensão do Chrome', icon: Puzzle, group: 'account' },
-  whatsapp: { id: 'whatsapp', label: 'WhatsApp', icon: PlugZap, group: 'workspace' },
-  templates: { id: 'templates', label: 'Modelos', icon: FileText, group: 'workspace' },
+  whatsapp: { id: 'whatsapp', label: 'WhatsApp', icon: PlugZap, group: 'workspace', adminOnly: true },
+  templates: { id: 'templates', label: 'Modelos', icon: FileText, group: 'workspace', adminOnly: true },
   'quick-replies': { id: 'quick-replies', label: 'Respostas rápidas', icon: Zap, group: 'workspace' },
   fields: { id: 'fields', label: 'Campos e etiquetas', icon: Tags, group: 'workspace' },
-  deals: { id: 'deals', label: 'Negócios e moeda', icon: Coins, group: 'workspace' },
-  members: { id: 'members', label: 'Membros da equipe', icon: UsersRound, group: 'workspace' },
-  atendimento: { id: 'atendimento', label: 'Atendimento e setores', icon: Headset, group: 'workspace' },
-  agenda: { id: 'agenda', label: 'Agenda', icon: CalendarDays, group: 'workspace' },
-  radar: { id: 'radar', label: 'Radar', icon: Radar, group: 'workspace' },
-  agencia: { id: 'agencia', label: 'Acesso da agência', icon: ShieldCheck, group: 'workspace' },
+  deals: { id: 'deals', label: 'Negócios e moeda', icon: Coins, group: 'workspace', adminOnly: true },
+  members: { id: 'members', label: 'Membros da equipe', icon: UsersRound, group: 'workspace', adminOnly: true },
+  atendimento: { id: 'atendimento', label: 'Atendimento e setores', icon: Headset, group: 'workspace', adminOnly: true },
+  agenda: { id: 'agenda', label: 'Agenda', icon: CalendarDays, group: 'workspace', adminOnly: true },
+  radar: { id: 'radar', label: 'Radar', icon: Radar, group: 'workspace', adminOnly: true },
+  agencia: { id: 'agencia', label: 'Acesso da agência', icon: ShieldCheck, group: 'workspace', adminOnly: true },
   assistente: { id: 'assistente', label: 'Harpi (assistente)', icon: Bot, group: 'workspace' },
-  api: { id: 'api', label: 'Chaves de API', icon: KeyRound, group: 'workspace' },
+  ia: { id: 'ia', label: 'IA: chave e modelo', icon: Sparkles, group: 'workspace', adminOnly: true },
+  api: { id: 'api', label: 'Chaves de API', icon: KeyRound, group: 'workspace', adminOnly: true },
 };
 
 export const RAIL_GROUPS: { label: string | null; group: SectionMeta['group'] }[] = [
@@ -90,6 +97,17 @@ export const RAIL_GROUPS: { label: string | null; group: SectionMeta['group'] }[
 
 function isSection(value: string | null): value is SettingsSection {
   return !!value && (SETTINGS_SECTIONS as readonly string[]).includes(value);
+}
+
+/** Whether this role sees the section (C8). Unknown role: only what is everyone's. */
+export function canSeeSection(section: SettingsSection, role: AccountRole | null | undefined): boolean {
+  if (!SECTION_META[section].adminOnly) return true;
+  return !!role && hasMinRole(role, 'admin');
+}
+
+/** The sections this role sees, in rail order. */
+export function visibleSections(role: AccountRole | null | undefined): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter((s) => canSeeSection(s, role));
 }
 
 /**

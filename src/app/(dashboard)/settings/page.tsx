@@ -25,15 +25,18 @@ import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import { AgencyAccessPanel } from '@/components/settings/agency-access-panel';
 import { ExtensionPanel } from '@/components/settings/extension-panel';
 import { AssistenteSettings } from '@/components/settings/assistente-settings';
+import { IaAtalho } from '@/components/settings/ia-atalho';
 import {
+  canSeeSection,
   resolveSection,
+  visibleSections,
   type SettingsSection,
 } from '@/components/settings/settings-sections';
 
 export default function SettingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { defaultCurrency } = useAuth();
+  const { defaultCurrency, accountRole, profileLoading } = useAuth();
   const { mode } = useTheme();
   const t = useTranslations('Settings');
 
@@ -41,7 +44,13 @@ export default function SettingsPage() {
   // section — deep-linkable, and it keeps the existing links in the
   // app sidebar/header working. Legacy tab values (tags, custom-fields)
   // resolve onto their new home; unknown/empty → the Overview landing.
-  const section = resolveSection(searchParams.get('tab'));
+  // An agent or a viewer sees only their own sections (C8); a link to
+  // one of the CRM's opens the overview. While the role loads, the
+  // asked section stays (an admin's deep link must not bounce).
+  const asked = resolveSection(searchParams.get('tab'));
+  const section: SettingsSection =
+    profileLoading || canSeeSection(asked, accountRole) ? asked : 'overview';
+  const sections = profileLoading ? null : visibleSections(accountRole);
 
   const go = (next: SettingsSection) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -78,6 +87,7 @@ export default function SettingsPage() {
     radar: <RadarSettings />,
     agencia: <AgencyAccessPanel />,
     assistente: <AssistenteSettings />,
+    ia: <IaAtalho />,
     api: <ApiKeysSettings />,
   };
 
@@ -93,7 +103,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[236px_minmax(0,1fr)] lg:items-start">
-        <SettingsRail active={section} onSelect={go} hints={hints} />
+        <SettingsRail active={section} onSelect={go} hints={hints} sections={sections} />
         <div className="min-w-0">{panel[section]}</div>
       </div>
     </div>

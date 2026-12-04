@@ -29,9 +29,12 @@ import {
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
+  ChevronUp,
+  Loader2,
 } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
 import { sessionWindow, type WindowRule } from "@/lib/inbox/session-window";
+import { MESSAGE_PAGE, MESSAGE_PAGES_FOR_CUSTOMER, pageWasFull, prependOlder } from "@/lib/inbox/paginas";
 import { ptBR } from "date-fns/locale";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +95,11 @@ interface MessageThreadProps {
   conversation: Conversation | null;
   contact: Contact | null;
   messages: Message[];
-  onMessagesLoaded: (messages: Message[]) => void;
+  /** The conversation's newest page. `resync`: the same conversation
+   *  read again — keep what was opened further back (C8). */
+  onMessagesLoaded: (messages: Message[], opts?: { resync: boolean }) => void;
+  /** An older page (oldest first), to go before the ones on screen (C8). */
+  onOlderMessagesLoaded?: (older: Message[]) => void;
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
@@ -221,6 +228,7 @@ export function MessageThread({
   contact,
   messages,
   onMessagesLoaded,
+  onOlderMessagesLoaded,
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
@@ -449,9 +457,28 @@ export function MessageThread({
   // during render (React 19 refs rule); consumers only read `.current`
   // inside the async fetch completion, which runs after the render.
   const onMessagesLoadedRef = useRef(onMessagesLoaded);
+  const onOlderLoadedRef = useRef(onOlderMessagesLoaded);
   useEffect(() => {
     onMessagesLoadedRef.current = onMessagesLoaded;
+    onOlderLoadedRef.current = onOlderMessagesLoaded;
   });
+
+  // Pages of the conversation (C8): it opens on the newest messages and
+  // "Ver mensagens anteriores" brings the ones before. The refs are what
+  // the loaders read (they run in loops, ahead of the next render).
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const hasOlderRef = useRef(false);
+  const oldestAtRef = useRef<string | null>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const loadedForRef = useRef<string | null>(null);
+  const activeConvRef = useRef<string | null>(null);
+  // Distance from the bottom to keep when older messages go on top.
+  const keepFromBottomRef = useRef<number | null>(null);
+  const markHasOlder = useCallback((value: boolean) => {
+    hasOlderRef.current = value;
+    setHasOlder(value);
+  }, []);
 
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
@@ -468,22 +495,57 @@ export function MessageThread({
 
     (async () => {
       setLoading(true);
+      activeConvRef.current = conversationId;
+      const again = loadedForRef.current === conversationId;
 
-      const { data, error } = await supabase
-        .from("messages")
-        .select("*")
-        .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
-
-      if (cancelled) return;
+      // The newest page; when it has nothing from the customer, a few
+      // more (the 24-hour window is counted from their last message).
+      let rows: Message[] = [];
+      let full = false;
+      let error: unknown = null;
+      for (let page = 0; page < MESSAGE_PAGES_FOR_CUSTOMER; page += 1) {
+        let query = supabase
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: false })
+          .limit(MESSAGE_PAGE);
+        // lte, not lt: messages written in the same instant (a reply
+        // split in parts) are not lost at a page's edge.
+        if (rows.length > 0) query = query.lte("created_at", rows[0].created_at);
+        const res = await query;
+        if (cancelled) return;
+        if (res.error) {
+          error = res.error;
+          break;
+        }
+        const older = ((res.data ?? []) as Message[]).reverse();
+        const before = rows.length;
+        rows = prependOlder(rows, older);
+        full = pageWasFull(older.length, MESSAGE_PAGE) && rows.length > before;
+        if (!full || rows.some((m) => m.sender_type === "customer")) break;
+      }
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        // Read again with a full page: there may be a gap behind it, so
+        // it starts over instead of keeping what was further back.
+        const resync = again && !full;
+        if (resync) {
+          for (const m of rows) seenIdsRef.current.add(m.id);
+          const first = rows[0]?.created_at ?? null;
+          if (first && (!oldestAtRef.current || first < oldestAtRef.current)) oldestAtRef.current = first;
+        } else {
+          seenIdsRef.current = new Set(rows.map((m) => m.id));
+          oldestAtRef.current = rows[0]?.created_at ?? null;
+          markHasOlder(full);
+        }
+        onMessagesLoadedRef.current(rows, { resync });
       }
 
       if (!cancelled) {
+        loadedForRef.current = conversationId;
         setLoadedFor(conversationId);
         setLoading(false);
       }
@@ -496,7 +558,42 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, markHasOlder]);
+
+  /** The page before the oldest on screen. Returns the ids it brought. */
+  const loadOlder = useCallback(async (): Promise<string[] | null> => {
+    const convId = activeConvRef.current;
+    const oldestAt = oldestAtRef.current;
+    if (!convId || !oldestAt || !hasOlderRef.current) return null;
+    setLoadingOlder(true);
+    try {
+      const { data, error } = await createClient()
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", convId)
+        .lte("created_at", oldestAt)
+        .order("created_at", { ascending: false })
+        .limit(MESSAGE_PAGE);
+      // Another conversation opened meanwhile: not for this one.
+      if (activeConvRef.current !== convId) return null;
+      if (error) {
+        toast.error("Não consegui carregar as mensagens anteriores.");
+        return null;
+      }
+      const older = ((data ?? []) as Message[]).reverse();
+      const fresh = older.filter((m) => !seenIdsRef.current.has(m.id));
+      if (!pageWasFull(older.length, MESSAGE_PAGE) || fresh.length === 0) markHasOlder(false);
+      if (fresh.length === 0) return null;
+      for (const m of fresh) seenIdsRef.current.add(m.id);
+      oldestAtRef.current = fresh[0].created_at;
+      const el = scrollRef.current;
+      keepFromBottomRef.current = el ? el.scrollHeight - el.scrollTop : null;
+      onOlderLoadedRef.current?.(fresh);
+      return fresh.map((m) => m.id);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [markHasOlder]);
 
   // Reactions fetch — pulls the current state from the DB. Kept separate
   // from the channel subscription below so a `resyncToken` bump just
@@ -628,12 +725,14 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages — or, when older ones went on
+  // top, stay where the person was reading.
   useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current;
-      el.scrollTop = el.scrollHeight;
-    }
+    const el = scrollRef.current;
+    if (!el) return;
+    const fromBottom = keepFromBottomRef.current;
+    keepFromBottomRef.current = null;
+    el.scrollTop = fromBottom !== null ? el.scrollHeight - fromBottom : el.scrollHeight;
   }, [messages]);
 
   const handleSend = useCallback(
@@ -1063,17 +1162,28 @@ export function MessageThread({
     },
     [],
   );
-  const jumpToMessage = useCallback((messageId: string) => {
-    const el = document.getElementById(`msg-${messageId}`);
+  const jumpToMessage = useCallback(async (messageId: string) => {
+    let el = document.getElementById(`msg-${messageId}`);
+    // Further back than what is open: bring the pages before until it
+    // comes (C8), then wait for it to be drawn.
+    for (let page = 0; !el && page < 20; page += 1) {
+      const ids = await loadOlder();
+      if (!ids) break;
+      if (!ids.includes(messageId)) continue;
+      for (let frame = 0; !el && frame < 60; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        el = document.getElementById(`msg-${messageId}`);
+      }
+    }
     if (!el) {
-      toast.message("Essa mensagem ainda não está carregada aqui.");
+      toast.message("Não encontrei essa mensagem nesta conversa.");
       return;
     }
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     setHighlightId(messageId);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightId(null), 2200);
-  }, []);
+  }, [loadOlder]);
   const keyActions = useRef({ handleClaim, handleStatusChange, conversation, userId: user?.id, canAct });
   useEffect(() => {
     keyActions.current = { handleClaim, handleStatusChange, conversation, userId: user?.id, canAct };
@@ -1391,7 +1501,7 @@ export function MessageThread({
         <ThreadSearch
           key={conversation.id}
           conversationId={conversation.id}
-          onPick={jumpToMessage}
+          onPick={(id) => void jumpToMessage(id)}
           onClose={() => setSearchFor(null)}
         />
       ) : null}
@@ -1413,6 +1523,19 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlder ? (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm hover:text-foreground disabled:opacity-60"
+                >
+                  {loadingOlder ? <Loader2 className="h-3 w-3 animate-spin" /> : <ChevronUp className="h-3 w-3" />}
+                  {loadingOlder ? "Carregando…" : "Ver mensagens anteriores"}
+                </button>
+              </div>
+            ) : null}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}
