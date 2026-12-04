@@ -66,6 +66,9 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
   }, [contactId]);
 
   useEffect(() => {
+    // load() sets state only after its query comes back, never during
+    // the effect itself.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     // The Contexto card and the contact panel change tags too.
     const onChange = (e: Event) => {
