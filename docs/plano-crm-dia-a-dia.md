@@ -5,7 +5,8 @@ Escrito em 3/12/2026. **Aprovado em 3/12/2026, inteiro, com as propostas das 11 
 **Andamento:**
 - Lote A (A1 a A5) feito em 3/12/2026, na branch `feat/automacoes-faceis`, com a migration 093.
 - Lote B (B1 a B3) feito em 4/12/2026, na branch `feat/custos` (parte da do lote A), com a migration 094.
-- Nada disso está no ar: falta aplicar 091, 092, 093 e 094, nessa ordem, e fazer os merges, com o seu OK. O lote C não começou.
+- Lote C (C1 a C8) feito em 4/12/2026, na branch `feat/dia-a-dia` (parte da do lote B), com a migration 095.
+- Nada disso está no ar: falta aplicar 091, 092, 093, 094 e 095, nessa ordem, e fazer os merges, com o seu OK.
 
 ## O que foi pedido
 
@@ -288,7 +289,7 @@ A 091 e a 092 (PR #66) ainda não estão em produção. As deste plano começam 
 
 - **A2 a A5 (feito, migration 093):** fila de eventos das automações, gatilhos que olham para trás (cliente sem responder, negócio parado, data chegando) com a marca de "já tratado", limite de mensagens por contato somando automações e agentes, tabela de sugestões e a varredura semanal, resultados de cada automação, aviso "automação" e a origem da etiqueta (`contact_tags.via`).
 - **B1 a B3 (feito, migration 094):** colunas novas no registro de uso de IA (origem, agente, cache, valor), tabela de preços da IA e do WhatsApp, cotação do dólar, aviso de cobrança de cada mensagem e de quem a enviou, relatório de custos da Meta por dia, orçamento, categoria anterior do modelo, funções de soma e o aviso "custos".
-- **C1, C2, C5, C7:** tarefas ligadas a negócio e conversa; estado da conversa por pessoa (adiada, fixada, não lida) e notas internas; motivo de perda e data de entrada na etapa; texto do áudio.
+- **C1, C2, C5, C6, C7 (feito, migration 095):** tarefas ligadas a negócio e conversa, e os follow-ups do "Meu dia"; tempo máximo na etapa e motivo de perda; estado da conversa por pessoa (adiada, fixada, não lida), aviso quando a adiada volta e menção de colega na nota interna; segmentos salvos, a lista de contatos com todos os filtros, as origens em uso, os contatos que parecem a mesma pessoa e o juntar contatos; o texto do áudio, a transcrição automática e o custo dela em Custos.
 
 ## Decisões (todas aprovadas como propostas, em 3/12/2026)
 
