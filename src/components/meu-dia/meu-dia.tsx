@@ -74,6 +74,10 @@ function readAgenda(): string {
   }
 }
 
+function upperFirst(text: string) {
+  return text.charAt(0).toLocaleUpperCase("pt-BR") + text.slice(1);
+}
+
 function greeting(hour: number) {
   if (hour < 12) return "Bom dia";
   if (hour < 18) return "Boa tarde";
@@ -237,9 +241,9 @@ export function MeuDia() {
             {firstName ? `, ${firstName}` : ""}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            <span className="capitalize">
-              {now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
-            </span>
+            {/* Only the first letter: "Sexta-feira, 4 de dezembro" (CSS
+                capitalize would also write "De Dezembro"). */}
+            {upperFirst(now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }))}
             {summary ? ` · ${summary}` : ""}
           </p>
         </div>
