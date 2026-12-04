@@ -198,6 +198,7 @@ async function processOne(
       await deps.send(db, row.account_id, {
         conversationId,
         messageType: 'template',
+        origin: 'agenda',
         templateName: row.template_name,
         templateLanguage: language,
         templateParams: templateParams(
@@ -210,6 +211,7 @@ async function processOne(
       await deps.send(db, row.account_id, {
         conversationId,
         messageType: 'text',
+        origin: 'agenda',
         contentText: renderMessage(
           row.notification === 'confirmation' ? withRepeat(text, extra.repeticao) : text,
           vars,
