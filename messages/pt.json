@@ -246,6 +246,7 @@
       "moreActions": "Mais",
       "interactiveMessage": "Mensagem interativa",
       "quickReplies": "Respostas rápidas",
+      "scheduleSend": "Agendar envio",
       "quickRepliesEmpty": "Nenhuma resposta rápida ainda. Adicione algumas em Configurações → Respostas rápidas.",
       "saveAsQuickReply": "Salvar como resposta rápida",
       "send": "Enviar",

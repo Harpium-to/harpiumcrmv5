@@ -26,6 +26,7 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  CalendarClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -61,6 +62,7 @@ import type { InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
 import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
 import { VoiceLevel } from "./voice-level";
+import { ScheduleMessageDialog } from "./schedule-message-dialog";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -168,6 +170,8 @@ export function MessageComposer({
     useState<InteractiveMessagePayload>(blankButtonsPayload);
   const [savingQuickReply, setSavingQuickReply] = useState(false);
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
+  // "Agendar envio" (C2): what is in the box, at a set time.
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   // "/" at the start of the box searches the quick replies (as in
   // WhatsApp Business); Esc closes the list for this "/…".
   const [slashClosed, setSlashClosed] = useState(false);
@@ -933,6 +937,10 @@ export function MessageComposer({
                 <Zap className="mr-2 h-4 w-4" />
                 {t("quickReplies")}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setScheduleOpen(true)}>
+                <CalendarClock className="mr-2 h-4 w-4" />
+                {t("scheduleSend")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -1070,6 +1078,18 @@ export function MessageComposer({
         onOpenChange={setQuickReplyOpen}
         onPick={handlePickQuickReply}
       />
+
+      {scheduleOpen ? (
+        <ScheduleMessageDialog
+          conversationId={conversationId}
+          initialText={text}
+          onClose={() => setScheduleOpen(false)}
+          onScheduled={() => {
+            setText("");
+            requestAnimationFrame(adjustHeight);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

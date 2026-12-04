@@ -57,6 +57,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
 import { ConversationStateMenu } from "@/components/inbox/conversation-state-menu";
+import { ScheduledStrip } from "@/components/inbox/scheduled-strip";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -1292,6 +1293,9 @@ export function MessageThread({
           }
         }}
       />
+
+      {/* What is scheduled to go and has not gone yet (C2). */}
+      <ScheduledStrip contactId={contact.id} />
 
       {/* Composer */}
       <MessageComposer
