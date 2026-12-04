@@ -63,6 +63,7 @@ import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
 import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
+import { SempreIgualHint } from "./sempre-igual-hint";
 import { VoiceLevel } from "./voice-level";
 import { ScheduleMessageDialog } from "./schedule-message-dialog";
 import { NoteComposer } from "./note-composer";
@@ -164,6 +165,9 @@ export function MessageComposer({
   const t = useTranslations("Inbox.composer");
 
   const [text, setText] = useState("");
+  // The last text sent from here: "Você digita isso sempre" (C7) still
+  // shows after Enter, when the repeated message is already gone.
+  const [lastSent, setLastSent] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -276,6 +280,7 @@ export function MessageComposer({
     setSending(true);
     try {
       onSend(trimmed, replyTo?.id);
+      setLastSent(trimmed);
       setText("");
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
@@ -835,6 +840,7 @@ export function MessageComposer({
           </Button>
         </div>
       )}
+      {!readOnly && !noteMode ? <SempreIgualHint text={text} lastSent={lastSent} /> : null}
 
       {/* Hidden file inputs driven by the attach menu. */}
       <input

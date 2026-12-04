@@ -48,6 +48,14 @@
 --      two conversations become one; empty fields are filled in; a note
 --      records what was merged.
 --
+-- C7 — Mais inteligente
+--  16. messages.transcript: a received audio as text, written by
+--      "Transcrever" or, when the CRM turns it on
+--      (ai_configs.auto_transcribe), by the scheduler. Its cost is an
+--      ai_usage_log row of source 'transcription' (the Custos screen),
+--      priced from ai_model_prices (gpt-4o-mini-transcribe).
+--      pending_auto_transcriptions(): the scheduler's list.
+--
 -- Safe to apply before the code (nothing reads it yet) and idempotent.
 -- ============================================================
 
@@ -863,3 +871,81 @@ $$;
 ALTER FUNCTION public.merge_contacts(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.merge_contacts(UUID, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merge_contacts(UUID, UUID) TO authenticated;
+
+-- ------------------------------------------------------------
+-- 16. Received audio as text
+-- ------------------------------------------------------------
+ALTER TABLE public.messages
+  ADD COLUMN IF NOT EXISTS transcript TEXT,
+  -- When it was tried (done or not); with no transcript, it failed and
+  -- transcript_error says why. The scheduler never tries twice.
+  ADD COLUMN IF NOT EXISTS transcript_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS transcript_error TEXT;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.messages'::regclass AND conname = 'messages_transcript_size_check'
+  ) THEN
+    ALTER TABLE public.messages
+      ADD CONSTRAINT messages_transcript_size_check
+      CHECK ((transcript IS NULL OR char_length(transcript) <= 20000)
+         AND (transcript_error IS NULL OR char_length(transcript_error) <= 300));
+  END IF;
+END $$;
+
+COMMENT ON COLUMN public.messages.transcript IS
+  'A received audio as text (095): read instead of heard, and found by the search.';
+
+-- The scheduler's queue: recent customer audio not tried yet.
+CREATE INDEX IF NOT EXISTS idx_messages_audio_to_transcribe
+  ON public.messages (created_at)
+  WHERE content_type = 'audio' AND sender_type = 'customer' AND transcript_at IS NULL;
+
+ALTER TABLE public.ai_configs
+  ADD COLUMN IF NOT EXISTS auto_transcribe BOOLEAN NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN public.ai_configs.auto_transcribe IS
+  'Every received audio becomes text by itself (095). Needs an OpenAI key (the chat key when the provider is OpenAI, else the embeddings key).';
+
+-- The cost of each transcription, in the Custos screen.
+ALTER TABLE public.ai_usage_log DROP CONSTRAINT IF EXISTS ai_usage_log_source_check;
+ALTER TABLE public.ai_usage_log ADD CONSTRAINT ai_usage_log_source_check CHECK (
+  source IS NULL OR source IN (
+    'auto_reply', 'agent', 'harpi', 'draft', 'context', 'deal_suggestion',
+    'reports', 'radar', 'automation', 'knowledge', 'playground', 'factory',
+    'transcription'    -- áudio em texto (095)
+  )
+);
+
+-- Audio input tokens (the agency corrects it on its page).
+INSERT INTO public.ai_model_prices (provider, model, input_usd, output_usd)
+VALUES ('openai', 'gpt-4o-mini-transcribe', 3.00, 5.00)
+ON CONFLICT (provider, model) DO NOTHING;
+
+-- Customer audio of the last hours, in CRMs that turned the automatic
+-- transcription on, not tried yet. For the scheduler (service role).
+CREATE OR REPLACE FUNCTION public.pending_auto_transcriptions(p_limit INT DEFAULT 10)
+RETURNS TABLE (message_id UUID, account_id UUID)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT m.id, cv.account_id
+    FROM messages m
+    JOIN conversations cv ON cv.id = m.conversation_id
+    JOIN ai_configs ac ON ac.account_id = cv.account_id AND ac.auto_transcribe
+   WHERE m.content_type = 'audio'
+     AND m.sender_type = 'customer'
+     AND m.transcript_at IS NULL
+     AND m.media_url IS NOT NULL
+     AND m.created_at > now() - interval '6 hours'
+   ORDER BY m.created_at
+   LIMIT LEAST(GREATEST(p_limit, 1), 50);
+$$;
+
+ALTER FUNCTION public.pending_auto_transcriptions(INT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.pending_auto_transcriptions(INT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pending_auto_transcriptions(INT) TO service_role;

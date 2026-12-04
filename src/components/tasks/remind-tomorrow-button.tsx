@@ -22,6 +22,7 @@ export function RemindTomorrowButton({
   conversationId,
   dealId,
   variant = "icon",
+  label = "Lembrar amanhã",
   className,
   onCreated,
 }: {
@@ -31,6 +32,8 @@ export function RemindTomorrowButton({
   dealId?: string | null;
   /** `icon` for the conversation's header, `text` for lists. */
   variant?: "icon" | "text";
+  /** The `text` variant's words. */
+  label?: string;
   className?: string;
   onCreated?: (taskId: string) => void;
 }) {
@@ -86,7 +89,7 @@ export function RemindTomorrowButton({
         )}
       >
         {saving ? <Loader2 className="size-3 animate-spin" /> : <AlarmClockPlus className="size-3" />}
-        Lembrar amanhã
+        {label}
       </button>
     );
   }

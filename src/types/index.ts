@@ -481,6 +481,11 @@ export interface Message {
   content_type: ContentType;
   content_text?: string;
   media_url?: string;
+  /** A received audio as text (095). Absent before the migration. */
+  transcript?: string | null;
+  /** When it was tried; with no transcript, it failed (095). */
+  transcript_at?: string | null;
+  transcript_error?: string | null;
   template_name?: string;
   message_id?: string;
   status: MessageStatus;

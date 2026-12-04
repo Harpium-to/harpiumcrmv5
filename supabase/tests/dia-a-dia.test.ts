@@ -449,4 +449,61 @@ describe('095 — dia a dia', () => {
       { note_text: 'Contato juntado com este: Gil Souza · 5511900000042 · gil@x.com', user_id: U.bob },
     ])
   })
+
+  it('lists for the scheduler only recent customer audio of CRMs that turned it on, and bills it as transcription', async () => {
+    const conv = await conversation(null, await contactIn('Ivo', '5511900000051'))
+    const audio = async (sender: 'customer' | 'agent', hoursAgo: number) =>
+      (
+        await sql<{ id: string }>(
+          w.db,
+          `INSERT INTO messages (conversation_id, sender_type, content_type, media_url, created_at)
+           VALUES ($1, $2, 'audio', '/api/whatsapp/media/123', now() - make_interval(hours => $3)) RETURNING id`,
+          [conv, sender, hoursAgo],
+        )
+      )[0].id
+    const fresh = await audio('customer', 1)
+    await audio('customer', 30) // too old
+    await audio('agent', 1) // the team's own audio
+    await sql(
+      w.db,
+      `INSERT INTO ai_configs (account_id, provider, model, api_key, is_active)
+       VALUES ($1, 'openai', 'gpt', 'enc', TRUE)
+       ON CONFLICT (account_id) DO NOTHING`,
+      [w.A],
+    )
+
+    const pending = async () => {
+      await w.db.exec('SET ROLE service_role')
+      try {
+        return (await w.db.query<{ message_id: string; account_id: string }>(
+          `SELECT * FROM pending_auto_transcriptions(10)`,
+        )).rows
+      } finally {
+        await w.db.exec('RESET ROLE')
+      }
+    }
+    // Off by default: nothing to do.
+    expect(await pending()).toEqual([])
+    await sql(w.db, `UPDATE ai_configs SET auto_transcribe = TRUE WHERE account_id = $1`, [w.A])
+    expect(await pending()).toEqual([{ message_id: fresh, account_id: w.A }])
+    // Tried once (even if it failed): never again.
+    await sql(w.db, `UPDATE messages SET transcript_at = now(), transcript_error = 'x' WHERE id = $1`, [fresh])
+    expect(await pending()).toEqual([])
+
+    // Only the scheduler may ask.
+    expect(await errorCode(asUser(w.db, U.alice, `SELECT * FROM pending_auto_transcriptions(10)`))).toBe('42501')
+
+    // The cost goes to Custos as "Áudio em texto".
+    await sql(
+      w.db,
+      `INSERT INTO ai_usage_log (account_id, conversation_id, mode, source, provider, model, prompt_tokens, completion_tokens, total_tokens)
+       VALUES ($1, $2, 'draft', 'transcription', 'openai', 'gpt-4o-mini-transcribe', 100, 20, 120)`,
+      [w.A, conv],
+    )
+    expect(
+      await errorCode(
+        sql(w.db, `UPDATE messages SET transcript = repeat('a', 20001) WHERE id = $1`, [fresh]),
+      ),
+    ).toBe('23514')
+  })
 })

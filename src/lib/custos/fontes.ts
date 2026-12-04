@@ -16,6 +16,7 @@ export const AI_SOURCES = [
   'knowledge',
   'playground',
   'factory',
+  'transcription',
 ] as const
 
 export type AiSource = (typeof AI_SOURCES)[number]
@@ -33,6 +34,7 @@ export const AI_SOURCE_LABEL: Record<AiSource, string> = {
   knowledge: 'Base de conhecimento',
   playground: 'Teste de agente',
   factory: 'Fábrica de agentes',
+  transcription: 'Áudio em texto',
 }
 
 export function isAiSource(v: unknown): v is AiSource {

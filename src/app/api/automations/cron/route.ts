@@ -4,6 +4,7 @@ import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
 import { emitTaskReminders } from '@/lib/tasks/reminders'
 import { emitSnoozeReturns } from '@/lib/inbox/adiadas'
+import { transcribePending } from '@/lib/ai/transcricao'
 import { processScheduledMessages } from '@/lib/scheduled/messages'
 import { processCalendarNotifications } from '@/lib/agenda/messages'
 import { extendCalendarSeries } from '@/lib/agenda/series'
@@ -102,6 +103,11 @@ export async function GET(request: Request) {
   const quiz_visits = await sweepQuizVisits(admin)
   // AI replies whose own call was cut short while they waited (090).
   const ai_replies = await sweepPendingReplies(admin, claimReply)
+  // Received audio as text, in CRMs that turned it on (095).
+  const transcriptions = await transcribePending(admin).catch((err) => {
+    console.error('[cron] transcriptions failed:', err)
+    return null
+  })
   // Setor deadlines and queues (078): warn or pass on what is late,
   // hand queued conversations to whoever of the setor came online.
   const atendimento = await processarAtendimento(admin).catch((err) => {
@@ -174,5 +180,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, custos, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, custos, agentes, routines })
 }

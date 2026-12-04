@@ -40,17 +40,38 @@ export function ThreadSearch({
     let alive = true;
     const timer = setTimeout(() => {
       setLoading(true);
-      void createClient()
-        .from("messages")
-        .select("id, content_text, created_at, sender_type")
-        .eq("conversation_id", conversationId)
-        .ilike("content_text", likePattern(term))
-        .order("created_at", { ascending: false })
-        .limit(50)
+      const db = createClient();
+      const pattern = likePattern(term);
+      const query = (withTranscript: boolean) =>
+        db
+          .from("messages")
+          .select(withTranscript ? "id, content_text, transcript, created_at, sender_type" : "id, content_text, created_at, sender_type")
+          .eq("conversation_id", conversationId)
+          .or(
+            withTranscript
+              ? `content_text.ilike.${pattern},transcript.ilike.${pattern}`
+              : `content_text.ilike.${pattern}`,
+          )
+          .order("created_at", { ascending: false })
+          .limit(50);
+      // Audio transcripts too (095); before it, the text only.
+      void query(true)
+        .then(async (res) => (res.error ? query(false) : res))
         .then(({ data, error }) => {
           if (!alive) return;
           setLoading(false);
-          setHits(error ? [] : ((data ?? []) as Hit[]));
+          const rows = error ? [] : ((data ?? []) as unknown as (Hit & { transcript?: string | null })[]);
+          setHits(
+            rows.map((r) => ({
+              ...r,
+              content_text:
+                r.content_text && r.content_text.toLowerCase().includes(term.toLowerCase())
+                  ? r.content_text
+                  : r.transcript
+                    ? `🎤 ${r.transcript}`
+                    : r.content_text,
+            })),
+          );
         });
     }, 300);
     return () => {
