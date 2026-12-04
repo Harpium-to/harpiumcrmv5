@@ -16,7 +16,10 @@ import {
   Video,
   FileText,
   Mic,
+  Pause,
+  Play,
   Square,
+  Trash2,
   X,
   Loader2,
   Sparkles,
@@ -57,6 +60,7 @@ import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
 import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
+import { VoiceLevel } from "./voice-level";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -199,6 +203,13 @@ export function MessageComposer({
   const recorderRef = useRef<import("opus-recorder").default | null>(null);
   const cancelledRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // The mic button beside Send (as in WhatsApp Web): "Enviar" on the
+  // recording bar sends the voice note at once; "Parar e ouvir" stages
+  // it for a listen first, as before.
+  const [paused, setPaused] = useState(false);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const [sendingVoice, setSendingVoice] = useState(false);
+  const sendOnStopRef = useRef(false);
 
   // Viewers (read-only role) can browse the inbox but never send.
   // For solo users this is always true — single-owner accounts pass
@@ -213,6 +224,11 @@ export function MessageComposer({
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
+  }, []);
+
+  const startTimer = useCallback(() => {
+    if (timerRef.current !== null) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
   }, []);
 
   // Tear down any live recording + timer on unmount so a mid-record
@@ -519,8 +535,17 @@ export function MessageComposer({
 
   // The encoded Ogg/Opus file from opus-recorder → upload as an audio
   // draft. WhatsApp renders Ogg/Opus as a playable voice note.
+  // What a finished take is sent with: read when it arrives, not when
+  // the recording started (the recorder keeps its first callback).
+  const latestRef = useRef({ onSendMedia, onClearReply, replyToId: replyTo?.id });
+  useEffect(() => {
+    latestRef.current = { onSendMedia, onClearReply, replyToId: replyTo?.id };
+  });
+
   const finalizeRecording = useCallback(
     async (bytes: Uint8Array) => {
+      const sendNow = sendOnStopRef.current;
+      sendOnStopRef.current = false;
       // Uint8Array is a valid BlobPart at runtime; the cast sidesteps the
       // lib.dom ArrayBufferLike-vs-ArrayBuffer generic mismatch.
       const file = new File([bytes as unknown as BlobPart], `voice-${Date.now()}.ogg`, {
@@ -532,18 +557,31 @@ export function MessageComposer({
         return;
       }
       setBusy(true);
+      if (sendNow) setSendingVoice(true);
       try {
         const { publicUrl, path } = await uploadAccountMedia(CHAT_MEDIA_BUCKET, file);
-        removeStaged(draftRef.current?.path);
-        setDraft({ kind: "audio", mediaUrl: publicUrl, path, filename: file.name, caption: "" });
+        if (sendNow) {
+          // Straight out as a voice note, like WhatsApp: no preview.
+          const { onSendMedia: send, onClearReply: clear, replyToId } = latestRef.current;
+          send({ kind: "audio", mediaUrl: publicUrl, path, replyToId });
+          clear?.();
+        } else {
+          removeStaged(draftRef.current?.path);
+          setDraft({ kind: "audio", mediaUrl: publicUrl, path, filename: file.name, caption: "" });
+        }
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Falha no envio do arquivo.");
       } finally {
         setBusy(false);
+        setSendingVoice(false);
       }
     },
     [removeStaged],
   );
+  const finalizeRef = useRef(finalizeRecording);
+  useEffect(() => {
+    finalizeRef.current = finalizeRecording;
+  }, [finalizeRecording]);
 
   const startRecording = useCallback(async () => {
     if (inputsDisabled || busy || recording) return;
@@ -563,34 +601,88 @@ export function MessageComposer({
         streamPages: false, // one callback with the complete file on stop
       });
       cancelledRef.current = false;
+      sendOnStopRef.current = false;
       recorder.ondataavailable = (bytes) => {
         if (cancelledRef.current) return;
-        void finalizeRecording(bytes);
+        void finalizeRef.current(bytes);
       };
       recorderRef.current = recorder;
       await recorder.start();
+      // A meter on the mic, beside the recording (not part of the file).
+      let meter: AnalyserNode | null = null;
+      try {
+        meter = recorder.audioContext.createAnalyser();
+        meter.fftSize = 1024;
+        recorder.sourceNode?.connect(meter);
+      } catch {
+        meter = null;
+      }
+      setAnalyser(meter);
+      setPaused(false);
       setRecording(true);
       setRecordSeconds(0);
-      timerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
-    } catch {
+      startTimer();
+    } catch (err) {
       void recorderRef.current?.stop().catch(() => {});
       recorderRef.current = null;
-      toast.error("Acesso ao microfone negado ou indisponível.");
+      // Blocked once, the browser stops asking: say where to allow it.
+      const blocked = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "SecurityError");
+      toast.error(blocked ? t("micBlocked") : t("micUnavailable"), { duration: 8000 });
     }
-  }, [inputsDisabled, busy, recording, finalizeRecording]);
+  }, [inputsDisabled, busy, recording, startTimer, t]);
 
-  const stopRecording = useCallback(() => {
-    clearTimer();
-    setRecording(false);
-    void recorderRef.current?.stop().catch(() => {});
-  }, [clearTimer]);
+  // End the take: `send` sends it at once, otherwise it waits as a draft
+  // with a player ("Parar e ouvir").
+  const finishRecording = useCallback(
+    (send: boolean) => {
+      const recorder = recorderRef.current;
+      sendOnStopRef.current = send;
+      clearTimer();
+      setRecording(false);
+      setPaused(false);
+      setAnalyser(null);
+      void recorder
+        ?.stop()
+        .then(() => recorder.close())
+        .catch(() => {});
+    },
+    [clearTimer],
+  );
+
+  const stopRecording = useCallback(() => finishRecording(false), [finishRecording]);
+  const sendRecording = useCallback(() => finishRecording(true), [finishRecording]);
 
   const cancelRecording = useCallback(() => {
     cancelledRef.current = true;
-    clearTimer();
-    setRecording(false);
-    void recorderRef.current?.stop().catch(() => {});
-  }, [clearTimer]);
+    finishRecording(false);
+  }, [finishRecording]);
+
+  const togglePause = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    if (recorder.state === "paused") {
+      recorder.resume();
+      setPaused(false);
+      startTimer();
+    } else if (recorder.state === "recording") {
+      void recorder.pause().catch(() => {});
+      clearTimer();
+      setPaused(true);
+    }
+  }, [clearTimer, startTimer]);
+
+  // Esc throws the take away, as in WhatsApp.
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancelRecording();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [recording, cancelRecording]);
 
   // Auto-stop at the cap so a forgotten recording can't blow the
   // upload size limit.
@@ -703,27 +795,69 @@ export function MessageComposer({
           t={t}
         />
       ) : recording ? (
-        // Recording bar — replaces the composer while the mic is live.
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted px-4 py-2.5">
-          <span className="flex h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
-          <span className="flex-1 text-sm text-foreground">
-            {t("recording", { current: formatDuration(recordSeconds), max: formatDuration(MAX_RECORDING_SECONDS) })}
-          </span>
+        // Recording bar — replaces the composer while the mic is live:
+        // discard, the time and the voice's level, pause, listen first,
+        // and send at once.
+        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted px-1.5 py-1.5">
           <button
             type="button"
             onClick={cancelRecording}
-            className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-card hover:text-foreground"
+            title={t("discardRecording")}
+            aria-label={t("discardRecording")}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-destructive"
           >
-            {t("cancel")}
+            <Trash2 className="h-4 w-4" />
+          </button>
+          <span
+            className={cn("h-2.5 w-2.5 shrink-0 rounded-full bg-red-500", !paused && "animate-pulse")}
+          />
+          <span
+            className="shrink-0 text-sm tabular-nums text-foreground"
+            aria-label={t("recording", {
+              current: formatDuration(recordSeconds),
+              max: formatDuration(MAX_RECORDING_SECONDS),
+            })}
+            title={t("recordingMax", { max: formatDuration(MAX_RECORDING_SECONDS) })}
+          >
+            {formatDuration(recordSeconds)}
+          </span>
+          {paused ? (
+            <span className="shrink-0 text-xs text-muted-foreground">{t("pausedLabel")}</span>
+          ) : null}
+          <VoiceLevel analyser={analyser} paused={paused} className="mx-1 flex-1" />
+          <button
+            type="button"
+            onClick={togglePause}
+            title={paused ? t("resumeRecording") : t("pauseRecording")}
+            aria-label={paused ? t("resumeRecording") : t("pauseRecording")}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground"
+          >
+            {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={stopRecording}
+            title={t("stopAndListen")}
+            aria-label={t("stopAndListen")}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-card hover:text-foreground"
+          >
+            <Square className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t("stopAndListen")}</span>
           </button>
           <Button
             size="sm"
-            onClick={stopRecording}
+            onClick={sendRecording}
             className="h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90"
-            title={t("stopAndAttach")}
+            title={t("sendVoice")}
+            aria-label={t("sendVoice")}
           >
-            <Square className="h-4 w-4" />
+            <Send className="h-4 w-4" />
           </Button>
+        </div>
+      ) : sendingVoice ? (
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {t("sendingVoice")}
         </div>
       ) : (
         <div className="relative flex items-end gap-2">
@@ -738,7 +872,8 @@ export function MessageComposer({
               onPick={pickSlash}
             />
           )}
-          {/* Attach menu — photo / video / document / voice. */}
+          {/* Attach menu — photo / video / document. Voice is the mic
+              beside Send. */}
           <DropdownMenu>
             <DropdownMenuTrigger
               disabled={inputsDisabled || busy}
@@ -769,10 +904,6 @@ export function MessageComposer({
               <DropdownMenuItem onClick={() => documentInputRef.current?.click()}>
                 <FileText className="mr-2 h-4 w-4" />
                 {t("document")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void startRecording()}>
-                <Mic className="mr-2 h-4 w-4" />
-                {t("voiceNote")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -858,16 +989,33 @@ export function MessageComposer({
             )}
           />
 
-          <GatedButton
-            size="sm"
-            canAct={!readOnly}
-            gateReason="send messages"
-            disabled={!text.trim() || sessionExpired || sending}
-            onClick={handleSend}
-            className="h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" />
-          </GatedButton>
+          {/* Empty box: the mic, as in WhatsApp Web. Typing brings Send back. */}
+          {text.trim() ? (
+            <GatedButton
+              size="sm"
+              canAct={!readOnly}
+              gateReason="send messages"
+              disabled={sessionExpired || sending}
+              onClick={handleSend}
+              title={readOnly ? undefined : t("send")}
+              className="h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
+            >
+              <Send className="h-4 w-4" />
+            </GatedButton>
+          ) : (
+            <GatedButton
+              size="sm"
+              canAct={!readOnly}
+              gateReason="send messages"
+              disabled={sessionExpired || busy}
+              onClick={() => void startRecording()}
+              title={readOnly || sessionExpired ? undefined : t("recordVoice")}
+              aria-label={t("recordVoice")}
+              className="h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+            </GatedButton>
+          )}
         </div>
       )}
 

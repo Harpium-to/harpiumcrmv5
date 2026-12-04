@@ -1,5 +1,5 @@
 // `opus-recorder` ships no type declarations. We use a small subset of its
-// API: construct a Recorder, start()/stop(), and receive the encoded
+// API: construct a Recorder, start()/pause()/resume()/stop(), and receive the encoded
 // Ogg/Opus file via `ondataavailable`. See https://github.com/chris-rudmin/opus-recorder
 declare module "opus-recorder" {
   interface RecorderConfig {
@@ -25,6 +25,16 @@ declare module "opus-recorder" {
     ondataavailable: ((data: Uint8Array) => void) | null;
     start(): Promise<void>;
     stop(): Promise<void>;
+    /** Stop taking sound in, keeping what was recorded; resume() goes on. */
+    pause(flush?: boolean): Promise<void>;
+    resume(): void;
+    /** Release the audio graph and the context (after stop()). */
+    close(): Promise<void>;
+    state: "inactive" | "loading" | "recording" | "paused";
+    /** The recorder's audio context, for a level meter on the mic. */
+    readonly audioContext: AudioContext;
+    /** The microphone, once start() resolved. */
+    readonly sourceNode?: AudioNode;
     /** Browser support probe exposed as a static on the class. */
     static isRecordingSupported(): boolean;
   }
