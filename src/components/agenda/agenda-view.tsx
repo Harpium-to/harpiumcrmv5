@@ -91,6 +91,7 @@ import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
 import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
 import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
+import { useNovo } from '@/hooks/use-novo';
 
 /**
  * team  the day, one column per professional (the studio's sheet);
@@ -608,6 +609,9 @@ export function AgendaView({
   );
 
   // ---- What the buttons open ----
+
+  // "Novo › Horário na agenda" in the top bar (C4).
+  useNovo('horario', () => openNew('appointment'), canBook);
 
   function openNew(kind: 'appointment' | 'block') {
     const target = shownCalendars[0] ?? activeCalendars[0];

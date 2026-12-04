@@ -54,6 +54,7 @@ import {
   X,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
+import { useNovo } from '@/hooks/use-novo';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
@@ -237,6 +238,8 @@ export default function ContactsPage() {
     setEditContactTags([]);
     setFormOpen(true);
   }
+  // "Novo › Contato" in the top bar (C4).
+  useNovo('contato', openAddForm, canEdit);
 
   async function openEditForm(contact: Contact) {
     const { data } = await supabase

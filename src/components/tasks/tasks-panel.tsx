@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
+import { useNovo } from "@/hooks/use-novo";
 import { useMembers } from "@/hooks/use-atendimento";
 import { createClient } from "@/lib/supabase/client";
 import { describeDue } from "@/lib/tasks/due";
@@ -72,6 +73,8 @@ export function TasksPanel() {
   const [done, setDone] = useState<TaskRow[] | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [adding, setAdding] = useState(false);
+  // "Novo › Tarefa" in the top bar (C4).
+  useNovo("tarefa", () => setAdding(true), canWrite);
 
   const assigneeFilter = who === "me" ? user?.id ?? null : who === "all" ? null : who;
 

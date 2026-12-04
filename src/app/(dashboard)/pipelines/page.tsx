@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { GitBranch, Plus, ChevronDown, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { useCan } from "@/hooks/use-can";
+import { useNovo } from "@/hooks/use-novo";
 import { useAuth } from "@/hooks/use-auth";
 import { GatedButton } from "@/components/ui/gated-button";
 import { useTranslations } from "next-intl";
@@ -261,6 +262,9 @@ export default function PipelinesPage() {
     },
     [stages],
   );
+
+  // "Novo › Negócio" in the top bar (C4), once the funnel's stages are in.
+  useNovo("negocio", () => handleAddDeal(), canCreateDeals && !!selectedPipelineId && stages.length > 0);
 
   const handleEditDeal = useCallback((deal: Deal) => {
     setEditingDeal(deal);
