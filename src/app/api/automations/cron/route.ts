@@ -16,6 +16,8 @@ import { processarRadar } from '@/lib/radar'
 import { processarAgentes } from '@/lib/agents/motor'
 import { sweepPendingReplies } from '@/lib/ai/pending-replies'
 import { claimReply } from '@/lib/ai/auto-reply'
+import { processAutomationEvents, processLookBackTriggers } from '@/lib/automations/scheduler'
+import { scanSuggestions } from '@/lib/automations/suggestions'
 
 // Harpi's routines call the AI from here (one model call per step), so
 // this tick may take longer than the bookkeeping above.
@@ -29,6 +31,12 @@ export const maxDuration = 60
 const ROUTINES_DEADLINE_MS = 25_000
 /** The Radar's share of the tick (the rest is the routines'). */
 const RADAR_BUDGET_MS = 8_000
+/**
+ * The automations' events and look-back triggers (093), counted from
+ * the start of the request: after the waits that came due, before the
+ * agents.
+ */
+const AUTOMATIONS_DEADLINE_MS = 16_000
 /**
  * The AI agents' engine (rounds + work queue), counted from the start
  * of the request. Before the routines: agents talk to customers, the
@@ -107,15 +115,9 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) {
-    // The agents (082), then Harpi's routines last: nothing above waits on the AI (074).
-    const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
-    const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, agentes, routines })
-  }
 
   let processed = 0
-  for (const row of due) {
+  for (const row of due ?? []) {
     const { data: claim } = await admin
       .from('automation_pending_executions')
       .update({ status: 'running' })
@@ -142,7 +144,24 @@ export async function GET(request: Request) {
     processed++
   }
 
+  // What happened in the CRM (a tag, a deal, the agenda…) and what
+  // went quiet, stood still or came due (093).
+  const automationsDeadline = startedAt + AUTOMATIONS_DEADLINE_MS
+  const automation_events = await processAutomationEvents(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation events failed:', err)
+    return null
+  })
+  const automation_lookback = await processLookBackTriggers(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation look-back failed:', err)
+    return null
+  })
+  // Once a week per CRM: what it could automate (A4).
+  const automation_suggestions = await scanSuggestions(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation suggestions failed:', err)
+    return null
+  })
+
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, agentes, routines })
 }

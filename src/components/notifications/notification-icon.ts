@@ -10,6 +10,7 @@ import {
   Undo2,
   UserPlus,
   Users,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -27,6 +28,7 @@ export const NOTIFICATION_ICON: Record<Notification["type"], LucideIcon> = {
   conversation_overdue: AlarmClock,
   conversation_returned: Undo2,
   radar: Radar,
+  automacao: Zap,
 };
 
 export function notificationIcon(type: Notification["type"]): LucideIcon {

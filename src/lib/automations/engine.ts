@@ -17,6 +17,9 @@ import type {
   CreateDealStepConfig,
   AssignConversationStepConfig,
   AgentHandoffStepConfig,
+  MoveDealStepConfig,
+  CreateTaskStepConfig,
+  NotifyMemberStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
@@ -30,6 +33,18 @@ import { renderTemplate, usesContactVariables } from './variables'
 import { transferirConversa, type TransferTarget } from '@/lib/atendimento/transferir'
 import { loadCompanyHours } from '@/lib/setup/store'
 import { inClockWindow, matchesBusinessHours } from './time-conditions'
+import { outsideServiceWindow, proactiveLimitReached } from '@/lib/agents/limites'
+import { resolveWhatsAppProvider } from '@/lib/channels/whatsapp-route'
+import { SEND_STEP_TYPES } from './validate'
+import {
+  EVENT_TRIGGERS,
+  MAX_PARK_MS,
+  loopGuardBlocks,
+  nextOpening,
+  proactiveFreeAt,
+  sendWindowOf,
+  stopsOnReply,
+} from './send-rules'
 
 // ------------------------------------------------------------
 // Public API
@@ -50,6 +65,14 @@ export interface AutomationContext {
   interactive_reply_id?: string
   /** The lead that arrived, for lead_received (origin, route, tags…). */
   lead?: LeadEventContext
+  /** Funnel events (093): the deal, its funnel and its stage. */
+  deal_id?: string
+  pipeline_id?: string
+  stage_id?: string
+  /** Agenda events (093): the appointment and its agenda. */
+  event_id?: string
+  calendar_id?: string
+  starts_at?: string
 }
 
 export interface DispatchInput {
@@ -117,8 +140,13 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
     }
     if (!automations || automations.length === 0) return
 
+    const guarded = EVENT_TRIGGERS.includes(input.triggerType) && !!input.contactId
     for (const automation of automations as Automation[]) {
       if (!triggerMatches(automation, input.context)) continue
+      if (guarded && (await recentRunsBlock(automation.id, input.contactId!))) {
+        console.warn('[automations] loop guard: skipped', automation.id, input.contactId)
+        continue
+      }
       try {
         await executeAutomation(automation, input)
       } catch (err) {
@@ -128,6 +156,18 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
   } catch (err) {
     console.error('[automations] dispatch failed:', err)
   }
+}
+
+/** Has this automation run for this contact too recently (send-rules.ts)? */
+async function recentRunsBlock(automationId: string, contactId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin()
+    .from('automation_logs')
+    .select('created_at')
+    .eq('automation_id', automationId)
+    .eq('contact_id', contactId)
+    .gte('created_at', new Date(Date.now() - 86_400_000).toISOString())
+  if (error) return false
+  return loopGuardBlocks(((data ?? []) as { created_at: string }[]).map((r) => r.created_at), new Date())
 }
 
 /**
@@ -177,17 +217,16 @@ export async function resumePendingExecution(pending: {
     return
   }
 
-  // A sequence set to stop when the customer replies (Fase 5): if they
-  // wrote since the run started, it ends here instead of going on.
+  // Set to stop when the customer replies (any trigger since 093; the
+  // follow-up by default): if they wrote since the run started, it
+  // ends here instead of going on.
   if (await customerRepliedSinceStart(automation as Automation, pending)) {
     await markPending(pending.id, 'done')
     await finalizeLog(pending.log_id, 'partial', 'Parada: o cliente respondeu.')
     return
   }
-  // A sequence also stops when the contact opted out meanwhile (066) —
-  // and so does a lead nurture started by lead_received.
+  // Every run stops when the contact opted out meanwhile (066).
   if (
-    ['manual', 'lead_received'].includes((automation as Automation).trigger_type) &&
     pending.contact_id &&
     (await contactOptedOut(db, (automation as Automation).account_id, pending.contact_id))
   ) {
@@ -206,6 +245,10 @@ export async function resumePendingExecution(pending: {
       startPosition: pending.next_step_position,
       logId: pending.log_id,
       triggerEvent: 'resumed_wait',
+      state: {},
+      // A run resumed inside a condition's branch carries on after the
+      // condition once the branch is done.
+      climb: true,
     })
     await markPending(pending.id, 'done')
   } catch (err) {
@@ -215,38 +258,60 @@ export async function resumePendingExecution(pending: {
 }
 
 /**
- * For a sequence with `stop_on_reply`: did the customer write since the
- * run started (its log's creation)? False for anything else, and when
- * it can't tell — a failed lookup never stops a run.
+ * For an automation set to stop on reply (send-rules.ts `stopsOnReply`):
+ * did the customer write since the run started (its log's creation)?
+ * False for anything else, and when it can't tell — a failed lookup
+ * never stops a run.
  */
 export async function customerRepliedSinceStart(
   automation: Automation,
   pending: { contact_id: string | null; log_id: string | null },
 ): Promise<boolean> {
-  const cfg = (automation.trigger_config ?? {}) as { stop_on_reply?: unknown }
-  if (automation.trigger_type !== 'manual' || cfg.stop_on_reply !== true) return false
+  if (!stopsOnReply(automation)) return false
   if (!pending.contact_id || !pending.log_id) return false
-  const db = supabaseAdmin()
+  const since = await runStartedAt(pending.log_id)
+  if (!since) return false
+  return contactWroteSince(automation.account_id, pending.contact_id, since, 'customer')
+}
+
+/** When the run behind this log started; null when it can't tell. */
+async function runStartedAt(logId: string): Promise<string | null> {
   try {
-    const { data: log } = await db
+    const { data: log } = await supabaseAdmin()
       .from('automation_logs')
       .select('created_at')
-      .eq('id', pending.log_id)
+      .eq('id', logId)
       .maybeSingle()
-    const since = (log as { created_at?: string } | null)?.created_at
-    if (!since) return false
+    return (log as { created_at?: string } | null)?.created_at ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Did the customer ('customer') or someone on the team ('agent') write
+ * in any of the contact's conversations after `since`?
+ */
+async function contactWroteSince(
+  accountId: string,
+  contactId: string,
+  since: string,
+  sender: 'customer' | 'agent',
+): Promise<boolean> {
+  const db = supabaseAdmin()
+  try {
     const { data: convs } = await db
       .from('conversations')
       .select('id')
-      .eq('account_id', automation.account_id)
-      .eq('contact_id', pending.contact_id)
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
     const ids = ((convs ?? []) as { id: string }[]).map((c) => c.id)
     if (ids.length === 0) return false
     const { count } = await db
       .from('messages')
       .select('id', { count: 'exact', head: true })
       .in('conversation_id', ids)
-      .eq('sender_type', 'customer')
+      .eq('sender_type', sender)
       .gt('created_at', since)
     return (count ?? 0) > 0
   } catch (err) {
@@ -297,6 +362,7 @@ async function executeAutomation(
     startPosition: 0,
     logId: log.id,
     triggerEvent: input.triggerType,
+    state: {},
   })
 
   // Atomic counter update via the SQL function from migration 007.
@@ -321,9 +387,42 @@ interface ExecuteArgs {
   startPosition: number
   logId: string | null
   triggerEvent: string
+  /** What this stretch of the run (start or resume, to the next wait) already knows. */
+  state: RunState
+  /**
+   * Set on a resume: when this scope is a condition's branch and it
+   * ends, the run carries on after the condition. Off in a normal run,
+   * where the scope that called the branch carries on by itself.
+   */
+  climb?: boolean
 }
 
-async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
+/**
+ * Facts read once per stretch of a run, shared by its send steps. A
+ * stretch ends at a wait: after it, everything is read again.
+ */
+interface RunState {
+  optedOut?: boolean
+  provider?: string | null
+  /**
+   * 'reply' when the customer's message is the conversation's last
+   * (we are answering), 'proactive' when ours is (we are writing to
+   * someone who has not answered) — the second counts in the
+   * 1-a-day / 3-a-week limit, once per stretch.
+   */
+  touch?: 'reply' | 'proactive'
+  touchRecorded?: boolean
+}
+
+type ScopeOutcome = 'done' | 'suspended' | 'failed'
+
+/** What the send rules say about one message (`sendGate`). */
+type Gate =
+  | { go: true; template?: SendTemplateStepConfig }
+  | { skip: string }
+  | { park: Date; why: string }
+
+async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
   const db = supabaseAdmin()
 
   const baseQuery = db
@@ -342,48 +441,27 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
 
   if (stepsErr) {
     await finalizeLog(args.logId, 'failed', stepsErr.message)
-    return
-  }
-  if (!steps || steps.length === 0) {
-    if (args.parentStepId === null && args.logId) {
-      await finalizeLog(args.logId, 'success', null)
-    }
-    return
+    return 'failed'
   }
 
   const results: AutomationLogStepResult[] = []
-  let status: 'success' | 'partial' | 'failed' = 'success'
+  let outcome: ScopeOutcome = 'done'
   let errorMessage: string | null = null
 
-  for (const step of steps as AutomationStep[]) {
+  for (const step of (steps ?? []) as AutomationStep[]) {
     // `wait` is the suspension point: enqueue and stop processing this
     // scope. The cron endpoint will pick it up later.
     if (step.step_type === 'wait') {
       const cfg = step.step_config as WaitStepConfig
-      const ms = waitMs(cfg)
-      await db.from('automation_pending_executions').insert({
-        automation_id: args.automation.id,
-        // Tenancy: account_id required NOT NULL post-017.
-        account_id: args.automation.account_id,
-        user_id: args.automation.user_id,
-        contact_id: args.contactId,
-        log_id: args.logId,
-        parent_step_id: args.parentStepId,
-        branch: args.branch,
-        next_step_position: step.position + 1,
-        context: args.context,
-        run_at: new Date(Date.now() + ms).toISOString(),
-        status: 'pending',
-      })
+      await park(args, step.position + 1, new Date(Date.now() + waitMs(cfg)))
       results.push({
         step_id: step.id,
         step_type: step.step_type,
         status: 'success',
         detail: `aguardando ${cfg.amount} ${cfg.unit}`,
       })
-      status = 'partial'
-      await appendResults(args.logId, results, status, errorMessage)
-      return
+      outcome = 'suspended'
+      break
     }
 
     try {
@@ -396,15 +474,40 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
           status: 'success',
           detail: `branch=${taken ? 'yes' : 'no'}`,
         })
-        // Recurse into the chosen branch at position 0 (children use their
-        // own ordering within the branch scope).
-        await executeStepsFrom({
+        // Written before the branch writes its own, so the log reads
+        // in order.
+        await appendResults(args.logId, results.splice(0), null, null)
+        // The branch runs at its own position 0; if it stops at a wait,
+        // so does this scope (the resume carries on after it).
+        const branchOutcome = await executeStepsFrom({
           ...args,
           parentStepId: step.id,
           branch: taken ? 'yes' : 'no',
           startPosition: 0,
-          logId: args.logId,
+          climb: false,
         })
+        if (branchOutcome !== 'done') {
+          outcome = branchOutcome
+          break
+        }
+        continue
+      }
+
+      if (SEND_STEP_TYPES.includes(step.step_type)) {
+        const gate = await sendGate(step, args)
+        if ('skip' in gate) {
+          results.push({ step_id: step.id, step_type: step.step_type, status: 'skipped', detail: gate.skip })
+          continue
+        }
+        if ('park' in gate) {
+          await park(args, step.position, gate.park)
+          results.push({ step_id: step.id, step_type: step.step_type, status: 'success', detail: gate.why })
+          outcome = 'suspended'
+          break
+        }
+        const detail = await runStep(step, args, gate.template)
+        results.push({ step_id: step.id, step_type: step.step_type, status: 'success', detail })
+        await recordProactiveTouch(args)
         continue
       }
 
@@ -423,27 +526,189 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
         status: 'failed',
         detail: msg,
       })
-      status = 'failed'
+      outcome = 'failed'
       errorMessage = msg
       break
     }
   }
 
-  if (args.parentStepId === null) {
+  // A resumed branch that finished: carry on after its condition, in
+  // the scope that holds it.
+  if (outcome === 'done' && args.parentStepId !== null && args.climb) {
+    await appendResults(args.logId, results, null, errorMessage)
+    const { data: parent } = await db
+      .from('automation_steps')
+      .select('parent_step_id, branch, position')
+      .eq('id', args.parentStepId)
+      .maybeSingle()
+    const p = parent as { parent_step_id: string | null; branch: 'yes' | 'no' | null; position: number } | null
+    if (!p) {
+      await finalizeLog(args.logId, 'success', null)
+      return 'done'
+    }
+    return executeStepsFrom({
+      ...args,
+      parentStepId: p.parent_step_id ?? null,
+      branch: p.branch ?? null,
+      startPosition: p.position + 1,
+      climb: true,
+    })
+  }
+
+  // The scope that started this stretch says how the run stands.
+  if (args.parentStepId === null || args.climb) {
+    const status = outcome === 'failed' ? 'failed' : outcome === 'suspended' ? 'partial' : 'success'
     await appendResults(args.logId, results, status, errorMessage)
   } else {
-    // Nested branch — just append results; parent scope decides final status.
+    // A branch of a running scope: the scope decides the status.
     await appendResults(args.logId, results, null, errorMessage)
   }
+  return outcome
 }
 
-async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string> {
+/** Leave the run to continue at `position` of this scope at `runAt`. */
+async function park(args: ExecuteArgs, position: number, runAt: Date): Promise<void> {
+  const { error } = await supabaseAdmin().from('automation_pending_executions').insert({
+    automation_id: args.automation.id,
+    // Tenancy: account_id required NOT NULL post-017.
+    account_id: args.automation.account_id,
+    user_id: args.automation.user_id,
+    contact_id: args.contactId,
+    log_id: args.logId,
+    parent_step_id: args.parentStepId,
+    branch: args.branch,
+    next_step_position: position,
+    context: args.context,
+    run_at: runAt.toISOString(),
+    status: 'pending',
+  })
+  if (error) throw new Error(`não consegui agendar a continuação: ${error.message}`)
+}
+
+const SKIP_OPTED_OUT = 'pulado: o contato pediu para não receber mensagens automáticas'
+const SKIP_WINDOW =
+  'pulado: fora da janela de 24 horas da API oficial, que só aceita modelo aprovado (escolha um modelo de reserva no passo)'
+
+/**
+ * The rules every automatic message follows, in order (send-rules.ts):
+ * opt-out, business hours, the per-customer limit, the 24-hour window.
+ * Skips are logged, never failures: the run goes on to its next step.
+ */
+async function sendGate(step: AutomationStep, args: ExecuteArgs): Promise<Gate> {
+  const { automation, contactId, state } = args
+  // runStep refuses a send without a contact, with its own message.
+  if (!contactId) return { go: true }
+  const db = supabaseAdmin()
+  const now = new Date()
+
+  if (state.optedOut === undefined) {
+    state.optedOut = await contactOptedOut(db, automation.account_id, contactId)
+  }
+  if (state.optedOut) return { skip: SKIP_OPTED_OUT }
+
+  if (sendWindowOf(automation) === 'business_hours') {
+    const { hours, timezone } = await loadCompanyHours(db, automation.account_id)
+    const opens = nextOpening(hours, timezone, now)
+    if (!opens) return { skip: 'pulado: o horário de atendimento nunca abre' }
+    if (opens.getTime() > now.getTime()) {
+      return { park: opens, why: `aguardando o horário de atendimento (${opens.toISOString()})` }
+    }
+  }
+
+  let conversationId: string | null = null
+  try {
+    conversationId = await resolveConversationId(args)
+  } catch {
+    // runStep says "o contato não tem conversa".
+    return { go: true }
+  }
+
+  if (state.touch === undefined) {
+    const { data } = await db
+      .from('messages')
+      .select('sender_type')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    const last = ((data ?? []) as { sender_type?: string }[])[0]
+    state.touch = last?.sender_type === 'customer' ? 'reply' : 'proactive'
+  }
+  if (state.touch === 'proactive' && !state.touchRecorded) {
+    const { data, error } = await db
+      .from('agent_proactive_sends')
+      .select('sent_at')
+      .eq('account_id', automation.account_id)
+      .eq('contact_id', contactId)
+      .gte('sent_at', new Date(now.getTime() - 7 * 86_400_000).toISOString())
+    const sent = error ? [] : ((data ?? []) as { sent_at: string }[]).map((r) => String(r.sent_at))
+    if (proactiveLimitReached(sent, now)) {
+      const free = proactiveFreeAt(sent, now)
+      if (free.getTime() - now.getTime() > MAX_PARK_MS) {
+        return { skip: 'pulado: o cliente já recebeu o limite de mensagens automáticas desta semana' }
+      }
+      return {
+        park: free,
+        why: 'aguardando o limite por cliente (1 mensagem automática por dia, 3 por semana)',
+      }
+    }
+  }
+
+  if (step.step_type !== 'send_template') {
+    if (state.provider === undefined) {
+      state.provider = await resolveWhatsAppProvider(db, automation.account_id).catch(() => null)
+    }
+    if (state.provider === 'meta') {
+      const { data } = await db
+        .from('messages')
+        .select('created_at')
+        .eq('conversation_id', conversationId)
+        .eq('sender_type', 'customer')
+        .order('created_at', { ascending: false })
+        .limit(1)
+      const lastCustomer = ((data ?? []) as { created_at?: string }[])[0]?.created_at ?? null
+      if (outsideServiceWindow(lastCustomer, now)) {
+        const fallback =
+          step.step_type === 'send_message'
+            ? (step.step_config as SendMessageStepConfig).fallback_template
+            : undefined
+        if (fallback?.template_name) return { go: true, template: fallback }
+        return { skip: SKIP_WINDOW }
+      }
+    }
+  }
+
+  return { go: true }
+}
+
+/** A proactive stretch that sent something counts once in the limit. */
+async function recordProactiveTouch(args: ExecuteArgs): Promise<void> {
+  const { state } = args
+  if (state.touch !== 'proactive' || state.touchRecorded || !args.contactId) return
+  state.touchRecorded = true
+  const { error } = await supabaseAdmin().from('agent_proactive_sends').insert({
+    account_id: args.automation.account_id,
+    contact_id: args.contactId,
+    automation_id: args.automation.id,
+  })
+  if (error) console.error('[automations] could not count the proactive send:', error.message)
+}
+
+async function runStep(
+  step: AutomationStep,
+  args: ExecuteArgs,
+  /** Past the 24-hour window: the approved template that goes instead. */
+  fallback?: SendTemplateStepConfig,
+): Promise<string> {
   const db = supabaseAdmin()
 
   switch (step.step_type) {
     case 'send_message': {
       const cfg = step.step_config as SendMessageStepConfig
       if (!args.contactId) throw new Error('Enviar mensagem precisa de um contato')
+      if (fallback) {
+        const id = await sendTemplate(fallback, args)
+        return `fora da janela de 24h: modelo de reserva "${fallback.template_name}" enviado (${id})`
+      }
       const text = await interpolate(cfg.text, args, { closeGaps: true })
       if (!text.trim()) throw new Error('Enviar mensagem está sem texto')
       const conversationId = await resolveConversationId(args)
@@ -480,36 +745,8 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'send_template': {
       const cfg = step.step_config as SendTemplateStepConfig
       if (!args.contactId) throw new Error('Enviar modelo precisa de um contato')
-      if (!cfg.template_name) throw new Error('Enviar modelo precisa do nome do modelo')
-      const conversationId = await resolveConversationId(args)
-      // Meta templates use positional {{1}}, {{2}}, … placeholders, so
-      // we MUST emit params in strict numeric order. Lexicographic sort
-      // of "1", "2", …, "10" yields "1", "10", "2", … which silently
-      // scrambles every template with ≥10 variables.
-      const params = cfg.variables
-        ? Object.keys(cfg.variables)
-            .sort((a, b) => {
-              const na = Number(a)
-              const nb = Number(b)
-              const aNum = Number.isFinite(na)
-              const bNum = Number.isFinite(nb)
-              if (aNum && bNum) return na - nb
-              if (aNum) return -1
-              if (bNum) return 1
-              return a.localeCompare(b)
-            })
-            .map((k) => String(cfg.variables![k]))
-        : []
-      const { whatsapp_message_id } = await engineSendTemplate({
-        accountId: args.automation.account_id,
-        userId: args.automation.user_id,
-        conversationId,
-        contactId: args.contactId,
-        templateName: cfg.template_name,
-        language: cfg.language,
-        params,
-      })
-      return `template sent via Meta (${whatsapp_message_id})`
+      const id = await sendTemplate(cfg, args)
+      return `template sent via Meta (${id})`
     }
 
     case 'add_tag': {
@@ -770,9 +1007,199 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       return task ? `passado ao agente (${role})` : 'já estava na fila do agente'
     }
 
+    case 'move_deal': {
+      const cfg = step.step_config as MoveDealStepConfig
+      if (!cfg.pipeline_id || !cfg.stage_id) throw new Error('Mover negócio precisa do funil e da etapa')
+      if (!args.contactId) throw new Error('Mover negócio precisa de um contato')
+      const accountId = args.automation.account_id
+      // The service role bypasses RLS: the funnel must be this CRM's and
+      // the stage that funnel's.
+      const { data: pipe } = await db
+        .from('pipelines')
+        .select('id')
+        .eq('id', cfg.pipeline_id)
+        .eq('account_id', accountId)
+        .maybeSingle()
+      const { data: stage } = await db
+        .from('pipeline_stages')
+        .select('id')
+        .eq('id', cfg.stage_id)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .maybeSingle()
+      if (!pipe || !stage) throw new Error('Mover negócio: o funil ou a etapa não existe mais neste CRM')
+      const { data: deals, error: dealsErr } = await db
+        .from('deals')
+        .select('id, stage_id')
+        .eq('account_id', accountId)
+        .eq('contact_id', args.contactId)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .eq('status', 'open')
+        .order('updated_at', { ascending: false })
+        .limit(5)
+      if (dealsErr) throw new Error(`falha ao buscar os negócios do contato: ${dealsErr.message}`)
+      const open = (deals ?? []) as { id: string; stage_id: string }[]
+      // The deal that set the automation off, when it is in this funnel.
+      const deal = open.find((d) => d.id === args.context.deal_id) ?? open[0]
+      if (!deal) return 'o contato não tem negócio aberto neste funil'
+      if (deal.stage_id === cfg.stage_id) return 'o negócio já estava nesta etapa'
+      const { error } = await db
+        .from('deals')
+        .update({ stage_id: cfg.stage_id, updated_at: new Date().toISOString() })
+        .eq('id', deal.id)
+        .eq('account_id', accountId)
+      if (error) throw new Error(`não consegui mover o negócio: ${error.message}`)
+      return `negócio ${deal.id} movido`
+    }
+
+    case 'create_task': {
+      const cfg = step.step_config as CreateTaskStepConfig
+      if (!args.contactId) throw new Error('Criar tarefa precisa de um contato')
+      const title = (await interpolate(cfg.title ?? '', args, { closeGaps: true })).trim().slice(0, 200)
+      if (!title) throw new Error('Criar tarefa está sem título')
+      const accountId = args.automation.account_id
+      let assignee: string | null = null
+      if (cfg.assignee === 'specific') {
+        assignee = (await membersAmong(accountId, cfg.user_id ? [cfg.user_id] : []))[0] ?? null
+        if (!assignee) throw new Error('Criar tarefa: a pessoa escolhida não é mais da equipe')
+      } else {
+        assignee = (await conversationOwner(args)) ?? (await accountOwner(accountId))
+      }
+      const days = Number.isFinite(Number(cfg.due_in_days)) ? Math.max(0, Math.round(Number(cfg.due_in_days))) : 0
+      const { error } = await db.from('contact_tasks').insert({
+        account_id: accountId,
+        contact_id: args.contactId,
+        title,
+        due_at: new Date(Date.now() + days * 86_400_000).toISOString(),
+        assigned_to: assignee,
+        created_by: args.automation.user_id,
+      })
+      if (error) throw new Error(`não consegui criar a tarefa: ${error.message}`)
+      return `tarefa criada${assignee ? ` para ${assignee}` : ''}`
+    }
+
+    case 'notify_member': {
+      const cfg = step.step_config as NotifyMemberStepConfig
+      const text = (await interpolate(cfg.text ?? '', args, { closeGaps: true })).trim().slice(0, 200)
+      if (!text) throw new Error('Avisar alguém está sem texto')
+      const accountId = args.automation.account_id
+      let recipients: string[] = []
+      if (cfg.target === 'specific') {
+        recipients = await membersAmong(accountId, cfg.user_id ? [cfg.user_id] : [])
+        if (recipients.length === 0) throw new Error('Avisar alguém: a pessoa escolhida não é mais da equipe')
+      } else if (cfg.target === 'conversation_owner') {
+        const owner = await conversationOwner(args)
+        recipients = owner ? [owner] : await accountAdmins(accountId)
+      } else {
+        recipients = await accountAdmins(accountId)
+      }
+      if (recipients.length === 0) return 'ninguém para avisar'
+      let conversationId: string | null = null
+      try {
+        conversationId = args.contactId ? await resolveConversationId(args) : null
+      } catch {
+        conversationId = null
+      }
+      const { error } = await db.from('notifications').insert(
+        recipients.map((userId) => ({
+          account_id: accountId,
+          user_id: userId,
+          type: 'automacao',
+          conversation_id: conversationId,
+          contact_id: args.contactId,
+          title: text,
+          body: `Automação: ${args.automation.name}`,
+        })),
+      )
+      if (error) throw new Error(`não consegui avisar: ${error.message}`)
+      return `aviso para ${recipients.length} ${recipients.length === 1 ? 'pessoa' : 'pessoas'}`
+    }
+
     default:
       return `unknown step: ${step.step_type}`
   }
+}
+
+/** Send an approved template (API oficial) to the run's contact; its Meta id. */
+async function sendTemplate(cfg: SendTemplateStepConfig, args: ExecuteArgs): Promise<string> {
+  if (!args.contactId) throw new Error('Enviar modelo precisa de um contato')
+  if (!cfg.template_name) throw new Error('Enviar modelo precisa do nome do modelo')
+  const conversationId = await resolveConversationId(args)
+  // Meta templates use positional {{1}}, {{2}}, … placeholders, so
+  // we MUST emit params in strict numeric order. Lexicographic sort
+  // of "1", "2", …, "10" yields "1", "10", "2", … which silently
+  // scrambles every template with ≥10 variables.
+  const params = cfg.variables
+    ? Object.keys(cfg.variables)
+        .sort((a, b) => {
+          const na = Number(a)
+          const nb = Number(b)
+          const aNum = Number.isFinite(na)
+          const bNum = Number.isFinite(nb)
+          if (aNum && bNum) return na - nb
+          if (aNum) return -1
+          if (bNum) return 1
+          return a.localeCompare(b)
+        })
+        .map((k) => String(cfg.variables![k]))
+    : []
+  const { whatsapp_message_id } = await engineSendTemplate({
+    accountId: args.automation.account_id,
+    userId: args.automation.user_id,
+    conversationId,
+    contactId: args.contactId,
+    templateName: cfg.template_name,
+    language: cfg.language,
+    params,
+  })
+  return whatsapp_message_id
+}
+
+/** Of these user ids, the ones on this CRM's team. */
+async function membersAmong(accountId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return []
+  const { data } = await supabaseAdmin()
+    .from('account_members')
+    .select('user_id')
+    .eq('account_id', accountId)
+    .in('user_id', userIds)
+  return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id)
+}
+
+/** The CRM's owner and admins. */
+async function accountAdmins(accountId: string): Promise<string[]> {
+  const { data } = await supabaseAdmin()
+    .from('account_members')
+    .select('user_id, role')
+    .eq('account_id', accountId)
+    .in('role', ['owner', 'admin'])
+  return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id)
+}
+
+async function accountOwner(accountId: string): Promise<string | null> {
+  const { data } = await supabaseAdmin()
+    .from('accounts')
+    .select('owner_user_id')
+    .eq('id', accountId)
+    .maybeSingle()
+  return ((data as { owner_user_id?: string | null } | null)?.owner_user_id as string | undefined) ?? null
+}
+
+/** Who has the run's conversation now, if anyone. */
+async function conversationOwner(args: ExecuteArgs): Promise<string | null> {
+  if (!args.contactId) return null
+  let conversationId: string
+  try {
+    conversationId = await resolveConversationId(args)
+  } catch {
+    return null
+  }
+  const { data } = await supabaseAdmin()
+    .from('conversations')
+    .select('assigned_agent_id')
+    .eq('id', conversationId)
+    .eq('account_id', args.automation.account_id)
+    .maybeSingle()
+  return ((data as { assigned_agent_id?: string | null } | null)?.assigned_agent_id as string | undefined) ?? null
 }
 
 // ------------------------------------------------------------
@@ -790,15 +1217,21 @@ async function resolveConversationId(args: ExecuteArgs): Promise<string> {
   const fromCtx = args.context.conversation_id
   if (fromCtx) return fromCtx
   if (!args.contactId) throw new Error('não consegui achar a conversa: sem contato')
+  // WhatsApp first (the automations write there), then the most recent.
   const { data, error } = await supabaseAdmin()
     .from('conversations')
-    .select('id')
+    .select('id, channel')
     .eq('account_id', args.automation.account_id)
     .eq('contact_id', args.contactId)
-    .maybeSingle()
+    .order('last_message_at', { ascending: false, nullsFirst: false })
+    .limit(5)
   if (error) throw new Error(`falha ao buscar a conversa: ${error.message}`)
-  if (!data?.id) throw new Error('o contato não tem conversa')
-  return data.id as string
+  const rows = (data ?? []) as { id: string; channel?: string | null }[]
+  const pick = rows.find((r) => (r.channel ?? 'whatsapp') === 'whatsapp') ?? rows[0]
+  if (!pick?.id) throw new Error('o contato não tem conversa')
+  // Kept for the run's next steps (and its resume, through the context).
+  args.context.conversation_id = pick.id
+  return pick.id
 }
 
 export function triggerMatches(automation: Automation, ctx: AutomationContext | undefined): boolean {
@@ -831,7 +1264,27 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
     return leadMatchesTrigger(automation.trigger_config, ctx?.lead)
   }
 
-  return true
+  // Events from the database (093): an empty filter matches any.
+  const cfg = (automation.trigger_config ?? {}) as Record<string, unknown>
+  const same = (key: string, value: unknown) => {
+    const want = typeof cfg[key] === 'string' ? (cfg[key] as string) : ''
+    return !want || want === value
+  }
+  switch (automation.trigger_type) {
+    case 'tag_added':
+      // Before 093 nothing fired it; an automation without a tag never matches.
+      return typeof cfg.tag_id === 'string' && !!cfg.tag_id && cfg.tag_id === ctx?.tag_id
+    case 'deal_stage_entered':
+      return !!cfg.stage_id && same('stage_id', ctx?.stage_id) && same('pipeline_id', ctx?.pipeline_id)
+    case 'deal_won':
+    case 'deal_lost':
+      return same('pipeline_id', ctx?.pipeline_id)
+    case 'appointment_booked':
+    case 'appointment_no_show':
+      return same('calendar_id', ctx?.calendar_id)
+    default:
+      return true
+  }
 }
 
 async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): Promise<boolean> {
@@ -878,6 +1331,20 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       // in the welcome (account_setup, 084).
       const { hours, timezone } = await loadCompanyHours(db, args.automation.account_id)
       return matchesBusinessHours(cfg.operand, hours, timezone, new Date())
+    }
+    case 'customer_replied':
+    case 'team_replied': {
+      // Since this run started (its log). operand "no" asks the opposite.
+      if (!args.contactId || !args.logId) return false
+      const since = await runStartedAt(args.logId)
+      if (!since) return false
+      const wrote = await contactWroteSince(
+        args.automation.account_id,
+        args.contactId,
+        since,
+        cfg.subject === 'customer_replied' ? 'customer' : 'agent',
+      )
+      return cfg.operand === 'no' ? !wrote : wrote
     }
     default:
       return false
