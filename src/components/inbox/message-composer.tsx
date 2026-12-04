@@ -5,6 +5,7 @@ import {
   useRef,
   useCallback,
   useEffect,
+  useMemo,
   KeyboardEvent,
 } from "react";
 import {
@@ -54,7 +55,9 @@ import {
 } from "@/components/interactive/interactive-builder";
 import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
-import { QuickReplyPicker } from "./quick-reply-picker";
+import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
+import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
+import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
 /** Media content types an agent can send from the composer. */
@@ -161,6 +164,12 @@ export function MessageComposer({
     useState<InteractiveMessagePayload>(blankButtonsPayload);
   const [savingQuickReply, setSavingQuickReply] = useState(false);
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
+  // "/" at the start of the box searches the quick replies (as in
+  // WhatsApp Business); Esc closes the list for this "/…".
+  const [slashClosed, setSlashClosed] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  // The keyboard help, also on ⌘/ / Ctrl+/.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Media attachment state. `draft` holds an uploaded-but-not-yet-sent
   // attachment; `busy` covers the upload/transcode window.
@@ -243,19 +252,13 @@ export function MessageComposer({
     }
   }, [text, sending, sessionExpired, onSend, replyTo?.id]);
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSend();
-      }
-    },
-    [handleSend]
-  );
-
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      setText(e.target.value);
+      const value = e.target.value;
+      setText(value);
+      // A new "/…" opens the list again; a new search starts at the top.
+      if (!value.startsWith("/")) setSlashClosed(false);
+      setSlashIndex(0);
       adjustHeight();
     },
     [adjustHeight]
@@ -406,6 +409,74 @@ export function MessageComposer({
     },
     [openInteractiveBuilder, adjustHeight, quickReplyContact, removeStaged],
   );
+
+  // ---- "/" quick replies and keys ------------------------------------
+
+  const slash = slashClosed || inputsDisabled ? null : slashQuery(text);
+  const { items: quickReplies, loading: quickRepliesLoading } = useQuickReplyList(slash !== null);
+  const slashMatches = useMemo(
+    () => (slash === null ? [] : matchQuickReplies(quickReplies, slash)),
+    [slash, quickReplies],
+  );
+  const slashHighlight = Math.min(slashIndex, Math.max(0, slashMatches.length - 1));
+
+  const pickSlash = useCallback(
+    (qr: QuickReply) => {
+      // The "/…" search goes; the reply takes its place.
+      setText("");
+      setSlashClosed(false);
+      setSlashIndex(0);
+      handlePickQuickReply(qr);
+    },
+    [handlePickQuickReply],
+  );
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (slash !== null) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          setSlashIndex(moveHighlight(slashHighlight, e.key === "ArrowDown" ? 1 : -1, slashMatches.length));
+          return;
+        }
+        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+          // With the list open, Enter never sends "/…" to the customer:
+          // it picks the highlighted reply, or waits for Esc.
+          if (e.key === "Enter" || slashMatches.length > 0) e.preventDefault();
+          const qr = slashMatches[slashHighlight];
+          if (qr) pickSlash(qr);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setSlashClosed(true);
+          return;
+        }
+      }
+      if (e.key === "Escape" && replyTo && onClearReply) {
+        e.preventDefault();
+        onClearReply();
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    },
+    [slash, slashHighlight, slashMatches, pickSlash, replyTo, onClearReply, handleSend]
+  );
+
+  // ⌘/ (Ctrl+/ on Windows) opens the shortcuts from anywhere in the inbox.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "/") {
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Upload a captured file to chat-media and stage it as a draft.
   const stageUpload = useCallback(
@@ -655,7 +726,18 @@ export function MessageComposer({
           </Button>
         </div>
       ) : (
-        <div className="flex items-end gap-2">
+        <div className="relative flex items-end gap-2">
+          {slash !== null && (
+            <SlashQuickReplies
+              query={slash}
+              items={slashMatches}
+              total={quickReplies.length}
+              loading={quickRepliesLoading}
+              highlight={slashHighlight}
+              onHighlight={setSlashIndex}
+              onPick={pickSlash}
+            />
+          )}
           {/* Attach menu — photo / video / document / voice. */}
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -793,9 +875,12 @@ export function MessageComposer({
           `items-end` buttons below the textarea. Indented to line up
           under the textarea left edge. */}
       {!draft && !recording && (
-        <p className="mt-1 pl-[5.5rem] text-[10px] text-muted-foreground">
-          {t("draftHint")}
-        </p>
+        <div className="mt-1 flex items-start justify-between gap-3">
+          <p className="pl-[5.5rem] text-[10px] text-muted-foreground">
+            {t("draftHint")}
+          </p>
+          <ConversationShortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        </div>
       )}
 
       {/* Interactive-message builder dialog. */}

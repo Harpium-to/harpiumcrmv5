@@ -23,22 +23,16 @@ interface QuickReplyPickerProps {
 }
 
 /**
- * Lists the account's saved quick replies for insertion into the
- * composer. Text snippets fill the textarea; interactive snippets open
- * the builder pre-filled; a file is staged as an attachment (handled by
- * the caller's `onPick`).
+ * The account's quick replies, fetched each time `enabled` turns on, so
+ * one saved a minute ago is already there. Shared by the picker and the
+ * "/" search in the composer.
  */
-export function QuickReplyPicker({
-  open,
-  onOpenChange,
-  onPick,
-}: QuickReplyPickerProps) {
-  const t = useTranslations("Inbox.composer");
+export function useQuickReplyList(enabled: boolean) {
   const [items, setItems] = useState<QuickReply[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!enabled) return;
     let cancelled = false;
     setLoading(true);
     void (async () => {
@@ -55,7 +49,56 @@ export function QuickReplyPicker({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [enabled]);
+
+  return { items, loading };
+}
+
+/** One quick reply: its kind's icon, name and a line of what it says. */
+export function QuickReplyLine({ qr }: { qr: QuickReply }) {
+  return (
+    <>
+      {qr.kind === "interactive" ? (
+        <Zap className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+      ) : qr.kind === "media" && qr.media_kind ? (
+        (() => {
+          const Icon = MEDIA_ICONS[qr.media_kind];
+          return <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />;
+        })()
+      ) : (
+        <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">
+          {qr.title}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {qr.kind === "interactive" && qr.interactive_payload
+            ? interactivePayloadPreviewText(qr.interactive_payload)
+            : qr.kind === "media" && qr.media_kind
+              ? [QUICK_REPLY_MEDIA_LABELS[qr.media_kind], qr.content_text || qr.media_filename]
+                  .filter(Boolean)
+                  .join(" · ")
+              : qr.content_text}
+        </span>
+      </span>
+    </>
+  );
+}
+
+/**
+ * Lists the account's saved quick replies for insertion into the
+ * composer. Text snippets fill the textarea; interactive snippets open
+ * the builder pre-filled; a file is staged as an attachment (handled by
+ * the caller's `onPick`).
+ */
+export function QuickReplyPicker({
+  open,
+  onOpenChange,
+  onPick,
+}: QuickReplyPickerProps) {
+  const t = useTranslations("Inbox.composer");
+  const { items, loading } = useQuickReplyList(open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -81,30 +124,7 @@ export function QuickReplyPicker({
                     onClick={() => onPick(qr)}
                     className="flex w-full items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-left hover:border-primary/50 hover:bg-muted"
                   >
-                    {qr.kind === "interactive" ? (
-                      <Zap className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    ) : qr.kind === "media" && qr.media_kind ? (
-                      (() => {
-                        const Icon = MEDIA_ICONS[qr.media_kind];
-                        return <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />;
-                      })()
-                    ) : (
-                      <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-foreground">
-                        {qr.title}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {qr.kind === "interactive" && qr.interactive_payload
-                          ? interactivePayloadPreviewText(qr.interactive_payload)
-                          : qr.kind === "media" && qr.media_kind
-                            ? [QUICK_REPLY_MEDIA_LABELS[qr.media_kind], qr.content_text || qr.media_filename]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : qr.content_text}
-                      </span>
-                    </span>
+                    <QuickReplyLine qr={qr} />
                   </button>
                 </li>
               ))}
