@@ -13,6 +13,7 @@ import { sweepQuizVisits } from '@/lib/quiz/sweep'
 import { processRoutines } from '@/lib/assistente/routines'
 import { processarAtendimento } from '@/lib/atendimento/chegada'
 import { processarRadar } from '@/lib/radar'
+import { processarCustos } from '@/lib/custos'
 import { processarAgentes } from '@/lib/agents/motor'
 import { sweepPendingReplies } from '@/lib/ai/pending-replies'
 import { claimReply } from '@/lib/ai/auto-reply'
@@ -31,6 +32,11 @@ export const maxDuration = 60
 const ROUTINES_DEADLINE_MS = 25_000
 /** The Radar's share of the tick (the rest is the routines'). */
 const RADAR_BUDGET_MS = 8_000
+/**
+ * Costs (lote B): the dollar, Meta's cost report and the budgets,
+ * counted from the start of the request. Mostly nothing is due.
+ */
+const CUSTOS_DEADLINE_MS = 12_000
 /**
  * The automations' events and look-back triggers (093), counted from
  * the start of the request: after the waits that came due, before the
@@ -106,6 +112,8 @@ export async function GET(request: Request) {
     return null
   })
 
+  const custos = await processarCustos(admin, { deadline: startedAt + CUSTOS_DEADLINE_MS })
+
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')
@@ -163,5 +171,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, custos, agentes, routines })
 }

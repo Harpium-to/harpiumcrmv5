@@ -2,7 +2,10 @@
 
 Escrito em 3/12/2026. **Aprovado em 3/12/2026, inteiro, com as propostas das 11 decisões.**
 
-**Andamento:** lote A (A1 a A5) feito em 3/12/2026, na branch `feat/automacoes-faceis`, com a migration 093. Ainda não está no ar: falta aplicar a 093 (depois da 091 e da 092 do PR #66) e fazer o merge, com o seu OK. Lotes B e C não começaram.
+**Andamento:**
+- Lote A (A1 a A5) feito em 3/12/2026, na branch `feat/automacoes-faceis`, com a migration 093.
+- Lote B (B1 a B3) feito em 4/12/2026, na branch `feat/custos` (parte da do lote A), com a migration 094.
+- Nada disso está no ar: falta aplicar 091, 092, 093 e 094, nessa ordem, e fazer os merges, com o seu OK. O lote C não começou.
 
 ## O que foi pedido
 
@@ -284,8 +287,7 @@ Ordem proposta: lote A (automações), depois lote B (custos), depois lote C com
 A 091 e a 092 (PR #66) ainda não estão em produção. As deste plano começam na 093, e cada uma entra com a sua fase:
 
 - **A2 a A5 (feito, migration 093):** fila de eventos das automações, gatilhos que olham para trás (cliente sem responder, negócio parado, data chegando) com a marca de "já tratado", limite de mensagens por contato somando automações e agentes, tabela de sugestões e a varredura semanal, resultados de cada automação, aviso "automação" e a origem da etiqueta (`contact_tags.via`).
-- **B1 e B3:** colunas novas no registro de uso de IA (origem, agente, cache, valor), tabela de preços, cotação e orçamento.
-- **B2:** custo diário do WhatsApp por categoria e o registro de cobrança por mensagem.
+- **B1 a B3 (feito, migration 094):** colunas novas no registro de uso de IA (origem, agente, cache, valor), tabela de preços da IA e do WhatsApp, cotação do dólar, aviso de cobrança de cada mensagem e de quem a enviou, relatório de custos da Meta por dia, orçamento, categoria anterior do modelo, funções de soma e o aviso "custos".
 - **C1, C2, C5, C7:** tarefas ligadas a negócio e conversa; estado da conversa por pessoa (adiada, fixada, não lida) e notas internas; motivo de perda e data de entrada na etapa; texto do áudio.
 
 ## Decisões (todas aprovadas como propostas, em 3/12/2026)

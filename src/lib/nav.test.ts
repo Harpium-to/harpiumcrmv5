@@ -97,3 +97,15 @@ describe("agents sections", () => {
     }
   });
 });
+
+describe('sectionsFor', () => {
+  it('shows the Custos tab to owner and admin only, and no track to the rest', async () => {
+    const { sectionsFor } = await import('./nav')
+    expect(sectionsFor('/relatorios', 'admin')?.map((s) => s.value)).toEqual(['overview', 'custos'])
+    expect(sectionsFor('/relatorios', 'owner')?.map((s) => s.value)).toEqual(['overview', 'custos'])
+    expect(sectionsFor('/relatorios', 'agent')).toBeUndefined()
+    expect(sectionsFor('/relatorios', null)).toBeUndefined()
+    expect(sectionsFor('/agents', 'viewer')?.length).toBe(7)
+    expect(sectionsFor('/inbox', 'owner')).toBeUndefined()
+  })
+})

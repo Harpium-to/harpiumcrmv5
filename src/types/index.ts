@@ -429,7 +429,10 @@ export type NotificationType =
   /** Radar: new alerts, or the week's digest (080). */
   | 'radar'
   /** An automation's "avisar alguém" step, or a suggestion (093). */
-  | 'automacao';
+  | 'automacao'
+  /** Custos: the month's budget at 80% / 100%, or Meta moved a template
+   *  to another category (094). */
+  | 'custos';
 
 export interface Notification {
   id: string;

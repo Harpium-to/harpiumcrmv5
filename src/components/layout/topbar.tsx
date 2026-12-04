@@ -8,7 +8,7 @@ import { LifeBuoy, LogOut, Menu, Puzzle, Settings as SettingsIcon, User, Wrench 
 
 import { useAuth } from "@/hooks/use-auth";
 import { useBrand } from "@/hooks/use-brand";
-import { activeNavItem, NAV_SECTIONS } from "@/lib/nav";
+import { activeNavItem, sectionsFor } from "@/lib/nav";
 import { AgentPulseChip } from "@/components/agents/agent-pulse-chip";
 import { SetupChip } from "@/components/setup/setup-chip";
 import { ModeToggle } from "@/components/layout/mode-toggle";
@@ -45,11 +45,11 @@ export function TopBar({ onOpenNav }: TopBarProps) {
   const t = useTranslations("Sidebar");
   const tb = useTranslations("TopBar");
   const pathname = usePathname();
-  const { profile, account, signOut } = useAuth();
+  const { profile, account, accountRole, signOut } = useAuth();
   const brand = useBrand();
 
   const current = activeNavItem(pathname);
-  const sections = current ? NAV_SECTIONS[current.href] : undefined;
+  const sections = current ? sectionsFor(current.href, accountRole) : undefined;
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
