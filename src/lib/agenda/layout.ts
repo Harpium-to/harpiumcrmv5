@@ -66,8 +66,17 @@ export interface Laned<T> {
  * Side by side for whatever overlaps. Items that overlap, directly or
  * through a chain, form a group; each takes the leftmost lane free at
  * its start, and the whole group shares the width.
+ *
+ * `minLanes` (an agenda with several spots, 092): a group is never
+ * split in fewer lanes than that, so one student of three takes a third
+ * of the column and the free spots show as free space. A group made
+ * only of `full` items (a block, which takes every spot) keeps the
+ * whole width.
  */
-export function assignLanes<T extends { start: number; end: number }>(items: T[]): Laned<T>[] {
+export function assignLanes<T extends { start: number; end: number; full?: boolean }>(
+  items: T[],
+  minLanes = 1,
+): Laned<T>[] {
   const sorted = [...items].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start))
   const out: Laned<T>[] = []
   let group: Laned<T>[] = []
@@ -75,7 +84,9 @@ export function assignLanes<T extends { start: number; end: number }>(items: T[]
   let groupEnd = -Infinity
 
   const close = () => {
-    for (const placed of group) placed.lanes = laneEnds.length
+    const wide = group.every((placed) => placed.item.full)
+    const lanes = wide ? laneEnds.length : Math.max(laneEnds.length, minLanes)
+    for (const placed of group) placed.lanes = lanes
     out.push(...group)
     group = []
     laneEnds = []
@@ -95,6 +106,79 @@ export function assignLanes<T extends { start: number; end: number }>(items: T[]
   }
   if (group.length > 0) close()
   return out
+}
+
+/**
+ * Beyond this many spots the lanes stop being one per spot: ten lanes
+ * of a class would be too thin to read a name, so the cards share the
+ * width among those actually there, and the "N de M" says the rest.
+ */
+export const MAX_SPOT_LANES = 4
+
+/** The lanes an agenda with `capacity` spots keeps (1 for a one-spot agenda). */
+export function spotLanes(capacity: number | null | undefined): number {
+  return Math.min(MAX_SPOT_LANES, Math.max(1, Math.floor(capacity ?? 1)))
+}
+
+/** A grid column's least width, in rem: wider with more spots side by side. */
+export const COLUMN_REM = 8.5
+const SPOT_LANE_REM = 3.5
+
+export function columnRem(capacity: number | null | undefined): number {
+  const lanes = spotLanes(capacity)
+  return lanes > 1 ? Math.max(COLUMN_REM, lanes * SPOT_LANE_REM) : COLUMN_REM
+}
+
+export interface SpotBadge {
+  /** Where the busy stretch starts (the badge sits at its top). */
+  start: number
+  /** The most people there at once in it, never above the capacity. */
+  used: number
+  /** No spot left at its busiest moment (or a block takes them all). */
+  full: boolean
+}
+
+/**
+ * "2 de 3" / "lotado" for an agenda with several spots: one per busy
+ * stretch (items that overlap, directly or through a chain), counting
+ * the most there at the same time. Only stretches with an appointment
+ * get one; a block on its own already says "Bloqueado". Give it what
+ * holds a spot (cancelled ones left out); `full` marks a block.
+ */
+export function spotBadges(
+  items: { start: number; end: number; full?: boolean }[],
+  capacity: number,
+): SpotBadge[] {
+  const cap = Math.max(1, Math.floor(capacity || 1))
+  const sorted = [...items].filter((i) => i.end > i.start).sort((a, b) => a.start - b.start)
+  const badges: SpotBadge[] = []
+  let group: typeof sorted = []
+  let groupEnd = -Infinity
+
+  const close = () => {
+    if (group.length === 0) return
+    const start = group[0].start
+    const hasAppointment = group.some((i) => !i.full)
+    if (hasAppointment) {
+      // The count only rises where someone starts.
+      let peak = 0
+      for (const { start: at } of group) {
+        const there = group.filter((i) => i.start <= at && i.end > at).length
+        if (there > peak) peak = there
+      }
+      const full = group.some((i) => i.full) || peak >= cap
+      badges.push({ start, used: Math.min(peak, cap), full })
+    }
+    group = []
+  }
+
+  for (const item of sorted) {
+    if (item.start >= groupEnd) close()
+    group.push(item)
+    groupEnd = group.length === 1 ? item.end : Math.max(groupEnd, item.end)
+  }
+  close()
+  return badges
 }
 
 /**

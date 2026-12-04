@@ -21,7 +21,10 @@ interface PublicAgenda {
   slotMinutes: number;
   timezone: string;
   autoConfirm: boolean;
-  slots: { day: string; start: string }[];
+  /** How many people per time (092); absent before it. */
+  capacity?: number;
+  /** `spots`: places still open, on an agenda that takes more than one. */
+  slots: { day: string; start: string; spots?: number }[];
 }
 
 type Booked = { status: 'booked' | 'pending'; start: string };
@@ -38,6 +41,22 @@ export function groupByDay(slots: PublicAgenda['slots']): { day: string; starts:
     else groups.push({ day: slot.day, starts: [slot.start] });
   }
   return groups;
+}
+
+/** "2 vagas" / "última vaga" (092), on an agenda that takes more than one. */
+export function spotsText(spots: number | undefined): string | null {
+  if (spots === undefined || spots < 1) return null;
+  return spots === 1 ? 'última vaga' : `${spots} vagas`;
+}
+
+function SpotsLeft({ spots }: { spots: number | undefined }) {
+  const text = spotsText(spots);
+  if (!text) return null;
+  return (
+    <span className={spots === 1 ? 'ml-1.5 text-amber-400' : 'ml-1.5 opacity-70'}>
+      · {text}
+    </span>
+  );
 }
 
 export function PublicBooking({ token }: { token: string }) {
@@ -74,6 +93,10 @@ export function PublicBooking({ token }: { token: string }) {
   }, [load]);
 
   const days = useMemo(() => groupByDay(agenda?.slots ?? []), [agenda]);
+  const spotsAt = useMemo(
+    () => new Map((agenda?.slots ?? []).map((s) => [s.start, s.spots] as const)),
+    [agenda],
+  );
   const chosenDay = days.find((d) => d.day === day) ?? null;
 
   async function book() {
@@ -212,6 +235,7 @@ export function PublicBooking({ token }: { token: string }) {
                       className="chip px-3 py-1.5 text-xs tabular-nums"
                     >
                       {formatTime(new Date(iso), agenda.timezone)}
+                      <SpotsLeft spots={spotsAt.get(iso)} />
                     </button>
                   ))}
                 </div>

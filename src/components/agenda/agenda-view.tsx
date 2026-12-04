@@ -41,12 +41,13 @@ import { describeSeries } from '@/lib/agenda/recurrence';
 import {
   busyOf,
   dayRanges,
+  peakWithin,
   visibleRange,
   type HoursRow,
   type Interval,
   type Slot,
 } from '@/lib/agenda/slots';
-import { describeAgendaError } from '@/lib/agenda/status';
+import { describeAgendaError, slotTakenMessage } from '@/lib/agenda/status';
 import type {
   AgendaStore,
   CalendarsResult,
@@ -224,6 +225,18 @@ export function writeOf(event: AgendaEvent, patch: Partial<EventWrite> = {}): Ev
   };
 }
 
+/** The other events (not cancelled) a moved one would overlap in its agenda. */
+function inTheWay(events: AgendaEvent[], event: Pick<AgendaEvent, 'id'>, move: EventMove): AgendaEvent[] {
+  return events.filter(
+    (e) =>
+      e.id !== event.id &&
+      e.calendar_id === move.calendarId &&
+      e.status !== 'cancelled' &&
+      new Date(e.starts_at) < move.end &&
+      new Date(e.ends_at) > move.start,
+  );
+}
+
 /**
  * What a moved appointment would land on in its agenda: the first
  * other event (not cancelled) it would overlap, or null.
@@ -233,16 +246,39 @@ export function clashOf(
   event: Pick<AgendaEvent, 'id'>,
   move: EventMove,
 ): AgendaEvent | null {
-  return (
-    events.find(
-      (e) =>
-        e.id !== event.id &&
-        e.calendar_id === move.calendarId &&
-        e.status !== 'cancelled' &&
-        new Date(e.starts_at) < move.end &&
-        new Date(e.ends_at) > move.start,
-    ) ?? null
+  return inTheWay(events, event, move)[0] ?? null;
+}
+
+/** Why a drop does not fit: what is there, or the 092 reason. */
+export type MoveConflict =
+  | { reason: 'full'; clash: AgendaEvent }
+  | { reason: 'no_spot' | 'same_contact' };
+
+/**
+ * The database's rule (092), checked before asking it, so a drop on a
+ * taken time says why at once. One spot, or a block being moved:
+ * anything there is in the way. Several spots: a block there, the same
+ * client already there, or every spot taken at some moment of it.
+ */
+export function moveConflict(
+  events: AgendaEvent[],
+  event: Pick<AgendaEvent, 'id' | 'kind' | 'contact_id'>,
+  move: EventMove,
+  capacity = 1,
+): MoveConflict | null {
+  const others = inTheWay(events, event, move);
+  if (others.length === 0) return null;
+  if (capacity <= 1 || event.kind === 'block') return { reason: 'full', clash: others[0] };
+  const block = others.find((e) => e.kind === 'block');
+  if (block) return { reason: 'full', clash: block };
+  if (event.contact_id && others.some((e) => e.contact_id === event.contact_id)) {
+    return { reason: 'same_contact' };
+  }
+  const peak = peakWithin(
+    { start: move.start, end: move.end },
+    others.map((e) => ({ start: new Date(e.starts_at), end: new Date(e.ends_at) })),
   );
+  return peak >= capacity ? { reason: 'no_spot' } : null;
 }
 
 const firstNameOf = (event: AgendaEvent) =>
@@ -590,17 +626,12 @@ export function AgendaView({
   }
 
   /** A column of several professionals books with the first one free then. */
+  /** The column's first agenda with room at that time (a spot left, 092). */
   function freeCalendarIn(column: GridColumn, start: Date, end: Date): AgendaCalendar {
+    const newcomer = { id: '', kind: 'appointment' as const, contact_id: null };
     return (
       column.calendars.find(
-        (c) =>
-          !events.some(
-            (e) =>
-              e.calendar_id === c.id &&
-              e.status !== 'cancelled' &&
-              new Date(e.starts_at) < end &&
-              new Date(e.ends_at) > start,
-          ),
+        (c) => !moveConflict(events, newcomer, { calendarId: c.id, start, end }, c.capacity ?? 1),
       ) ?? column.calendars[0]
     );
   }
@@ -788,8 +819,13 @@ export function AgendaView({
   }
 
   function moveEvent(event: AgendaEvent, move: EventMove) {
-    const clash = clashOf(events, event, move);
-    if (clash) {
+    const conflict = moveConflict(events, event, move, calendarsById[move.calendarId]?.capacity ?? 1);
+    if (conflict && conflict.reason !== 'full') {
+      toast.error(slotTakenMessage(conflict.reason));
+      return;
+    }
+    if (conflict) {
+      const clash = conflict.clash;
       const owner = calendarsById[clash.calendar_id];
       const clashZone = owner?.timezone ?? zone;
       toast.error(
