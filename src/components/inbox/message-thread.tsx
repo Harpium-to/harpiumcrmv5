@@ -22,6 +22,7 @@ import {
   UserPlus,
   Hand,
   ArrowRightLeft,
+  StickyNote,
   Clock,
   ArrowLeft,
   RefreshCw,
@@ -58,6 +59,12 @@ import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
 import { ConversationStateMenu } from "@/components/inbox/conversation-state-menu";
 import { ScheduledStrip } from "@/components/inbox/scheduled-strip";
+import {
+  announceNotesChanged,
+  mentionName,
+  noteSegments,
+  NOTES_CHANGED_EVENT,
+} from "@/lib/inbox/notas";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -143,15 +150,31 @@ function formatDateSeparator(dateStr: string, t: ReturnType<typeof useTranslatio
   return format(date, "d 'de' MMMM 'de' yyyy", { locale: ptBR });
 }
 
-/** A message, or a line of the conversation's history (who passed it to whom). */
+/** An internal note (C2): a contact note, shown among the messages. */
+interface ThreadNote {
+  id: string;
+  user_id: string | null;
+  note_text: string;
+  created_at: string;
+}
+
+/** A message, a line of the conversation's history (who passed it to
+ *  whom), or an internal note. */
 type ThreadItem =
   | { kind: "message"; at: string; message: Message }
-  | { kind: "transfer"; at: string; event: TransferEvent };
+  | { kind: "transfer"; at: string; event: TransferEvent }
+  | { kind: "note"; at: string; note: ThreadNote };
 
-function groupItemsByDate(messages: Message[], transfers: TransferEvent[]) {
+function groupItemsByDate(messages: Message[], transfers: TransferEvent[], notes: ThreadNote[] = []) {
+  // Notes older than the first loaded message belong to a past the
+  // thread does not show; they stay in the contact's notes.
+  const first = messages[0]?.created_at ?? null;
   const items: ThreadItem[] = [
     ...messages.map((message) => ({ kind: "message" as const, at: message.created_at, message })),
     ...transfers.map((event) => ({ kind: "transfer" as const, at: event.created_at, event })),
+    ...notes
+      .filter((note) => !first || note.created_at >= first)
+      .map((note) => ({ kind: "note" as const, at: note.created_at, note })),
   ];
   // Stable for equal timestamps: messages keep their own order.
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -223,6 +246,8 @@ export function MessageThread({
   const { teams } = useTeams();
   const [transferOpen, setTransferOpen] = useState(false);
   const [transfers, setTransfers] = useState<TransferEvent[]>([]);
+  const [notes, setNotes] = useState<ThreadNote[]>([]);
+  const [notesKey, setNotesKey] = useState(0);
   const [reactions, setReactions] = useState<MessageReaction[]>([]);
   // Purely visual spin state for the manual-refresh button. The actual
   // refetch is fire-and-forget through `onRefresh` (which bumps the
@@ -276,6 +301,90 @@ export function MessageThread({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transferKey]);
+
+  // Internal notes (C2): the contact's notes, among the messages. Live:
+  // a colleague's note shows here as it is saved, and the contact panel
+  // and this list tell each other when one is added.
+  const notesContactId = contact?.id ?? null;
+  useEffect(() => {
+    if (!notesContactId) return;
+    const onChange = (e: Event) => {
+      if ((e as CustomEvent<{ contactId?: string }>).detail?.contactId === notesContactId) {
+        setNotesKey((k) => k + 1);
+      }
+    };
+    window.addEventListener(NOTES_CHANGED_EVENT, onChange);
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`thread-notes-${notesContactId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "contact_notes", filter: `contact_id=eq.${notesContactId}` },
+        (payload) => {
+          const row = payload.new as ThreadNote;
+          if (!row?.id) return;
+          setNotes((prev) => (prev.some((n) => n.id === row.id) ? prev : [...prev, row]));
+        },
+      )
+      .subscribe();
+    return () => {
+      window.removeEventListener(NOTES_CHANGED_EVENT, onChange);
+      void supabase.removeChannel(channel);
+    };
+  }, [notesContactId]);
+
+  useEffect(() => {
+    if (!notesContactId) return;
+    let cancelled = false;
+    void createClient()
+      .from("contact_notes")
+      .select("id, user_id, note_text, created_at")
+      .eq("contact_id", notesContactId)
+      .order("created_at", { ascending: false })
+      .limit(100)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setNotes(error ? [] : ((data ?? []) as ThreadNote[]).reverse());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notesContactId, notesKey, resyncToken]);
+
+  const { accountId } = useAuth();
+  const handleSaveNote = useCallback(
+    async (text: string, mentions: string[]): Promise<boolean> => {
+      if (!contact || !user || !accountId) return false;
+      const db = createClient();
+      const row: Record<string, unknown> = {
+        account_id: accountId,
+        contact_id: contact.id,
+        user_id: user.id,
+        note_text: text,
+      };
+      let res = await db
+        .from("contact_notes")
+        .insert(mentions.length > 0 ? { ...row, mentions } : row)
+        .select("id, user_id, note_text, created_at")
+        .single();
+      // Before 095 there is no `mentions`: the note still goes, unannounced.
+      if (res.error && mentions.length > 0) {
+        res = await db.from("contact_notes").insert(row).select("id, user_id, note_text, created_at").single();
+      }
+      if (res.error || !res.data) {
+        toast.error("Não consegui salvar a nota.");
+        return false;
+      }
+      const saved = res.data as ThreadNote;
+      setNotes((prev) => (prev.some((n) => n.id === saved.id) ? prev : [...prev, saved]));
+      announceNotesChanged(contact.id);
+      if (mentions.length > 0) {
+        toast.success("Nota salva. Avisei quem você chamou.");
+      }
+      return true;
+    },
+    [contact, user, accountId],
+  );
 
   // 24-hour session timer
   // Meta's rule only (lib/inbox/session-window.ts): on the QR-code path
@@ -954,7 +1063,8 @@ export function MessageThread({
   }
 
   const displayName = contact.name || contact.phone;
-  const messageGroups = groupItemsByDate(messages, transfers);
+  const messageGroups = groupItemsByDate(messages, transfers, notes);
+  const memberNames = members.map((m) => mentionName(m)).filter(Boolean);
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
   );
@@ -1200,6 +1310,33 @@ export function MessageThread({
                 {/* Messages, and the history lines between them */}
                 <div className="space-y-2">
                   {group.items.map((item) => {
+                    if (item.kind === "note") {
+                      const author = item.note.user_id ? nameOf(item.note.user_id) : null;
+                      return (
+                        <div key={`n-${item.note.id}`} className="flex justify-end pl-10">
+                          <div className="max-w-[85%] rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-2 text-amber-950 shadow-sm dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-50 sm:max-w-[70%]">
+                            <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                              <StickyNote className="h-3 w-3 shrink-0" />
+                              <span className="truncate">Nota interna · {author ?? "Equipe"}</span>
+                              <span className="ml-auto shrink-0 pl-2 font-normal opacity-70">
+                                {format(new Date(item.at), "HH:mm")}
+                              </span>
+                            </div>
+                            <p className="whitespace-pre-wrap break-words text-sm">
+                              {noteSegments(item.note.note_text, memberNames).map((seg, i) =>
+                                seg.mention ? (
+                                  <span key={i} className="font-semibold text-amber-700 dark:text-amber-300">
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <span key={i}>{seg.text}</span>
+                                ),
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }
                     if (item.kind === "transfer") {
                       return (
                         <div key={`t-${item.event.id}`} className="flex justify-center px-6">
@@ -1308,6 +1445,7 @@ export function MessageThread({
         replyTo={replyTo}
         onClearReply={() => setReplyTo(null)}
         quickReplyContact={conversation.contact}
+        onSaveNote={handleSaveNote}
       />
 
       <TemplatePicker

@@ -247,6 +247,8 @@
       "interactiveMessage": "Interactive message",
       "quickReplies": "Quick replies",
       "scheduleSend": "Schedule send",
+      "internalNote": "Internal note (team only)",
+      "internalNoteHint": "Internal note: the customer never sees it. Enter saves, Esc goes back to the message.",
       "quickRepliesEmpty": "No quick replies yet. Add some in Settings → Quick replies.",
       "saveAsQuickReply": "Save as quick reply",
       "send": "Send",

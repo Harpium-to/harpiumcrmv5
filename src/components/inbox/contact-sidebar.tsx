@@ -32,6 +32,7 @@ import { ContactTasks } from "@/components/contacts/contact-tasks";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
 import { ContactDetailView } from "@/components/contacts/contact-detail-view";
 import { CONTACT_TAGS_EVENT } from "./contexto-card";
+import { announceNotesChanged, NOTES_CHANGED_EVENT } from "@/lib/inbox/notas";
 import { removeContactTag, TagPicker } from "./contact-tag-chips";
 
 interface ContactSidebarProps {
@@ -113,7 +114,12 @@ export function ContactSidebar({
       if ((e as CustomEvent<{ contactId?: string }>).detail?.contactId === id) void fetchContactData();
     };
     window.addEventListener(CONTACT_TAGS_EVENT, onChange);
-    return () => window.removeEventListener(CONTACT_TAGS_EVENT, onChange);
+    // A note saved from the conversation's box (C2).
+    window.addEventListener(NOTES_CHANGED_EVENT, onChange);
+    return () => {
+      window.removeEventListener(CONTACT_TAGS_EVENT, onChange);
+      window.removeEventListener(NOTES_CHANGED_EVENT, onChange);
+    };
   }, [contact?.id, fetchContactData]);
 
   const handleCopyPhone = useCallback(async () => {
@@ -151,6 +157,7 @@ export function ContactSidebar({
     if (!error && data) {
       setNotes((prev) => [data, ...prev]);
       setNewNote("");
+      announceNotesChanged(contact.id);
     }
     setAddingNote(false);
   }, [contact, newNote, accountId]);

@@ -247,6 +247,8 @@
       "interactiveMessage": "Mensagem interativa",
       "quickReplies": "Respostas rápidas",
       "scheduleSend": "Agendar envio",
+      "internalNote": "Nota interna (só a equipe vê)",
+      "internalNoteHint": "Nota interna: o cliente não vê. Enter salva, Esc volta para a mensagem.",
       "quickRepliesEmpty": "Nenhuma resposta rápida ainda. Adicione algumas em Configurações → Respostas rápidas.",
       "saveAsQuickReply": "Salvar como resposta rápida",
       "send": "Enviar",

@@ -27,6 +27,7 @@ import {
   MessageSquareDashed,
   Zap,
   CalendarClock,
+  StickyNote,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -63,6 +64,7 @@ import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
 import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
 import { VoiceLevel } from "./voice-level";
 import { ScheduleMessageDialog } from "./schedule-message-dialog";
+import { NoteComposer } from "./note-composer";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -133,6 +135,9 @@ interface MessageComposerProps {
   onClearReply?: () => void;
   /** Whose data fills `{{nome}}` and the other quick-reply variables. */
   quickReplyContact?: QuickReplyContact | null;
+  /** "Nota interna" (C2): saves a note only the team sees. Without it
+   *  the composer has no note mode. True when saved. */
+  onSaveNote?: (text: string, mentions: string[]) => Promise<boolean>;
 }
 
 function formatDuration(seconds: number): string {
@@ -156,6 +161,7 @@ export function MessageComposer({
   replyTo,
   onClearReply,
   quickReplyContact,
+  onSaveNote,
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
 
@@ -172,6 +178,8 @@ export function MessageComposer({
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
   // "Agendar envio" (C2): what is in the box, at a set time.
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  // "Nota interna" (C2): the box writes to the team instead.
+  const [noteMode, setNoteMode] = useState(false);
   // "/" at the start of the box searches the quick replies (as in
   // WhatsApp Business); Esc closes the list for this "/…".
   const [slashClosed, setSlashClosed] = useState(false);
@@ -863,6 +871,14 @@ export function MessageComposer({
           <Loader2 className="h-4 w-4 animate-spin" />
           {t("sendingVoice")}
         </div>
+      ) : noteMode && onSaveNote ? (
+        <NoteComposer
+          onSave={onSaveNote}
+          onExit={() => {
+            setNoteMode(false);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+        />
       ) : (
         <div className="relative flex items-end gap-2">
           {slash !== null && (
@@ -973,6 +989,23 @@ export function MessageComposer({
             )}
           </GatedButton>
 
+          {/* Nota interna — also when the 24h window is closed: it never
+              goes to the customer. */}
+          {onSaveNote ? (
+            <GatedButton
+              variant="ghost"
+              size="sm"
+              canAct={!readOnly}
+              gateReason="send messages"
+              title={readOnly ? undefined : t("internalNote")}
+              aria-label={t("internalNote")}
+              className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-amber-600"
+              onClick={() => setNoteMode(true)}
+            >
+              <StickyNote className="h-4 w-4" />
+            </GatedButton>
+          ) : null}
+
           <textarea
             ref={textareaRef}
             value={text}
@@ -1033,7 +1066,7 @@ export function MessageComposer({
       {!draft && !recording && (
         <div className="mt-1 flex items-start justify-between gap-3">
           <p className="pl-[5.5rem] text-[10px] text-muted-foreground">
-            {t("draftHint")}
+            {noteMode && onSaveNote ? t("internalNoteHint") : t("draftHint")}
           </p>
           <ConversationShortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         </div>
