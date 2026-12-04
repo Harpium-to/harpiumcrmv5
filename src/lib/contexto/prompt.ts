@@ -29,6 +29,9 @@ export interface MensagemLida {
   content_text: string | null
   template_name?: string | null
   interactive_payload?: unknown
+  /** Um áudio recebido em texto (095). */
+  transcript?: string | null
+  transcript_error?: string | null
   created_at: string
 }
 
@@ -37,11 +40,8 @@ export interface NotaLida {
   created_at: string | null
 }
 
+/** O que não tem marca em messageText (a mídia já vem como "[foto] …"). */
 const SEM_TEXTO: Record<string, string> = {
-  image: '[imagem]',
-  audio: '[áudio]',
-  video: '[vídeo]',
-  document: '[documento]',
   location: '[localização]',
 }
 

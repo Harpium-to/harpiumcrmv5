@@ -1001,6 +1001,7 @@
       "recipesTitle": "Receitas prontas",
       "recipesHint": "Já vêm com a lógica certa: param quando o cliente responde e esperam o horário de atendimento.",
       "startersTitle": "Para começar",
+      "yoursTitle": "Suas automações",
       "oldFollowUp": "Este é o \"Lembrete de retorno\" antigo: ele manda a mensagem depois de TODA mensagem recebida, mesmo que a conversa tenha continuado.",
       "oldFollowUpSwap": "Trocar pelo follow-up novo",
       "oldFollowUpSwapped": "Pronto: o follow-up novo foi criado e o antigo foi desligado.",
@@ -1339,7 +1340,16 @@
       "bornOff": "Nasce desligada",
       "newTags": "Cria etiqueta: {tags}",
       "discard": "Descartar",
-      "noAi": "Para montar por texto, o CRM precisa de uma chave de IA (Agentes › Ajustes). Enquanto isso, use uma receita pronta abaixo."
+      "noAi": "Para montar por texto, o CRM precisa de uma chave de IA (Agentes › Ajustes). Enquanto isso, use uma receita pronta abaixo.",
+      "speak": "Falar",
+      "speakHint": "Fale o que você quer automatizar. O texto aparece na caixa para você conferir antes de montar. Até 2 minutos.",
+      "speakNoKey": "Para falar em vez de digitar, o CRM precisa de uma chave da OpenAI (Agentes › Ajustes).",
+      "speakStop": "Parar",
+      "speakCancel": "Descartar a gravação",
+      "speakTranscribing": "Transformando em texto…",
+      "speakFailed": "Não consegui transformar a fala em texto. Tente de novo.",
+      "micBlocked": "O navegador bloqueou o microfone. Clique no cadeado ao lado do endereço do site, permita o microfone e tente de novo.",
+      "micUnavailable": "Não deu para usar o microfone. Confira se há um microfone ligado e se outro programa não está usando."
     }
   },
   "Flows": {
@@ -2158,9 +2168,9 @@
       "testSuccess": "A chave funciona — o provedor respondeu.",
       "testRejected": "O provedor rejeitou a solicitação.",
       "testNetworkError": "Não foi possível conectar ao provedor.",
-      "embeddingsKey": "Chave de embeddings",
-      "optionalSemanticSearch": "(opcional — habilita a busca semântica na base de conhecimento)",
-      "embeddingsHint": "Uma chave da OpenAI usada apenas para gerar embeddings da sua base de conhecimento (text-embedding-3-small){sameKeyText}. Deixe em branco para usar a busca por palavra-chave. Limpe-a para desativar a busca semântica.",
+      "embeddingsKey": "Chave da OpenAI (busca semântica e áudio em texto)",
+      "optionalSemanticSearch": "(opcional)",
+      "embeddingsHint": "Uma chave da OpenAI para duas coisas: a busca semântica na base de conhecimento (text-embedding-3-small) e transformar em texto os áudios que os clientes mandam, para a IA entender e responder{sameKeyText}. Sem ela, a base usa a busca por palavra-chave e, se a IA não for da OpenAI, os áudios não viram texto.",
       "sameKeyText": " — pode ser a mesma chave acima",
       "behaviour": "Comportamento",
       "behaviourDesc": "Conte ao assistente sobre o seu negócio — produtos, tom, o que ele pode e não pode prometer. Esse contexto alimenta tanto os rascunhos quanto as respostas automáticas.",

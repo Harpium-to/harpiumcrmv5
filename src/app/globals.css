@@ -374,6 +374,42 @@ html[data-mode="light"][data-theme="rose"] {
   --sidebar-ring: oklch(0.56 0.21 16);
 }
 
+/* ---- PARTS OF THE SYSTEM ----
+ * Each block of the menu (lib/nav.ts NavGroup) has a quiet hue of
+ * its own, so the eye can tell where it is: the group's name and
+ * icons in the rail, the screen's badge and sections in the top bar.
+ * Four calm hues that sit together (blue, amber, violet, slate), kept
+ * apart from the accent: "on" is still the accent everywhere. Light
+ * mode gets a darker step of each, for >= 4:1 on the light card.
+ * ------------------------------------------------------------ */
+:root,
+html[data-mode="dark"] {
+  --grupo-work: oklch(0.78 0.09 240);
+  --grupo-track: oklch(0.8 0.11 75);
+  --grupo-build: oklch(0.76 0.12 295);
+  --grupo-system: oklch(0.76 0.025 255);
+}
+
+html[data-mode="light"] {
+  --grupo-work: oklch(0.52 0.13 245);
+  --grupo-track: oklch(0.55 0.12 60);
+  --grupo-build: oklch(0.5 0.17 295);
+  --grupo-system: oklch(0.48 0.03 255);
+}
+
+[data-grupo="work"] { --grupo: var(--grupo-work); }
+[data-grupo="track"] { --grupo: var(--grupo-track); }
+[data-grupo="build"] { --grupo: var(--grupo-build); }
+[data-grupo="system"] { --grupo: var(--grupo-system); }
+
+/* The same hues as tones, for the sections of one screen (the
+ * Automações page): what tells two blocks apart, not a part of the
+ * system. Same classes (grupo-*). */
+[data-tom="azul"] { --grupo: var(--grupo-work); }
+[data-tom="ambar"] { --grupo: var(--grupo-track); }
+[data-tom="violeta"] { --grupo: var(--grupo-build); }
+[data-tom="ardosia"] { --grupo: var(--grupo-system); }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -572,6 +608,39 @@ html[data-mode="light"][data-theme="rose"] {
 }
 
 @layer components {
+
+  /* A part of the system's hue (see PARTS OF THE SYSTEM): the text,
+   * a wash behind, and an edge. Read `--grupo` from the nearest
+   * `data-grupo`; outside one they fall back to the plain look. */
+  .grupo-texto {
+    color: var(--grupo, var(--muted-foreground));
+  }
+
+  .grupo-icone {
+    color: color-mix(in oklab, var(--grupo, var(--muted-foreground)) 72%, var(--muted-foreground));
+  }
+
+  .grupo-suave {
+    background-color: color-mix(in oklab, var(--grupo, var(--foreground)) 9%, transparent);
+  }
+
+  .grupo-borda {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--grupo, var(--foreground)) 22%, transparent);
+  }
+
+  /* The top bar's sections, in the screen's hue: the track takes a
+   * faint wash and the selected section the hue itself. */
+  .trilha-grupo .pill-track {
+    background-color: color-mix(in oklab, var(--grupo) 6%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--grupo) 18%, transparent);
+  }
+
+  .trilha-grupo .pill[data-active="true"] {
+    color: var(--grupo);
+    font-weight: 500;
+    background-color: color-mix(in oklab, var(--grupo) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--grupo) 30%, transparent);
+  }
   .hm-animated {
     animation: hm-float 6s ease-in-out 2s infinite;
   }

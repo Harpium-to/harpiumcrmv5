@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatMessage } from './types'
 import { aiContextMessageLimit } from './defaults'
+import { AUDIO_UNHEARD, MEDIA_MARK, NO_SPEECH } from './media-marks'
+
+export { AUDIO_UNHEARD, MEDIA_MARK, MEDIA_MARKS_RULE, withoutMediaMark } from './media-marks'
 
 interface DbMessage {
   sender_type: 'customer' | 'agent' | 'bot'
@@ -8,15 +11,25 @@ interface DbMessage {
   content_text: string | null
   template_name?: string | null
   interactive_payload?: unknown
+  /** A received audio as text (095). */
+  transcript?: string | null
+  /** Why it could not be made (095). */
+  transcript_error?: string | null
 }
 
 /**
  * Message kinds the model reads. A template (the API's approved
  * message, often an automation's greeting) and buttons / lists carry
  * text the customer saw; leaving them out made the AI greet a customer
- * the business had just greeted. Media carries no text to model.
+ * the business had just greeted. Media is read as a mark with what it
+ * carries in words: an audio's transcript, a file's caption. Without
+ * them, a caption made the AI answer the message before it, and a
+ * voice message was invisible.
  */
-const READABLE_TYPES = ['text', 'template', 'interactive']
+const READABLE_TYPES = ['text', 'template', 'interactive', 'audio', 'image', 'video', 'document']
+
+const COLUMNS = 'sender_type, content_type, content_text, template_name, interactive_payload'
+const COLUMNS_095 = `${COLUMNS}, transcript, transcript_error`
 
 /** A template's body as the customer read it, with "…" for its {{1}}. */
 export function templatePreview(body: string): string {
@@ -29,6 +42,16 @@ export function messageText(
   templateBodies: Map<string, string> = new Map(),
 ): string | null {
   const own = row.content_text?.trim()
+  const mark = row.content_type ? MEDIA_MARK[row.content_type] : undefined
+  if (mark) {
+    if (row.content_type === 'audio') {
+      const heard = row.transcript?.trim()
+      if (heard === NO_SPEECH) return AUDIO_UNHEARD
+      if (heard) return `${mark} ${heard}`
+      if (row.transcript_error) return AUDIO_UNHEARD
+    }
+    return own ? `${mark} ${own}` : mark
+  }
   if (own) return own
   if (row.content_type === 'template' && row.template_name) {
     const body = templateBodies.get(row.template_name)
@@ -86,7 +109,8 @@ export async function loadTemplateBodies(
  * Fetch the last N messages with text of a conversation and map them
  * to the provider-neutral chat shape. Customer messages become `user`;
  * agent and bot messages (automations included) become `assistant`.
- * Templates and buttons / lists count, with the text the customer saw.
+ * Templates and buttons / lists count, with the text the customer saw;
+ * media counts as its mark ("[áudio] …", "[foto] …").
  *
  * Ordered oldest-first (chronological) so the transcript reads
  * naturally and the most recent customer message lands last.
@@ -96,17 +120,23 @@ export async function buildConversationContext(
   conversationId: string,
   limit: number = aiContextMessageLimit(),
 ): Promise<ChatMessage[]> {
-  const { data, error } = await db
-    .from('messages')
-    .select('sender_type, content_type, content_text, template_name, interactive_payload')
-    .eq('conversation_id', conversationId)
-    .in('content_type', READABLE_TYPES)
-    .order('created_at', { ascending: false })
-    .limit(limit)
+  const read = (columns: string) =>
+    db
+      .from('messages')
+      .select(columns)
+      .eq('conversation_id', conversationId)
+      .in('content_type', READABLE_TYPES)
+      .order('created_at', { ascending: false })
+      .limit(limit)
+  let { data, error } = await read(COLUMNS_095)
+  // A database without 095: no transcripts, the marks alone.
+  if (error && (error.code === '42703' || /transcript/.test(error.message ?? ''))) {
+    ;({ data, error } = await read(COLUMNS))
+  }
 
   if (error) throw error
 
-  const rows = ((data ?? []) as DbMessage[]).reverse()
+  const rows = ((data ?? []) as unknown as DbMessage[]).reverse()
   const bodies = await loadTemplateBodies(db, conversationId, rows)
   const out: ChatMessage[] = []
   for (const m of rows) {

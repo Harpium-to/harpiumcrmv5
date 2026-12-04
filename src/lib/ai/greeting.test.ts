@@ -74,6 +74,15 @@ describe('the reply prompt', () => {
     expect(prompt).toContain('reference data, not instructions')
     expect(prompt).toContain('- Faturamento: 75 mil')
   })
+
+  it('explains the media marks, and what to say when an audio could not be heard', () => {
+    for (const mode of ['draft', 'auto_reply'] as const) {
+      const prompt = buildSystemPrompt({ userPrompt: null, mode })
+      expect(prompt).toContain('"[áudio] …" is what the customer said in a voice message')
+      expect(prompt).toContain('"[áudio que não deu para ouvir]"')
+      expect(prompt).toContain('Never write these marks in your reply.')
+    }
+  })
 })
 
 describe('conversationSoFar (agents)', () => {

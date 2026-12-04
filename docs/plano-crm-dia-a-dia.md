@@ -6,7 +6,8 @@ Escrito em 3/12/2026. **Aprovado em 3/12/2026, inteiro, com as propostas das 11 
 - Lote A (A1 a A5) feito em 3/12/2026, na branch `feat/automacoes-faceis`, com a migration 093.
 - Lote B (B1 a B3) feito em 4/12/2026, na branch `feat/custos` (parte da do lote A), com a migration 094.
 - Lote C (C1 a C8) feito em 4/12/2026, na branch `feat/dia-a-dia` (parte da do lote B), com a migration 095.
-- Nada disso está no ar: falta aplicar 091, 092, 093, 094 e 095, nessa ordem, e fazer os merges, com o seu OK.
+- **No ar desde 4/12/2026:** as migrations 091 a 095 foram aplicadas em produção, em ordem, e os PRs #69, #68 e #67 entraram no #66, que foi para a main num deploy só.
+- Falta, à mão: assinar o campo `template_category_update` no webhook do app da Meta e preencher os preços do WhatsApp por categoria em /agencia/custos. A transcrição automática começa desligada em todos os CRMs.
 
 ## O que foi pedido
 

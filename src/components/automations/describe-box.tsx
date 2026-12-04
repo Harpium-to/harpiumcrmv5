@@ -10,12 +10,15 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
+import { FalarBotao } from "./falar-botao"
+
 // ============================================================
 // A3 — "O que você quer automatizar?" at the top of Automações.
 // The CRM's AI writes the automation, the server checks it against the
 // CRM, and this box shows it in words, asks what is missing, takes
 // changes in words, and saves it OFF. Without an AI key it says so and
-// the recipes below do the job.
+// the recipes below do the job. "Falar" puts what was said in the box
+// (plano IA áudio, Fase 4).
 // ============================================================
 
 interface Proposal {
@@ -99,9 +102,11 @@ export function DescribeBox({ canCreate }: { canCreate: boolean }) {
   const questions = answer?.perguntas ?? []
 
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
-        <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+    <section data-tom="violeta" className="grupo-suave grupo-borda rounded-2xl p-4">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+        <span className="grupo-texto flex size-7 items-center justify-center rounded-full bg-card" aria-hidden>
+          <Sparkles className="h-4 w-4" />
+        </span>
         {t("title")}
       </h2>
 
@@ -113,7 +118,7 @@ export function DescribeBox({ canCreate }: { canCreate: boolean }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={t("placeholder")}
-            className="min-h-20 bg-muted text-foreground"
+            className="min-h-20 bg-card text-foreground"
             maxLength={2000}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -128,20 +133,26 @@ export function DescribeBox({ canCreate }: { canCreate: boolean }) {
                 key={ex}
                 type="button"
                 onClick={() => setText(ex)}
-                className="rounded-full border border-border px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+                className="rounded-full border border-border bg-card/70 px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
               >
                 {ex}
               </button>
             ))}
-            <Button
-              size="sm"
-              className="ml-auto"
-              disabled={!canCreate || busy || !text.trim()}
-              onClick={() => ask(text, null)}
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {busy ? t("working") : t("submit")}
-            </Button>
+            <div className="ml-auto flex items-center gap-1.5">
+              {/* Speak instead of typing: the text lands in the box to be read first. */}
+              <FalarBotao
+                disabled={!canCreate || busy}
+                onText={(falado) => setText((atual) => (atual.trim() ? `${atual.trim()} ${falado}` : falado).slice(0, 2000))}
+              />
+              <Button
+                size="sm"
+                disabled={!canCreate || busy || !text.trim()}
+                onClick={() => ask(text, null)}
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {busy ? t("working") : t("submit")}
+              </Button>
+            </div>
           </div>
         </>
       )}

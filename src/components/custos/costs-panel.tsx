@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/dashboard/skeleton";
 import { CategoryBars } from "@/components/reports/category-bars";
 import { DayBars } from "@/components/reports/day-bars";
 import { ReportCard } from "@/components/reports/report-card";
-import { formatBrl, formatUsd, monthLabel, type CostReport } from "@/lib/custos/tipos";
+import { formatBrl, formatUsd, modelLabel, monthLabel, type CostReport } from "@/lib/custos/tipos";
 
 // ============================================================
 // Relatórios › Custos (lote B, B3). Owner and admin only: the route
@@ -214,7 +214,7 @@ function CostsBody({ report, query, onSaved }: { report: CostReport; query: stri
           <CategoryBars
             rows={ai.byModel.map((m) => ({
               key: `${m.provider}:${m.model}`,
-              label: m.unpricedCalls > 0 ? `${m.model} (sem preço)` : m.model,
+              label: modelLabel(m),
               count: m.calls,
               value: usdRow(m.usd),
             }))}
@@ -234,7 +234,9 @@ function CostsBody({ report, query, onSaved }: { report: CostReport; query: stri
         <ReportCard title="Custo por conversa atendida pela IA" query={query}>
           <p className="text-3xl font-semibold tabular-nums text-foreground">{formatBrl(ai.costPerConversationBrl)}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {ai.conversationsServed.toLocaleString("pt-BR")} conversas respondidas pela IA ou por agentes neste mês.
+            {ai.conversationsServed.toLocaleString("pt-BR")}{" "}
+            {ai.conversationsServed === 1 ? "conversa respondida" : "conversas respondidas"} pela IA ou por agentes neste
+            mês.
           </p>
         </ReportCard>
       </div>

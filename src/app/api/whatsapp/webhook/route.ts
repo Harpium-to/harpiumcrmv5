@@ -11,6 +11,7 @@ import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { aplicarChegada, aplicarRetorno } from '@/lib/atendimento/chegada'
+import { audioNaChegada, midiaSemResposta } from '@/lib/ai/audio-na-chegada'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import { openFirstContactDeal } from '@/lib/deals/first-contact'
 import {
@@ -737,7 +738,7 @@ async function processMessage(
     .eq('sender_type', 'customer')
   const isFirstInboundMessage = (priorCustomerMsgCount ?? 0) === 0
 
-  const { error: msgError } = await supabaseAdmin().from('messages').insert({
+  const { data: inserted, error: msgError } = await supabaseAdmin().from('messages').insert({
     conversation_id: conversation.id,
     sender_type: 'customer',
     content_type: contentType,
@@ -751,12 +752,13 @@ async function processMessage(
     // the column; null for every other content_type so existing inserts
     // behave identically.
     interactive_reply_id: interactiveReplyId,
-  })
+  }).select('id').maybeSingle()
 
   if (msgError) {
     console.error('Error inserting message:', msgError)
     return
   }
+  const messageRowId = (inserted as { id?: string } | null)?.id ?? null
 
   // Update conversation. A customer writing reopens a closed (or
   // pending) conversation, as UAZAPI, Evolution and Instagram already
@@ -780,6 +782,29 @@ async function processMessage(
   // so the broadcast's `replied_count` advances (via the aggregate
   // trigger installed in migration 003).
   await flagBroadcastReplyIfAny(accountId, contactRecord.id)
+
+  // An audio becomes text now, when the AI answers this channel or the
+  // CRM transcribes by itself — before flows, automations and the AI,
+  // so all of them get what the customer said (plano IA áudio, Fase 2).
+  // It is already in the inbox; this only adds its text. Never throws.
+  let inboundText = contentText ?? message.text?.body ?? ''
+  let transcribed = false
+  let audioUnheard = false
+  let aiAnswers: boolean | undefined
+  if (contentType === 'audio' && messageRowId) {
+    const arrival = await audioNaChegada(supabaseAdmin(), {
+      accountId,
+      conversationId: conversation.id,
+      messageId: messageRowId,
+    })
+    aiAnswers = arrival.iaAtende
+    if (arrival.audio.kind === 'texto') {
+      inboundText = arrival.audio.text
+      transcribed = true
+    } else if (arrival.audio.kind === 'nao_ouvido') {
+      audioUnheard = true
+    }
+  }
 
   // ============================================================
   // Flow runner dispatch.
@@ -815,7 +840,8 @@ async function processMessage(
           }
         : {
             kind: 'text',
-            text: contentText ?? message.text?.body ?? '',
+            // An audio's text, when it was transcribed (decision 3).
+            text: inboundText,
             meta_message_id: message.id,
           },
     isFirstInboundMessage,
@@ -827,7 +853,6 @@ async function processMessage(
   // message all exist before any step — including send_message — runs.
   // Fire-and-forget: a slow or failing automation must not block the
   // webhook's 200 OK response to Meta.
-  const inboundText = contentText ?? message.text?.body ?? ''
   const automationTriggers: (
     | 'new_contact_created'
     | 'first_inbound_message'
@@ -879,8 +904,12 @@ async function processMessage(
   // Before it, a customer writing to a closed conversation gets the
   // return rule; after it, a message nobody answers gets the CRM's
   // arrival rule (lib/atendimento/chegada.ts). Neither throws.
+  //
+  // An audio that could not be heard goes to the AI too: it asks the
+  // customer to write. A photo or sticker with no caption, which the AI
+  // does not answer, still gets the arrival rule (Fase 3).
   await aplicarRetorno(supabaseAdmin(), { accountId, conversationId: conversation.id })
-  if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
+  if (!flowConsumed && !interactiveReplyId && (inboundText.trim() || audioUnheard)) {
     const aiOutcome = await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,
@@ -891,6 +920,12 @@ async function processMessage(
       accountId,
       conversationId: conversation.id,
       aiOutcome,
+    })
+  } else if (!flowConsumed && !interactiveReplyId) {
+    await midiaSemResposta(supabaseAdmin(), {
+      accountId,
+      conversationId: conversation.id,
+      iaAtende: aiAnswers,
     })
   }
 
@@ -906,7 +941,9 @@ async function processMessage(
     contact_id: contactRecord.id,
     whatsapp_message_id: message.id,
     content_type: contentType,
-    text: contentText,
+    // An audio carries what was said, marked as transcribed.
+    text: transcribed ? inboundText : contentText,
+    ...(transcribed ? { transcribed: true } : {}),
   })
 }
 

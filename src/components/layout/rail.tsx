@@ -45,10 +45,13 @@ interface RailProps {
  * Groups (see `NavGroup`): a hairline between them at rest, the
  * group's name in the same slot while the rail is open — the slot
  * keeps its height either way, so opening never makes the rail jump.
- * Attendants and viewers get the first two groups only
+ * The slot is tall enough to read as a break (the name sits at its
+ * bottom, over its own items), and each group carries its hue
+ * (`data-grupo`, globals.css): the name, the hairline and, softly,
+ * the icons. Attendants and viewers get the first two groups only
  * (`visibleNavGroups`).
  *
- * Height budget: 14 items at rest is about 740px, which fits a laptop
+ * Height budget: 14 items at rest is about 735px, which fits a laptop
  * window (the rail caps itself at the viewport and scrolls past that,
  * with the scrollbar hidden — so an item past the fold is simply
  * invisible). Count before adding a 15th.
@@ -170,21 +173,22 @@ export function Rail({ open = false, onClose }: RailProps) {
                 key={group}
                 role="group"
                 aria-label={groupLabel}
+                data-grupo={group}
                 className="flex flex-col gap-1"
               >
                 {groupIndex > 0 ? (
                   // One slot, two looks: the hairline at rest, the
                   // group's name once the rail is open.
-                  <div aria-hidden className="relative mx-3 h-3 shrink-0">
+                  <div aria-hidden className="relative mx-3 h-7 shrink-0">
                     <span
                       className={cn(
-                        "absolute inset-x-0 top-1/2 h-px bg-foreground/10 transition-opacity duration-150",
-                        RAIL_OPEN_HIDE,
+                        "absolute inset-x-1 top-1/2 h-px bg-current opacity-30 transition-opacity duration-150 grupo-texto",
+                        "group-hover/rail:opacity-0 group-has-[:focus-visible]/rail:opacity-0",
                       )}
                     />
                     <span
                       className={cn(
-                        "absolute inset-0 flex items-center text-[10px] leading-none font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase opacity-0 transition-opacity duration-150",
+                        "grupo-texto absolute inset-0 flex items-end pb-1 text-[10px] leading-none font-semibold tracking-wider whitespace-nowrap uppercase opacity-0 transition-opacity duration-150",
                         RAIL_OPEN_SHOW,
                       )}
                     >
@@ -203,7 +207,7 @@ export function Rail({ open = false, onClose }: RailProps) {
                       aria-label={ariaLabelFor(item)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex h-11 shrink-0 items-center rounded-full transition-colors",
+                        "group/item flex h-10 shrink-0 items-center rounded-full transition-colors",
                         active
                           ? "surface-on"
                           : "text-muted-foreground hover:bg-foreground/8 hover:text-foreground",
@@ -211,8 +215,13 @@ export function Rail({ open = false, onClose }: RailProps) {
                     >
                       {/* Fixed square: the icon must not drift while
                           the rail's width animates around it. */}
-                      <span className="relative flex size-11 shrink-0 items-center justify-center">
-                        <item.icon className="size-[1.15rem]" />
+                      <span className="relative flex size-10 shrink-0 items-center justify-center">
+                        <item.icon
+                          className={cn(
+                            "size-[1.15rem]",
+                            !active && "grupo-icone group-hover/item:text-foreground",
+                          )}
+                        />
                         {waitingCount > 0 ? (
                           <span
                             aria-hidden
@@ -229,7 +238,7 @@ export function Rail({ open = false, onClose }: RailProps) {
                           <span
                             aria-hidden
                             className={cn(
-                              "absolute top-2 right-2 size-2 rounded-full bg-primary ring-2 ring-background transition-opacity",
+                              "absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background transition-opacity",
                               RAIL_OPEN_HIDE,
                             )}
                           />
@@ -315,7 +324,7 @@ export function Rail({ open = false, onClose }: RailProps) {
             <X className="size-5" />
           </button>
         </div>
-        <div className="mt-1 flex flex-1 flex-col gap-2 overflow-y-auto">
+        <div className="mt-1 flex flex-1 flex-col gap-4 overflow-y-auto">
           {groups.map((group) => {
             // The phone has no room for the top bar's chips, so the
             // drawer lists every route, top-bar ones included.
@@ -323,10 +332,10 @@ export function Rail({ open = false, onClose }: RailProps) {
             if (items.length === 0) return null;
             const groupLabel = t(NAV_GROUP_LABEL_KEYS[group]);
             return (
-              <section key={group} aria-label={groupLabel}>
+              <section key={group} aria-label={groupLabel} data-grupo={group}>
                 <p
                   aria-hidden
-                  className="px-4 pt-1 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                  className="grupo-texto px-4 pt-1 pb-1 text-[10px] font-semibold tracking-wider uppercase"
                 >
                   {groupLabel}
                 </p>
@@ -346,7 +355,7 @@ export function Rail({ open = false, onClose }: RailProps) {
                               : "text-muted-foreground hover:bg-muted hover:text-foreground",
                           )}
                         >
-                          <item.icon className="size-[1.15rem]" />
+                          <item.icon className={cn("size-[1.15rem]", !active && "grupo-icone")} />
                           <span className="flex-1">{t(item.labelKey)}</span>
                           {item.beta ? (
                             <span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider uppercase">

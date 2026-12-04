@@ -26,7 +26,17 @@ export interface CostReport {
     calls: number
     unpricedCalls: number
     bySource: { source: string; label: string; usd: number; calls: number }[]
-    byModel: { provider: string; model: string; usd: number; calls: number; tokens: number; unpricedCalls: number }[]
+    /** `priced`: the model has a price in the table today (its
+     *  `unpricedCalls` are then calls logged before the price). */
+    byModel: {
+      provider: string
+      model: string
+      usd: number
+      calls: number
+      tokens: number
+      unpricedCalls: number
+      priced: boolean
+    }[]
     byAgent: { agentId: string; name: string; usd: number; calls: number }[]
     conversationsServed: number
     costPerConversationBrl: number | null
@@ -82,4 +92,15 @@ export function monthLabel(month: string): string {
 
 export function isMonthKey(v: unknown): v is string {
   return typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)
+}
+
+/**
+ * A model's line in "IA por modelo": "sem preço" only while the table
+ * has no price for it; calls logged before the price came are counted
+ * as such, so nobody looks for a price that is already there.
+ */
+export function modelLabel(m: Pick<CostReport['ai']['byModel'][number], 'model' | 'unpricedCalls' | 'priced'>): string {
+  if (m.unpricedCalls <= 0) return m.model
+  if (!m.priced) return `${m.model} (sem preço)`
+  return `${m.model} (${m.unpricedCalls} ${m.unpricedCalls === 1 ? 'chamada' : 'chamadas'} de antes do preço, sem valor)`
 }

@@ -182,14 +182,21 @@ export async function lerConversa(
     config: AiConfig
   },
 ): Promise<{ contexto: ContextoSalvo; dados: Situacao; usage: AiUsage | null }> {
-  const { data: msgs, error } = await db
-    .from('messages')
-    .select('sender_type, content_type, content_text, template_name, interactive_payload, created_at')
-    .eq('conversation_id', args.conversationId)
-    .order('created_at', { ascending: false })
-    .limit(MENSAGENS_LIDAS)
+  const ler = (colunas: string) =>
+    db
+      .from('messages')
+      .select(colunas)
+      .eq('conversation_id', args.conversationId)
+      .order('created_at', { ascending: false })
+      .limit(MENSAGENS_LIDAS)
+  const COLUNAS = 'sender_type, content_type, content_text, template_name, interactive_payload, created_at'
+  // Com a 095, o áudio entra pelo que a pessoa falou.
+  let { data: msgs, error } = await ler(`${COLUNAS}, transcript, transcript_error`)
+  if (error && (error.code === '42703' || /transcript/.test(error.message ?? ''))) {
+    ;({ data: msgs, error } = await ler(COLUNAS))
+  }
   if (error) throw error
-  const mensagens = ((msgs ?? []) as MensagemLida[]).reverse()
+  const mensagens = ((msgs ?? []) as unknown as MensagemLida[]).reverse()
   if (!mensagens.some((m) => m.sender_type === 'customer')) throw new SemMensagensError()
 
   const [modelos, perfil, notas, etiquetas] = await Promise.all([

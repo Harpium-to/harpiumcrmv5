@@ -18,6 +18,15 @@ const h = vi.hoisted(() => ({
   pending: [] as Promise<unknown>[],
   /** How many deals existed each time an automation was dispatched. */
   dealsSeenByAutomations: [] as number[],
+  audio: vi.fn(),
+  media: vi.fn(),
+}))
+
+vi.mock('@/lib/ai/audio-na-chegada', () => ({ audioNaChegada: h.audio, midiaSemResposta: h.media }))
+// The audio's media check never reaches Meta here.
+vi.mock('@/lib/whatsapp/meta-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/whatsapp/meta-api')>()),
+  getMediaUrl: async () => ({ url: 'https://lookaside.fbsbx.com/x', mimeType: 'audio/ogg' }),
 }))
 
 vi.mock('next/server', async (importOriginal) => {
@@ -131,6 +140,10 @@ async function deliver(...bodies: unknown[]) {
 beforeEach(() => {
   h.pending = []
   h.dealsSeenByAutomations = []
+  h.audio.mockReset()
+  h.audio.mockResolvedValue({ audio: { kind: 'sem_texto' }, iaAtende: false })
+  h.media.mockReset()
+  h.media.mockResolvedValue(undefined)
 })
 
 describe('WhatsApp webhook → first-contact deal', () => {
@@ -215,5 +228,67 @@ describe('WhatsApp webhook → first-contact deal', () => {
     )
 
     expect(db.rows('deals')).toHaveLength(0)
+  })
+})
+
+describe('WhatsApp webhook → an audio (plano IA áudio)', () => {
+  const audioMsg = { id: 'wamid.a1', type: 'audio', text: undefined, audio: { id: 'media-1', mime_type: 'audio/ogg' } }
+
+  it('is turned into text before flows, automations and the AI, and the event says so', async () => {
+    const db = setup()
+    h.audio.mockResolvedValue({ audio: { kind: 'texto', text: 'quero marcar para sexta' }, iaAtende: true })
+    const { dispatchInboundToFlows } = await import('@/lib/flows/engine')
+    const { runAutomationsForTrigger } = await import('@/lib/automations/engine')
+    const { dispatchInboundToAiReply } = await import('@/lib/ai/auto-reply')
+    const { dispatchWebhookEvent } = await import('@/lib/webhooks/deliver')
+    vi.mocked(dispatchInboundToFlows).mockClear()
+    vi.mocked(runAutomationsForTrigger).mockClear()
+    vi.mocked(dispatchInboundToAiReply).mockClear()
+    vi.mocked(dispatchWebhookEvent).mockClear()
+
+    await deliver(payload([audioMsg]))
+
+    const stored = db.rows('messages')[0]
+    expect(stored).toMatchObject({ content_type: 'audio', media_url: '/api/whatsapp/media/media-1' })
+    expect(h.audio).toHaveBeenCalledWith(expect.anything(), {
+      accountId: ACC,
+      conversationId: stored.conversation_id,
+      messageId: stored.id,
+    })
+    expect(vi.mocked(dispatchInboundToFlows).mock.calls[0][0].message).toMatchObject({
+      kind: 'text',
+      text: 'quero marcar para sexta',
+    })
+    const texts = vi.mocked(runAutomationsForTrigger).mock.calls.map((c) => c[0].context?.message_text)
+    expect(texts.length).toBeGreaterThan(0)
+    expect(texts.every((t) => t === 'quero marcar para sexta')).toBe(true)
+    expect(dispatchInboundToAiReply).toHaveBeenCalled()
+    expect(h.media).not.toHaveBeenCalled()
+    const received = vi.mocked(dispatchWebhookEvent).mock.calls.find((c) => c[2] === 'message.received')
+    expect(received?.[3]).toMatchObject({ content_type: 'audio', text: 'quero marcar para sexta', transcribed: true })
+  })
+
+  it('one that could not be heard still reaches the AI, to ask the customer to write', async () => {
+    setup()
+    h.audio.mockResolvedValue({ audio: { kind: 'nao_ouvido' }, iaAtende: true })
+    const { dispatchInboundToAiReply } = await import('@/lib/ai/auto-reply')
+    vi.mocked(dispatchInboundToAiReply).mockClear()
+
+    await deliver(payload([audioMsg]))
+
+    expect(dispatchInboundToAiReply).toHaveBeenCalled()
+    expect(h.media).not.toHaveBeenCalled()
+  })
+
+  it('a photo with no caption goes to the arrival rule, not to the AI', async () => {
+    setup()
+    const { dispatchInboundToAiReply } = await import('@/lib/ai/auto-reply')
+    vi.mocked(dispatchInboundToAiReply).mockClear()
+
+    await deliver(payload([{ id: 'wamid.p1', type: 'image', text: undefined, image: { id: 'media-2', mime_type: 'image/jpeg' } }]))
+
+    expect(h.audio).not.toHaveBeenCalled()
+    expect(dispatchInboundToAiReply).not.toHaveBeenCalled()
+    expect(h.media).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ accountId: ACC }))
   })
 })
