@@ -16,6 +16,7 @@ import {
   StickyNote,
   Plus,
   Pencil,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -28,6 +29,7 @@ import { ContactAppointments } from "@/components/agenda/contact-appointments";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
 import { ContactDetailView } from "@/components/contacts/contact-detail-view";
 import { CONTACT_TAGS_EVENT } from "./contexto-card";
+import { removeContactTag, TagPicker } from "./contact-tag-chips";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -232,11 +234,22 @@ export function ContactSidebar({
             divider
           />
 
-          {/* Tags */}
+          {/* Tags: put on (search or create) and taken off here too, like
+              the chips at the top of the conversation. */}
           <div>
             <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <TagIcon className="h-3 w-3" />
               {tSidebar("tags")}
+              {canEditContact ? (
+                <span className="ml-auto">
+                  <TagPicker
+                    contactId={contact.id}
+                    onContact={new Set(tags.map((tag) => tag.id))}
+                    label={tSidebar("addTag")}
+                    align="end"
+                  />
+                </span>
+              ) : null}
             </div>
             <div className="mt-2 flex flex-wrap gap-1">
               {tags.length === 0 ? (
@@ -245,13 +258,25 @@ export function ContactSidebar({
                 tags.map((tag) => (
                   <span
                     key={tag.contact_tag_id}
-                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    className="inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2 pr-2 text-[10px] font-medium data-[editable=true]:pr-1"
+                    data-editable={canEditContact}
                     style={{
                       backgroundColor: `${tag.color}20`,
                       color: tag.color,
                     }}
                   >
                     {tag.name}
+                    {canEditContact ? (
+                      <button
+                        type="button"
+                        onClick={() => void removeContactTag(contact.id, tag.contact_tag_id)}
+                        className="rounded-full p-0.5 opacity-60 hover:opacity-100"
+                        aria-label={tSidebar("removeTag", { name: tag.name })}
+                        title={tSidebar("removeTagTitle")}
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    ) : null}
                   </span>
                 ))
               )}

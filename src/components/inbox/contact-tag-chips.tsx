@@ -18,6 +18,9 @@ import { CONTACT_TAGS_EVENT } from "./contexto-card";
 // (090, Fase 6): chips with an "x", and a "+" that finds a tag or
 // creates one. Tags decide which agent answers (Fase 5), so putting one
 // on is one click away from where the conversation happens.
+//
+// The "+" (TagPicker) is shared with the contact panel's Etiquetas;
+// either side tells the other through CONTACT_TAGS_EVENT.
 // ============================================================
 
 /** Chips shown before "+N". */
@@ -31,13 +34,24 @@ interface Linked {
   tag: Tag;
 }
 
+/** Tell every view of this contact's tags (chips, panel, Contexto) to reload. */
+export function notifyContactTags(contactId: string) {
+  window.dispatchEvent(new CustomEvent(CONTACT_TAGS_EVENT, { detail: { contactId } }));
+}
+
+/** Take one tag off the contact; false when it failed (and said so). */
+export async function removeContactTag(contactId: string, linkId: string): Promise<boolean> {
+  const { error } = await createClient().from("contact_tags").delete().eq("id", linkId);
+  if (error) {
+    toast.error("Não consegui tirar a etiqueta.");
+    return false;
+  }
+  notifyContactTags(contactId);
+  return true;
+}
+
 export function ContactTagChips({ contactId }: { contactId: string }) {
-  const { user, accountId, canEditSettings } = useAuth();
   const [linked, setLinked] = useState<{ contactId: string; rows: Linked[] } | null>(null);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const { tags, reload: reloadTags } = useAccountTags(open);
 
   const load = useCallback(async () => {
     const { data } = await createClient()
@@ -66,13 +80,71 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
     [linked, contactId],
   );
   const onContact = useMemo(() => new Set(rows.map((r) => r.tag.id)), [rows]);
+
+  const shown = rows.slice(0, VISIBLE);
+  const hidden = rows.slice(VISIBLE);
+
+  return (
+    <div className="hidden min-w-0 items-center gap-1 md:flex">
+      {shown.map((row) => (
+        <span
+          key={row.linkId}
+          className="group inline-flex max-w-[9rem] items-center gap-0.5 rounded-full py-0.5 pl-2 pr-1 text-[11px] font-medium"
+          style={{ backgroundColor: `${row.tag.color}20`, color: row.tag.color }}
+        >
+          <span className="truncate">{row.tag.name}</span>
+          <button
+            type="button"
+            onClick={() => void removeContactTag(contactId, row.linkId)}
+            className="rounded-full p-0.5 opacity-60 hover:opacity-100"
+            aria-label={`Tirar a etiqueta ${row.tag.name}`}
+            title="Tirar a etiqueta"
+          >
+            <X className="h-2.5 w-2.5" />
+          </button>
+        </span>
+      ))}
+      {hidden.length > 0 ? (
+        <span
+          className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+          title={hidden.map((r) => r.tag.name).join(", ")}
+        >
+          +{hidden.length}
+        </span>
+      ) : null}
+
+      <TagPicker contactId={contactId} onContact={onContact} />
+    </div>
+  );
+}
+
+/**
+ * The "+" that finds a tag of this CRM or creates one, and puts it on
+ * the contact. `label` turns the round "+" into a "+ Adicionar" button.
+ */
+export function TagPicker({
+  contactId,
+  onContact,
+  label,
+  className,
+  align = "start",
+}: {
+  contactId: string;
+  /** Ids of the tags the contact already has: left out of the list. */
+  onContact: Set<string>;
+  label?: string;
+  className?: string;
+  align?: "start" | "end";
+}) {
+  const { user, accountId, canEditSettings } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { tags, reload: reloadTags } = useAccountTags(open);
+
   const q = query.trim().toLowerCase();
   const options = tags.filter((t) => !onContact.has(t.id) && (!q || t.name.toLowerCase().includes(q)));
   const exact = tags.some((t) => t.name.trim().toLowerCase() === q);
-
-  const changed = () => {
-    window.dispatchEvent(new CustomEvent(CONTACT_TAGS_EVENT, { detail: { contactId } }));
-  };
 
   const add = async (tag: Tag) => {
     setBusy(true);
@@ -86,7 +158,7 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
       }
       setQuery("");
       setOpen(false);
-      changed();
+      notifyContactTags(contactId);
     } finally {
       setBusy(false);
     }
@@ -113,113 +185,78 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
     }
   };
 
-  const remove = async (row: Linked) => {
-    const { error } = await createClient().from("contact_tags").delete().eq("id", row.linkId);
-    if (error) {
-      toast.error("Não consegui tirar a etiqueta.");
-      return;
-    }
-    changed();
-  };
-
-  const shown = rows.slice(0, VISIBLE);
-  const hidden = rows.slice(VISIBLE);
-
   return (
-    <div className="hidden min-w-0 items-center gap-1 md:flex">
-      {shown.map((row) => (
-        <span
-          key={row.linkId}
-          className="group inline-flex max-w-[9rem] items-center gap-0.5 rounded-full py-0.5 pl-2 pr-1 text-[11px] font-medium"
-          style={{ backgroundColor: `${row.tag.color}20`, color: row.tag.color }}
-        >
-          <span className="truncate">{row.tag.name}</span>
-          <button
-            type="button"
-            onClick={() => void remove(row)}
-            className="rounded-full p-0.5 opacity-60 hover:opacity-100"
-            aria-label={`Tirar a etiqueta ${row.tag.name}`}
-            title="Tirar a etiqueta"
-          >
-            <X className="h-2.5 w-2.5" />
-          </button>
-        </span>
-      ))}
-      {hidden.length > 0 ? (
-        <span
-          className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-          title={hidden.map((r) => r.tag.name).join(", ")}
-        >
-          +{hidden.length}
-        </span>
-      ) : null}
-
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setQuery("");
-        }}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <PopoverTrigger
+        className={
+          className ??
+          (label
+            ? "inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium normal-case tracking-normal text-primary transition-colors hover:bg-primary/10"
+            : "inline-flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary")
+        }
+        aria-label="Pôr etiqueta"
+        title="Pôr etiqueta"
       >
-        <PopoverTrigger
-          className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary"
-          aria-label="Pôr etiqueta"
-          title="Pôr etiqueta"
-        >
-          <Plus className="h-3 w-3" />
-        </PopoverTrigger>
-        <PopoverContent className="w-60 p-2" align="start" sideOffset={6}>
-          <Input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar ou criar etiqueta"
-            className="h-8 text-xs"
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              if (options[0]) void add(options[0]);
-              else if (q && !exact && canEditSettings) void create();
-            }}
-          />
-          <div className="mt-2 max-h-56 space-y-0.5 overflow-y-auto">
-            {options.map((tag) => (
+        <Plus className="h-3 w-3" />
+        {label}
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-2" align={align} sideOffset={6}>
+        <Input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar ou criar etiqueta"
+          className="h-8 text-xs"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (options[0]) void add(options[0]);
+            else if (q && !exact && canEditSettings) void create();
+          }}
+        />
+        <div className="mt-2 max-h-56 space-y-0.5 overflow-y-auto">
+          {options.map((tag) => (
+            <button
+              key={tag.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void add(tag)}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-muted"
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />
+              <span className="truncate">{tag.name}</span>
+            </button>
+          ))}
+          {q && !exact ? (
+            canEditSettings ? (
               <button
-                key={tag.id}
                 type="button"
                 disabled={busy}
-                onClick={() => void add(tag)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-muted"
+                onClick={() => void create()}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-primary hover:bg-muted"
               >
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />
-                <span className="truncate">{tag.name}</span>
+                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+                <span className="truncate">Criar “{query.trim()}”</span>
               </button>
-            ))}
-            {q && !exact ? (
-              canEditSettings ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void create()}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-primary hover:bg-muted"
-                >
-                  {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
-                  <span className="truncate">Criar “{query.trim()}”</span>
-                </button>
-              ) : (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground">
-                  Só quem administra o CRM cria etiquetas novas.
-                </p>
-              )
-            ) : null}
-            {!q && options.length === 0 ? (
+            ) : (
               <p className="px-2 py-1 text-[11px] text-muted-foreground">
-                {tags.length === 0 ? "Nenhuma etiqueta ainda: digite para criar." : "O contato já tem todas."}
+                Só quem administra o CRM cria etiquetas novas.
               </p>
-            ) : null}
-          </div>
-        </PopoverContent>
-      </Popover>
-    </div>
+            )
+          ) : null}
+          {!q && options.length === 0 ? (
+            <p className="px-2 py-1 text-[11px] text-muted-foreground">
+              {tags.length === 0 ? "Nenhuma etiqueta ainda: digite para criar." : "O contato já tem todas."}
+            </p>
+          ) : null}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

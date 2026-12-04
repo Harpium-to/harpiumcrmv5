@@ -305,6 +305,9 @@
       "notes": "Notes",
       "deals": "Deals",
       "noTags": "No tags",
+      "addTag": "Add",
+      "removeTag": "Remove the tag {name}",
+      "removeTagTitle": "Remove the tag",
       "noDeals": "No deals",
       "addNotePlaceholder": "Add a note..."
     },

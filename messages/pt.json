@@ -305,6 +305,9 @@
       "notes": "Notas",
       "deals": "Negócios",
       "noTags": "Nenhuma etiqueta",
+      "addTag": "Adicionar",
+      "removeTag": "Tirar a etiqueta {name}",
+      "removeTagTitle": "Tirar a etiqueta",
       "noDeals": "Nenhum negócio",
       "addNotePlaceholder": "Adicionar uma nota..."
     },
