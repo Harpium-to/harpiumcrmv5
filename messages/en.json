@@ -1487,7 +1487,7 @@
       "useColor": "Use {color}",
       "addTag": "Add tag",
       "deleteTag": "Delete tag",
-      "deleteConfirm": "Delete the tag \"{name}\"? This removes it from all contacts and cannot be undone.",
+      "deleteConfirm": "Delete the tag \"{name}\"? This cannot be undone.",
       "cancel": "Cancel",
       "deleting": "Deleting...",
       "colors": {
@@ -1499,7 +1499,17 @@
         "blue": "Blue",
         "violet": "Violet",
         "pink": "Pink"
-      }
+      },
+      "usageLoading": "Checking where the tag is used…",
+      "usageFailed": "Could not check where the tag is used. Close and try again.",
+      "usageContacts": "{count, plural, =0 {It is on no contact.} one {It is on 1 contact. Deleting takes it off.} other {It is on # contacts. Deleting takes it off all of them.}}",
+      "usageAgents": "It leaves the audience of these agents:",
+      "usageAgentOnly": "It is the only tag that sets who these agents answer. Change their audience in Agents before deleting:",
+      "usageAutomations": "These automations use the tag. Once it is deleted, their step with it fails until you fix it:",
+      "openAgents": "Open Agents",
+      "notDeleted": "The tag was not deleted. Only admins can delete tags.",
+      "agentOnlyError": "Change the agent’s audience before deleting this tag.",
+      "adminOnlyHint": "Only admins create and delete tags."
     },
     "templates": {
       "title": "Message templates",

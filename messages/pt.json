@@ -1487,7 +1487,7 @@
       "useColor": "Usar {color}",
       "addTag": "Adicionar etiqueta",
       "deleteTag": "Excluir etiqueta",
-      "deleteConfirm": "Excluir a etiqueta \"{name}\"? Isso a remove de todos os contatos e não pode ser desfeito.",
+      "deleteConfirm": "Excluir a etiqueta \"{name}\"? Não dá para desfazer.",
       "cancel": "Cancelar",
       "deleting": "Excluindo...",
       "colors": {
@@ -1499,7 +1499,17 @@
         "blue": "Azul",
         "violet": "Violeta",
         "pink": "Rosa"
-      }
+      },
+      "usageLoading": "Vendo onde a etiqueta é usada…",
+      "usageFailed": "Não deu para ver onde a etiqueta é usada. Feche e tente de novo.",
+      "usageContacts": "{count, plural, =0 {Não está em nenhum contato.} one {Está em 1 contato. Excluir tira a etiqueta dele.} other {Está em # contatos. Excluir tira a etiqueta de todos.}}",
+      "usageAgents": "Sai da lista de quem estes agentes atendem:",
+      "usageAgentOnly": "É a única etiqueta que define quem estes agentes atendem. Mude o público deles em Agentes antes de excluir:",
+      "usageAutomations": "Estas automações usam a etiqueta. Depois de excluir, o passo com ela dá erro até você ajustar:",
+      "openAgents": "Abrir Agentes",
+      "notDeleted": "A etiqueta não foi excluída. Só administradores podem excluir etiquetas.",
+      "agentOnlyError": "Mude o público do agente antes de excluir esta etiqueta.",
+      "adminOnlyHint": "Só administradores criam e excluem etiquetas."
     },
     "templates": {
       "title": "Modelos de mensagem",
