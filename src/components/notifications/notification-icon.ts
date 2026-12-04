@@ -1,15 +1,19 @@
 import {
   AlarmClock,
+  AtSign,
   Bell,
   Bot,
   CalendarCheck,
   CalendarDays,
+  Clock,
   ListTodo,
   Radar,
   ShieldCheck,
   Undo2,
   UserPlus,
   Users,
+  Wallet,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -27,6 +31,10 @@ export const NOTIFICATION_ICON: Record<Notification["type"], LucideIcon> = {
   conversation_overdue: AlarmClock,
   conversation_returned: Undo2,
   radar: Radar,
+  automacao: Zap,
+  custos: Wallet,
+  snooze_ended: Clock,
+  mention: AtSign,
 };
 
 export function notificationIcon(type: Notification["type"]): LucideIcon {

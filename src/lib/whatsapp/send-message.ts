@@ -36,6 +36,8 @@ import {
 } from '@/lib/whatsapp/interactive';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { noteSendOrigin } from '@/lib/custos/whatsapp';
+import type { SendOrigin } from '@/lib/custos/fontes';
 import {
   sanitizePhoneForMeta,
   isValidE164,
@@ -94,6 +96,9 @@ export interface SendMessageParams {
   /** Structured payload for `messageType === 'interactive'`. */
   interactivePayload?: InteractiveMessagePayload | null;
   replyToMessageId?: string | null;
+  /** Who is sending, when the stored message cannot say (the public
+   *  API, agenda notices). Feeds the Custos split by origin (094). */
+  origin?: SendOrigin;
 }
 
 export interface SendMessageResult {
@@ -449,6 +454,9 @@ export async function sendMessageToConversation(
     console.error('[send-message] Meta send failed for all variants:', message);
     throw new SendMessageError('meta_error', `Erro na API da Meta: ${message}`, 502);
   }
+
+  // Before anything else: Meta's 'sent' notice can arrive in a second.
+  if (params.origin) await noteSendOrigin(accountId, waMessageId, params.origin);
 
   if (workingPhone !== sanitizedPhone) {
     console.log(

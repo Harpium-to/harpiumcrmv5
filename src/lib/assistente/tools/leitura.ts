@@ -5,6 +5,7 @@ import { loadReportBundle } from '@/lib/reports/queries'
 import { PERIOD_IDS, resolvePeriod, type PeriodId } from '@/lib/reports/range'
 import { loadStepsTree } from '@/lib/automations/steps-tree'
 import { triggerMeta } from '@/lib/automations/trigger-meta'
+import { isSuggestionKind, suggestionLine, type SuggestionKind } from '@/lib/automations/suggestion-catalog'
 
 import { LINKS, TEMPERATURE_LABEL, clip, dateOnly, dateTime, daysSince, money } from '../format'
 import { addDays, dayStart, todayStart } from '../time'
@@ -552,17 +553,30 @@ const listarAutomacoes: ToolDef = {
   label: 'Listou as automações',
   risk: 'leitura',
   minRole: 'viewer',
-  description: 'Todas as automações do CRM: gatilho, se está ligada, quantas vezes rodou e quando rodou por último.',
+  description:
+    'Todas as automações do CRM: gatilho, se está ligada, quantas vezes rodou e quando rodou por último. Traz também as automações que o CRM sugere (sugestoes), com o número que as sustenta; aceitar ou recusar é na tela de Automações.',
   parameters: { type: 'object', properties: {} },
   async run(ctx) {
-    const { data, error } = await ctx.db
-      .from('automations')
-      .select('id, name, description, trigger_type, is_active, execution_count, last_executed_at')
-      .eq('account_id', ctx.accountId)
-      .order('created_at', { ascending: false })
-      .limit(80)
+    const [{ data, error }, sugg] = await Promise.all([
+      ctx.db
+        .from('automations')
+        .select('id, name, description, trigger_type, is_active, execution_count, last_executed_at')
+        .eq('account_id', ctx.accountId)
+        .order('created_at', { ascending: false })
+        .limit(80),
+      ctx.db
+        .from('automation_suggestions')
+        .select('kind, amount, details')
+        .eq('account_id', ctx.accountId)
+        .eq('status', 'new')
+        .limit(10),
+    ])
     if (error) throw new ToolError(`Não consegui listar as automações: ${error.message}`)
+    const sugestoes = ((sugg.error ? [] : sugg.data ?? []) as Row[])
+      .filter((r) => isSuggestionKind(r.kind))
+      .map((r) => suggestionLine(r.kind as SuggestionKind, Number(r.amount) || 0, (r.details ?? {}) as Row))
     return {
+      ...(sugestoes.length ? { sugestoes, onde_decidir: LINKS.automations() } : {}),
       automacoes: ((data ?? []) as Row[]).map((a) => ({
         id: a.id,
         nome: a.name,
@@ -643,8 +657,11 @@ export async function nameMaps(ctx: ToolContext): Promise<{
   stages: Map<string, string>
   pipelines: Map<string, string>
   teams: Map<string, string>
+  stagePipeline: Map<string, string>
+  calendars: Map<string, string>
+  fields: Map<string, string>
 }> {
-  const [tags, pipes, teams] = await Promise.all([
+  const [tags, pipes, teams, calendars, fields] = await Promise.all([
     ctx.db.from('tags').select('id, name').eq('account_id', ctx.accountId).limit(500),
     ctx.db
       .from('pipelines')
@@ -653,18 +670,27 @@ export async function nameMaps(ctx: ToolContext): Promise<{
       .limit(50),
     // Setores (077): an error before it just means none.
     ctx.db.from('teams').select('id, name').eq('account_id', ctx.accountId).limit(100),
+    ctx.db.from('calendars').select('id, name').eq('account_id', ctx.accountId).limit(100),
+    ctx.db.from('custom_fields').select('id, field_name').eq('account_id', ctx.accountId).limit(200),
   ])
   const stages = new Map<string, string>()
   const pipelines = new Map<string, string>()
+  const stagePipeline = new Map<string, string>()
   for (const p of (pipes.data ?? []) as Row[]) {
     pipelines.set(p.id as string, p.name as string)
-    for (const s of (p.pipeline_stages ?? []) as Row[]) stages.set(s.id as string, `${s.name} (${p.name})`)
+    for (const s of (p.pipeline_stages ?? []) as Row[]) {
+      stages.set(s.id as string, `${s.name} (${p.name})`)
+      stagePipeline.set(s.id as string, p.id as string)
+    }
   }
   return {
     tags: new Map(((tags.data ?? []) as Row[]).map((t) => [t.id as string, t.name as string])),
     stages,
     pipelines,
     teams: new Map(((teams.error ? [] : teams.data ?? []) as Row[]).map((t) => [t.id as string, t.name as string])),
+    stagePipeline,
+    calendars: new Map(((calendars.error ? [] : calendars.data ?? []) as Row[]).map((c) => [c.id as string, c.name as string])),
+    fields: new Map(((fields.error ? [] : fields.data ?? []) as Row[]).map((f) => [f.id as string, f.field_name as string])),
   }
 }
 

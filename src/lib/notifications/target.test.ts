@@ -8,6 +8,10 @@ describe("notificationTarget", () => {
   });
 
   it("sends Radar alerts to the Radar", () => {
+    expect(notificationTarget({ type: "custos" })).toEqual({
+      kind: "route",
+      href: "/relatorios?tab=custos",
+    });
     expect(notificationTarget({ type: "radar" })).toEqual({
       kind: "route",
       href: "/radar",

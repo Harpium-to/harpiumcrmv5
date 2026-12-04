@@ -251,13 +251,37 @@ describe("validateTriggerForActivation", () => {
     ).toEqual([]);
   });
 
-  it("requires schedule on time_based triggers", () => {
-    expect(validateTriggerForActivation("time_based", {})).toEqual([
-      { path: "trigger.schedule", message: "informe o horário" },
-    ]);
+  // A1.3: it never fired, so it can never be switched on.
+  it("refuses time_based triggers, with or without a schedule", () => {
+    for (const cfg of [{}, { schedule: "0 9 * * *" }]) {
+      const issues = validateTriggerForActivation("time_based", cfg);
+      expect(issues).toHaveLength(1);
+      expect(issues[0].path).toBe("trigger");
+    }
+  });
+
+  it("checks the follow-up trigger (customer_silent)", () => {
+    expect(validateTriggerForActivation("customer_silent", { amount: 2, unit: "days" })).toEqual([]);
+    expect(validateTriggerForActivation("customer_silent", { amount: 30, unit: "minutes" }).length).toBeGreaterThan(0);
+    expect(validateTriggerForActivation("customer_silent", { amount: 91, unit: "days" }).length).toBeGreaterThan(0);
     expect(
-      validateTriggerForActivation("time_based", { schedule: "0 9 * * *" }),
+      validateTriggerForActivation("customer_silent", { amount: 1, unit: "days", tag_ids: ["nope"] }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("needs a stage for the funnel triggers", () => {
+    expect(validateTriggerForActivation("deal_stage_entered", {}).length).toBeGreaterThan(0);
+    expect(
+      validateTriggerForActivation("deal_stage_entered", { stage_id: "11111111-1111-4111-8111-111111111111" }),
     ).toEqual([]);
+    expect(validateTriggerForActivation("deal_stuck", { stage_id: "11111111-1111-4111-8111-111111111111", amount: 30, unit: "minutes" }).length).toBeGreaterThan(0);
+    expect(validateTriggerForActivation("deal_won", {})).toEqual([]);
+  });
+
+  it("checks date_reached", () => {
+    expect(validateTriggerForActivation("date_reached", { source: "deal_won", days: 30 })).toEqual([]);
+    expect(validateTriggerForActivation("date_reached", { source: "contact_field", days: 0 }).length).toBeGreaterThan(0);
+    expect(validateTriggerForActivation("date_reached", { source: "other", days: 0 }).length).toBeGreaterThan(0);
   });
 
   it("requires tag_id on tag_added triggers", () => {

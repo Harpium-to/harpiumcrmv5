@@ -8,6 +8,7 @@ import {
   GitBranch,
   LifeBuoy,
   LayoutDashboard,
+  ListChecks,
   Magnet,
   MessageSquare,
   Plug,
@@ -17,14 +18,16 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sun,
   Users,
+  Wallet,
   Workflow,
   Wrench,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 
-import type { AccountRole } from "@/lib/auth/roles";
+import { hasMinRole, type AccountRole } from "@/lib/auth/roles";
 
 // ============================================================
 // The app's navigation registry.
@@ -147,6 +150,34 @@ export interface NavSection {
   value: string;
   labelKey: string;
   icon?: LucideIcon;
+  /** Shown only from this role up (the page checks again). */
+  minRole?: AccountRole;
+}
+
+/**
+ * The sections a role sees. Fewer than two is no track at all: the
+ * bar shows the page's name, as on routes with no sections.
+ */
+export function sectionsFor(
+  href: string,
+  role: AccountRole | null,
+): NavSection[] | undefined {
+  const all = NAV_SECTIONS[href];
+  if (!all) return undefined;
+  const visible = all.filter((s) => !s.minRole || (role !== null && hasMinRole(role, s.minRole)));
+  return visible.length >= 2 ? visible : undefined;
+}
+
+/**
+ * Which section a route opens on with no `?tab=`. The Painel opens on
+ * "Meu dia" for whoever attends or sells, and on the numbers for owner
+ * and admin, who mostly come to read them.
+ */
+export function defaultSectionFor(href: string, role: AccountRole | null): string | undefined {
+  if (href === "/dashboard") {
+    return role === "owner" || role === "admin" ? "overview" : "meu-dia";
+  }
+  return sectionsFor(href, role)?.[0]?.value;
 }
 
 /**
@@ -160,6 +191,13 @@ export interface NavSection {
  * Labels index the `TopBar` namespace in messages/*.json.
  */
 export const NAV_SECTIONS: Record<string, NavSection[]> = {
+  // C1: the Painel opens on the person's day; the company's numbers are
+  // a tab away (and the default for owner and admin, see below).
+  "/dashboard": [
+    { value: "meu-dia", labelKey: "dashboardMyDay", icon: Sun },
+    { value: "tarefas", labelKey: "dashboardTasks", icon: ListChecks },
+    { value: "overview", labelKey: "dashboardOverview", icon: LayoutDashboard },
+  ],
   "/agents": [
     { value: "team", labelKey: "agentsTeam", icon: Bot },
     { value: "working", labelKey: "agentsWorking2", icon: Activity },
@@ -171,5 +209,10 @@ export const NAV_SECTIONS: Record<string, NavSection[]> = {
     // what you do right after pasting a key. `?tab=playground` (old
     // links) still lands here, on the test.
     { value: "setup", labelKey: "agentsSettings", icon: Settings },
+  ],
+  // Spend is owner/admin-only (094): everyone else sees no track.
+  "/relatorios": [
+    { value: "overview", labelKey: "reportsOverview", icon: ChartColumn },
+    { value: "custos", labelKey: "reportsCosts", icon: Wallet, minRole: "admin" },
   ],
 };

@@ -172,6 +172,7 @@ describe('processCalendarNotifications', () => {
     expect(d.send).toHaveBeenNthCalledWith(1, expect.anything(), ACC, {
       conversationId: 'conv-1',
       messageType: 'text',
+      origin: 'agenda',
       contentText:
         'Olá, Ana! Seu horário com Dr. João está marcado para segunda-feira, 7 de janeiro, às 14:30.',
     })
@@ -194,6 +195,7 @@ describe('processCalendarNotifications', () => {
     expect(d.send).toHaveBeenCalledWith(expect.anything(), ACC, {
       conversationId: 'conv-1',
       messageType: 'template',
+      origin: 'agenda',
       templateName: 'lembrete_consulta',
       templateLanguage: 'pt_BR',
       // The body has three variables, so the agenda's name is left out.

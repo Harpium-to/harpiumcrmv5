@@ -410,6 +410,39 @@ interface TaskRow {
   finished_at: string | null
 }
 
+/** Dollars and tokens per agent in the range, from the usage log. */
+async function agentCostFromUsageLog(
+  db: DB,
+  accountId: string,
+  range: DateRange,
+): Promise<Map<string, { costUsd: number; tokens: number }>> {
+  const out = new Map<string, { costUsd: number; tokens: number }>()
+  try {
+    const { data, error } = await db.rpc('ai_cost_rows', {
+      p_account: accountId,
+      p_from: range.fromIso,
+      p_to: range.toIso,
+      p_tz: range.timezone,
+    })
+    if (error || !Array.isArray(data)) return out
+    for (const row of data as Array<{
+      agent_id: string | null
+      cost_usd: number | string | null
+      prompt_tokens: number | string | null
+      completion_tokens: number | string | null
+    }>) {
+      if (!row.agent_id) continue
+      const entry = out.get(row.agent_id) ?? { costUsd: 0, tokens: 0 }
+      entry.costUsd += num(row.cost_usd)
+      entry.tokens += num(row.prompt_tokens) + num(row.completion_tokens)
+      out.set(row.agent_id, entry)
+    }
+  } catch {
+    // Before 094 the function does not exist: the caller falls back.
+  }
+  return out
+}
+
 async function loadAgentSection(
   db: DB,
   accountId: string,
@@ -506,8 +539,7 @@ async function loadAgentSection(
     }
 
     const costByAgent = new Map<string, AgentCostRow>()
-    for (const task of tasks) {
-      const id = task.agent_id ?? ''
+    const costEntry = (id: string) => {
       const entry =
         costByAgent.get(id) ??
         ({
@@ -517,10 +549,28 @@ async function loadAgentSection(
           tokens: 0,
           tasks: 0,
         } satisfies AgentCostRow)
-      entry.costUsd += num(task.cost_usd)
-      entry.tokens += num(task.total_tokens)
-      entry.tasks += 1
       costByAgent.set(id, entry)
+      return entry
+    }
+    for (const task of tasks) costEntry(task.agent_id ?? '').tasks += 1
+
+    // The value is what each agent's calls cost (ai_usage_log, 094),
+    // priced call by call. agent_tasks.cost_usd was never filled, which
+    // is why this column read zero; it stays the fallback before 094
+    // and for a member who cannot see spend (admin-only, as in 033).
+    const measured = await agentCostFromUsageLog(db, accountId, range)
+    if (measured.size > 0) {
+      for (const [id, spent] of measured) {
+        const entry = costEntry(id)
+        entry.costUsd += spent.costUsd
+        entry.tokens += spent.tokens
+      }
+    } else {
+      for (const task of tasks) {
+        const entry = costEntry(task.agent_id ?? '')
+        entry.costUsd += num(task.cost_usd)
+        entry.tokens += num(task.total_tokens)
+      }
     }
 
     const decisionMinutes: number[] = []

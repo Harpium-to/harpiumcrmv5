@@ -111,6 +111,7 @@ export async function POST(request: Request) {
       {
         conversationId: resolved.conversationId,
         messageType: type,
+        origin: 'api',
         contentText: typeof body.text === 'string' ? body.text : null,
         mediaUrl: typeof body.media_url === 'string' ? body.media_url : null,
         filename: typeof body.filename === 'string' ? body.filename : null,

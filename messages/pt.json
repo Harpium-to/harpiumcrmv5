@@ -81,11 +81,16 @@
     "agentsRondas": "Rondas",
     "agentsMemory": "Memória",
     "agentsSettings": "Ajustes",
+    "reportsOverview": "Visão geral",
+    "reportsCosts": "Custos",
     "notifications": "Notificações",
     "notificationsEmpty": "Nenhuma notificação ainda",
     "notificationsSeeAll": "Ver todas",
     "notificationsUnread": "Não lida",
-    "menuHelp": "Ajuda"
+    "menuHelp": "Ajuda",
+    "dashboardMyDay": "Meu dia",
+    "dashboardTasks": "Tarefas",
+    "dashboardOverview": "Visão geral"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
@@ -165,6 +170,9 @@
       "searchPlaceholder": "Buscar conversas...",
       "filterAll": "Todas",
       "filterUnread": "Não lidas",
+      "filterSnoozed": "Adiadas",
+      "channel": "Canal",
+      "allChannels": "Todos os canais",
       "filterOpen": "Abertas",
       "filterPending": "Pendentes",
       "filterClosed": "Fechadas",
@@ -240,6 +248,10 @@
       "moreActions": "Mais",
       "interactiveMessage": "Mensagem interativa",
       "quickReplies": "Respostas rápidas",
+      "scheduleSend": "Agendar envio",
+      "internalNote": "Nota interna (só a equipe vê)",
+      "internalNoteHint": "Nota interna: o cliente não vê. Enter salva, Esc volta para a mensagem.",
+      "emoji": "Emojis",
       "quickRepliesEmpty": "Nenhuma resposta rápida ainda. Adicione algumas em Configurações → Respostas rápidas.",
       "saveAsQuickReply": "Salvar como resposta rápida",
       "send": "Enviar",
@@ -256,6 +268,11 @@
       "kEsc": "Tirar a mensagem citada ou descartar a gravação",
       "kList": "Abrir esta lista",
       "kHarpi": "Abrir o Harpi",
+      "kNextPrev": "Próxima / conversa anterior",
+      "kTake": "Pegar a conversa",
+      "kClose": "Encerrar a conversa",
+      "kNote": "Escrever nota interna",
+      "kOutsideBox": "J, K, P, E e N funcionam com o cursor fora da caixa de texto.",
       "quickRepliesVars": "Nas respostas rápidas, estas variáveis viram os dados do contato:",
       "configureQuickReplies": "Configurar respostas rápidas",
       "whatsappTemplates": "Modelos do WhatsApp (API oficial)",
@@ -980,7 +997,15 @@
         "updateError": "Falha ao atualizar",
         "duplicateError": "Falha ao duplicar",
         "deleteError": "Falha ao excluir"
-      }
+      },
+      "recipesTitle": "Receitas prontas",
+      "recipesHint": "Já vêm com a lógica certa: param quando o cliente responde e esperam o horário de atendimento.",
+      "startersTitle": "Para começar",
+      "oldFollowUp": "Este é o \"Lembrete de retorno\" antigo: ele manda a mensagem depois de TODA mensagem recebida, mesmo que a conversa tenha continuado.",
+      "oldFollowUpSwap": "Trocar pelo follow-up novo",
+      "oldFollowUpSwapped": "Pronto: o follow-up novo foi criado e o antigo foi desligado.",
+      "oldFollowUpSwappedOff": "Pronto: o follow-up novo foi criado desligado (confira antes de ligar) e o antigo foi desligado.",
+      "results": "30 dias: {started} começaram · {messages} mensagens · {replied} responderam depois · {stopped} pararam porque o cliente respondeu · {failed} falhas"
     },
     "edit": {
       "loading": "Carregando...",
@@ -1019,7 +1044,10 @@
         "condition": "Condição (Se/Senão)",
         "send_webhook": "Enviar webhook",
         "close_conversation": "Fechar conversa",
-        "agent_handoff": "Passar para agente de IA"
+        "agent_handoff": "Passar para agente de IA",
+        "move_deal": "Mover negócio de etapa",
+        "create_task": "Criar tarefa",
+        "notify_member": "Avisar a equipe"
       },
       "triggers": {
         "new_message_received": {
@@ -1051,8 +1079,8 @@
           "hint": "Quando uma etiqueta é adicionada a um contato"
         },
         "time_based": {
-          "label": "Baseado em tempo",
-          "hint": "Em uma agenda recorrente"
+          "label": "Baseado em tempo (desativado)",
+          "hint": "Este gatilho nunca funcionou e não pode ser ligado. Troque por \"Cliente sem responder\", \"Negócio parado\" ou \"Data chegou\"."
         },
         "manual": {
           "label": "Sequência (disparo manual)",
@@ -1061,6 +1089,42 @@
         "lead_received": {
           "label": "Lead recebido",
           "hint": "Quando chega um lead pela URL de leads (quiz, Google, Meta, Zapier, formulário). Filtre por origem, rota e etiquetas."
+        },
+        "customer_silent": {
+          "label": "Cliente sem responder",
+          "hint": "Quando a última mensagem da conversa é nossa e o cliente está em silêncio há um tempo. Dispara uma vez por silêncio."
+        },
+        "deal_stage_entered": {
+          "label": "Negócio entrou na etapa",
+          "hint": "Quando um negócio aberto chega a uma etapa do funil."
+        },
+        "deal_stuck": {
+          "label": "Negócio parado",
+          "hint": "Quando um negócio fica parado na mesma etapa por um tempo."
+        },
+        "deal_won": {
+          "label": "Negócio ganho",
+          "hint": "Quando um negócio é marcado como ganho."
+        },
+        "deal_lost": {
+          "label": "Negócio perdido",
+          "hint": "Quando um negócio é marcado como perdido."
+        },
+        "appointment_booked": {
+          "label": "Horário marcado",
+          "hint": "Quando um horário é marcado ou confirmado na agenda."
+        },
+        "appointment_no_show": {
+          "label": "Cliente faltou",
+          "hint": "Quando um horário é marcado como falta."
+        },
+        "conversation_closed": {
+          "label": "Atendimento concluído",
+          "hint": "Quando uma conversa é fechada."
+        },
+        "date_reached": {
+          "label": "Data chegou",
+          "hint": "Alguns dias depois de uma data: a da venda ou a de um campo do contato (um aniversário, por exemplo)."
         }
       },
       "trigger": "Gatilho",
@@ -1153,7 +1217,9 @@
           "contact_field": "Campo do contato",
           "message_content": "Conteúdo da mensagem",
           "time_of_day": "Hora do dia",
-          "business_hours": "Horário de atendimento"
+          "business_hours": "Horário de atendimento",
+          "customer_replied": "Cliente respondeu",
+          "team_replied": "Equipe respondeu"
         },
         "operandLabel": "Operando",
         "businessHours": {
@@ -1191,7 +1257,89 @@
         "insertVariable": "Inserir dado do contato:",
         "insertVariableHelp": "Vale em qualquer gatilho. Se o contato não tiver o dado, a variável some sem deixar buraco (\"Olá, tudo bem?\" em vez de \"Olá , tudo bem?\").",
         "teamLabel": "Setor"
+      },
+      "triggerGroups": {
+        "messages": "Mensagens",
+        "contacts": "Contatos e atendimento",
+        "funnel": "Funil",
+        "agenda": "Agenda",
+        "other": "Datas e manual",
+        "old": "Fora de uso"
       }
+    },
+    "suggestions": {
+      "title": "O CRM sugere",
+      "see": "Ver como ficaria",
+      "later": "Agora não",
+      "never": "Não sugerir mais",
+      "agent": "Ou deixar um agente de IA escrever cada mensagem",
+      "quickReply": "Criar resposta rápida",
+      "created": "Automação criada desligada. Confira e ligue quando quiser.",
+      "quickReplyCreated": "Resposta rápida criada.",
+      "dismissed": "Ok, não mostro agora.",
+      "neverAgain": "Ok, não sugiro mais isso.",
+      "acceptedOff": "Você criou \"{name}\" a partir desta sugestão. Ela está desligada.",
+      "acceptedOn": "\"{name}\": {replied} clientes responderam depois dela em 30 dias ({started} começaram).",
+      "open": "Abrir",
+      "kinds": {
+        "follow_up": {
+          "title": "Follow-up automático",
+          "body": "{count} clientes ficaram sem responder depois da nossa última mensagem neste mês. Quer um follow-up que chama de novo e para quando ele responde?"
+        },
+        "quick_reply": {
+          "title": "Resposta rápida",
+          "body": "A mesma mensagem foi digitada à mão {count} vezes neste mês. Quer guardar como resposta rápida?"
+        },
+        "welcome": {
+          "title": "Boas-vindas automáticas",
+          "body": "{count} conversas novas receberam a mesma primeira resposta, digitada à mão. Quer que ela saia sozinha?"
+        },
+        "out_of_office": {
+          "title": "Resposta fora do horário",
+          "body": "{count} mensagens chegaram com a empresa fechada e esperaram horas pela resposta. Quer avisar o cliente na hora?"
+        },
+        "lead_first_contact": {
+          "title": "Lead sem primeiro contato",
+          "body": "{count} pessoas novas esperaram mais de 1 hora pelo primeiro contato. Quer avisar a equipe e passar a conversa no rodízio?"
+        },
+        "deal_stuck": {
+          "title": "Negócio parado",
+          "body": "{count} negócios estão parados há mais de 14 dias em {stage}. Quer avisar quem cuida deles?"
+        },
+        "no_show": {
+          "title": "Falta na agenda",
+          "body": "{count} clientes faltaram e ninguém remarcou. Quer oferecer remarcar automaticamente?"
+        },
+        "post_sale": {
+          "title": "Pós-venda",
+          "body": "{count} vendas fechadas não tiveram nenhum contato depois. Quer perguntar como foi?"
+        }
+      }
+    },
+    "describe": {
+      "title": "O que você quer automatizar?",
+      "placeholder": "Ex.: se o cliente não responder o orçamento em 2 dias, manda um lembrete. Depois de mais 3 dias, manda outro e avisa o vendedor.",
+      "examples": [
+        "Se o cliente não responder em 2 dias, manda um lembrete; depois de mais 3 dias, outro.",
+        "Quando um negócio for ganho, espera 3 dias e pergunta como foi a experiência.",
+        "Quando o cliente faltar, oferece remarcar e cria uma tarefa para a recepção.",
+        "Se um lead novo ficar 15 minutos sem resposta, avisa a equipe."
+      ],
+      "submit": "Montar",
+      "working": "Montando…",
+      "understood": "Entendi assim",
+      "questions": "Falta saber",
+      "answerPlaceholder": "Responda aqui (pode ser tudo numa frase)",
+      "answer": "Responder",
+      "adjust": "Mudar com palavras",
+      "adjustPlaceholder": "Ex.: muda a segunda espera para 5 dias e tira o emoji",
+      "create": "Criar desligada e abrir no editor",
+      "creating": "Criando…",
+      "talksToCustomers": "Fala com clientes",
+      "bornOff": "Nasce desligada",
+      "newTags": "Cria etiqueta: {tags}",
+      "discard": "Descartar",
+      "noAi": "Para montar por texto, o CRM precisa de uma chave de IA (Agentes › Ajustes). Enquanto isso, use uma receita pronta abaixo."
     }
   },
   "Flows": {
@@ -1860,6 +2008,7 @@
       "profile": "Seu perfil",
       "security": "Login e segurança",
       "appearance": "Aparência",
+      "avisos": "Avisos",
       "whatsapp": "WhatsApp",
       "templates": "Modelos",
       "fields": "Campos e etiquetas",
@@ -1872,7 +2021,8 @@
       "atendimento": "Atendimento e setores",
       "agenda": "Agenda",
       "radar": "Radar",
-      "assistente": "Harpi (assistente)"
+      "assistente": "Harpi (assistente)",
+      "ia": "IA: chave e modelo"
     },
     "groups": {
       "account": "Conta",
@@ -2424,6 +2574,33 @@
     "late": "atrasada",
     "answer": "Atender"
   },
+  "Avisos": {
+    "open": "Abrir conversa",
+    "someone": "Um cliente",
+    "messageTitle": "{name} mandou mensagem",
+    "waitingTitle": "{name} precisa de um atendente",
+    "messageNoText": "Mensagem nova",
+    "testTitle": "Avisos ligados",
+    "testBody": "É assim que o CRM avisa quando chega mensagem.",
+    "title": "Avisos",
+    "description": "Som e aviso na tela quando um cliente escreve ou quando uma conversa vem para você. Vale só para este navegador.",
+    "desktopTitle": "Aviso na tela do computador",
+    "desktopHint": "Aparece mesmo com o CRM em outra aba ou minimizado.",
+    "desktopDenied": "O navegador bloqueou os avisos deste site. Para liberar, clique no cadeado ao lado do endereço e permita Notificações.",
+    "desktopUnsupported": "Este navegador não mostra avisos na tela.",
+    "desktopBlockedToast": "O navegador não deixou mostrar avisos.",
+    "soundTitle": "Som",
+    "soundHint": "Um toque curto. Com a conversa aberta na sua frente, não toca.",
+    "scopeTitle": "Avisar mensagens de",
+    "scopeMine": "Só conversas comigo",
+    "scopeMineAndFree": "As minhas e as sem responsável",
+    "scopeAll": "Todas as conversas que eu vejo",
+    "alwaysNote": "Conversa passada para você, a fila do seu setor e prazo vencido sempre avisam.",
+    "tabsNote": "Com o CRM aberto em várias abas, só uma avisa.",
+    "test": "Testar aviso",
+    "bellEnable": "Ativar avisos no navegador",
+    "bellSettings": "Ajustar avisos"
+  },
   "ConnectLink": {
     "send": "Enviar link pelo WhatsApp",
     "copy": "Copiar link de conexão",
@@ -2506,7 +2683,7 @@
       },
       "automacoes": {
         "title": "Ligar as mensagens automáticas",
-        "why": "Boas-vindas, aviso fora do horário e lembrete de retorno, sem ninguém digitar.",
+        "why": "Boas-vindas, aviso fora do horário e follow-up de quem parou de responder, sem ninguém digitar.",
         "action": "Ver automações"
       },
       "leads": {
@@ -2679,13 +2856,13 @@
       "welcomeHint": "Responde na hora a quem escreve pela primeira vez.",
       "out_of_office": "Aviso fora do horário",
       "out_of_officeHint": "Avisa quando vocês voltam, para ninguém ficar sem resposta.",
-      "follow_up": "Lembrete de retorno",
-      "follow_upHint": "Manda um lembrete a quem não respondeu em 24 horas.",
+      "follow_up": "Follow-up de quem parou de responder",
+      "follow_upHint": "Escreve até 3 vezes a quem sumiu depois da sua mensagem, e para quando a pessoa responde.",
       "agenda": "Agendar horários",
       "agendaHint": "Uma agenda com os seus horários, para marcar clientes.",
       "ia": "IA respondendo primeiro",
       "iaHint": "Um agente responde na hora e passa para uma pessoa quando precisa.",
-      "aiWarning": "Atenção: a IA não responde enquanto o aviso fora do horário ou o lembrete de retorno estiver ligado. Ligue um de cada vez, em Automações."
+      "aiWarning": "Atenção: a IA não responde enquanto o aviso fora do horário estiver ligado. Ligue um de cada vez, em Automações."
     },
     "summary": {
       "title": "Montei seu CRM assim",

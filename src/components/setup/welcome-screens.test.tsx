@@ -89,7 +89,7 @@ describe('the five questions', () => {
     for (const label of [
       'Mensagem de boas-vindas',
       'Aviso fora do horário',
-      'Lembrete de retorno',
+      'Follow-up de quem parou de responder',
       'Agendar horários',
       'IA respondendo primeiro',
     ]) {
@@ -103,7 +103,8 @@ describe('the five questions', () => {
     expect(question('wants')).not.toContain(warning);
     expect(question('wants', { wants: ['ia', 'welcome'] })).not.toContain(warning);
     expect(question('wants', { wants: ['ia', 'out_of_office'] })).toContain(warning);
-    expect(question('wants', { wants: ['ia', 'follow_up'] })).toContain(warning);
+    // The follow-up writes to customers who went quiet: the AI keeps going.
+    expect(question('wants', { wants: ['ia', 'follow_up'] })).not.toContain(warning);
   });
 });
 

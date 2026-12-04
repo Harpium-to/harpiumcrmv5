@@ -81,11 +81,16 @@
     "agentsRondas": "Rounds",
     "agentsMemory": "Memory",
     "agentsSettings": "Settings",
+    "reportsOverview": "Overview",
+    "reportsCosts": "Costs",
     "notifications": "Notifications",
     "notificationsEmpty": "No notifications yet",
     "notificationsSeeAll": "See all",
     "notificationsUnread": "Unread",
-    "menuHelp": "Help"
+    "menuHelp": "Help",
+    "dashboardMyDay": "My day",
+    "dashboardTasks": "Tasks",
+    "dashboardOverview": "Overview"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -165,6 +170,9 @@
       "searchPlaceholder": "Search conversations...",
       "filterAll": "All",
       "filterUnread": "Unread",
+      "filterSnoozed": "Snoozed",
+      "channel": "Channel",
+      "allChannels": "All channels",
       "filterOpen": "Open",
       "filterPending": "Pending",
       "filterClosed": "Closed",
@@ -240,6 +248,10 @@
       "moreActions": "More",
       "interactiveMessage": "Interactive message",
       "quickReplies": "Quick replies",
+      "scheduleSend": "Schedule send",
+      "internalNote": "Internal note (team only)",
+      "internalNoteHint": "Internal note: the customer never sees it. Enter saves, Esc goes back to the message.",
+      "emoji": "Emoji",
       "quickRepliesEmpty": "No quick replies yet. Add some in Settings → Quick replies.",
       "saveAsQuickReply": "Save as quick reply",
       "send": "Send",
@@ -256,6 +268,11 @@
       "kEsc": "Drop the quoted message or discard the recording",
       "kList": "Open this list",
       "kHarpi": "Open Harpi",
+      "kNextPrev": "Next / previous conversation",
+      "kTake": "Take the conversation",
+      "kClose": "Close the conversation",
+      "kNote": "Write an internal note",
+      "kOutsideBox": "J, K, P, E and N work with the cursor outside the text box.",
       "quickRepliesVars": "In quick replies, these variables become the contact’s data:",
       "configureQuickReplies": "Set up quick replies",
       "whatsappTemplates": "WhatsApp templates (official API)",
@@ -980,7 +997,15 @@
         "updateError": "Failed to update",
         "duplicateError": "Failed to duplicate",
         "deleteError": "Failed to delete"
-      }
+      },
+      "recipesTitle": "Ready-made recipes",
+      "recipesHint": "They come with the right logic: they stop when the customer replies and wait for business hours.",
+      "startersTitle": "To get started",
+      "oldFollowUp": "This is the old \"Lembrete de retorno\": it sends the message after EVERY incoming message, even when the conversation went on.",
+      "oldFollowUpSwap": "Swap for the new follow-up",
+      "oldFollowUpSwapped": "Done: the new follow-up was created and the old one switched off.",
+      "oldFollowUpSwappedOff": "Done: the new follow-up was created switched off (check it before turning on) and the old one switched off.",
+      "results": "30 days: {started} started · {messages} messages · {replied} replied afterwards · {stopped} stopped because the customer replied · {failed} failures"
     },
     "edit": {
       "loading": "Loading...",
@@ -1019,7 +1044,10 @@
         "condition": "Condition (If/Else)",
         "send_webhook": "Send Webhook",
         "close_conversation": "Close Conversation",
-        "agent_handoff": "Hand off to AI agent"
+        "agent_handoff": "Hand off to AI agent",
+        "move_deal": "Move deal to a stage",
+        "create_task": "Create task",
+        "notify_member": "Notify the team"
       },
       "triggers": {
         "new_message_received": {
@@ -1051,8 +1079,8 @@
           "hint": "When a tag is added to a contact"
         },
         "time_based": {
-          "label": "Time-Based",
-          "hint": "On a recurring schedule"
+          "label": "Time based (off)",
+          "hint": "This trigger never worked and cannot be turned on. Use \"Customer went quiet\", \"Deal stuck\" or \"Date reached\" instead."
         },
         "manual": {
           "label": "Sequence (manual start)",
@@ -1061,6 +1089,42 @@
         "lead_received": {
           "label": "Lead received",
           "hint": "When a lead arrives at the lead URL (quiz, Google, Meta, Zapier, form). Filter by origin, route and tags."
+        },
+        "customer_silent": {
+          "label": "Customer went quiet",
+          "hint": "When our message is the last one in the conversation and the customer has been silent for a while. Fires once per silence."
+        },
+        "deal_stage_entered": {
+          "label": "Deal entered a stage",
+          "hint": "When an open deal reaches a pipeline stage."
+        },
+        "deal_stuck": {
+          "label": "Deal stuck",
+          "hint": "When a deal stays in the same stage for a while."
+        },
+        "deal_won": {
+          "label": "Deal won",
+          "hint": "When a deal is marked as won."
+        },
+        "deal_lost": {
+          "label": "Deal lost",
+          "hint": "When a deal is marked as lost."
+        },
+        "appointment_booked": {
+          "label": "Appointment booked",
+          "hint": "When an appointment is booked or confirmed."
+        },
+        "appointment_no_show": {
+          "label": "Customer missed it",
+          "hint": "When an appointment is marked as a no-show."
+        },
+        "conversation_closed": {
+          "label": "Conversation closed",
+          "hint": "When a conversation is closed."
+        },
+        "date_reached": {
+          "label": "Date reached",
+          "hint": "Some days after a date: the sale, or a contact field (a birthday, for example)."
         }
       },
       "trigger": "Trigger",
@@ -1153,7 +1217,9 @@
           "contact_field": "Contact field",
           "message_content": "Message content",
           "time_of_day": "Time of day",
-          "business_hours": "Opening hours"
+          "business_hours": "Opening hours",
+          "customer_replied": "Customer replied",
+          "team_replied": "Team replied"
         },
         "operandLabel": "Operand",
         "businessHours": {
@@ -1191,7 +1257,89 @@
         "insertVariable": "Insert contact data:",
         "insertVariableHelp": "Works with any trigger. When the contact has no value, the variable is removed without leaving a gap (\"Hi, how are you?\" instead of \"Hi , how are you?\").",
         "teamLabel": "Team"
+      },
+      "triggerGroups": {
+        "messages": "Messages",
+        "contacts": "Contacts and service",
+        "funnel": "Pipeline",
+        "agenda": "Agenda",
+        "other": "Dates and manual",
+        "old": "Out of use"
       }
+    },
+    "suggestions": {
+      "title": "The CRM suggests",
+      "see": "See how it would look",
+      "later": "Not now",
+      "never": "Don't suggest again",
+      "agent": "Or let an AI agent write each message",
+      "quickReply": "Create quick reply",
+      "created": "Automation created switched off. Check it and turn it on when ready.",
+      "quickReplyCreated": "Quick reply created.",
+      "dismissed": "Ok, hidden for now.",
+      "neverAgain": "Ok, I won't suggest this again.",
+      "acceptedOff": "You created \"{name}\" from this suggestion. It is switched off.",
+      "acceptedOn": "\"{name}\": {replied} customers replied after it in 30 days ({started} started).",
+      "open": "Open",
+      "kinds": {
+        "follow_up": {
+          "title": "Automatic follow-up",
+          "body": "{count} customers stopped replying after our last message this month. Want a follow-up that reaches out again and stops when they reply?"
+        },
+        "quick_reply": {
+          "title": "Quick reply",
+          "body": "The same message was typed by hand {count} times this month. Save it as a quick reply?"
+        },
+        "welcome": {
+          "title": "Automatic welcome",
+          "body": "{count} new conversations got the same first answer, typed by hand. Want it to go out by itself?"
+        },
+        "out_of_office": {
+          "title": "Out-of-hours reply",
+          "body": "{count} messages arrived while closed and waited hours for an answer. Tell the customer right away?"
+        },
+        "lead_first_contact": {
+          "title": "Lead without first contact",
+          "body": "{count} new people waited over an hour for a first contact. Notify the team and round-robin the conversation?"
+        },
+        "deal_stuck": {
+          "title": "Stuck deal",
+          "body": "{count} deals have been stuck for over 14 days in {stage}. Notify whoever handles them?"
+        },
+        "no_show": {
+          "title": "No-show",
+          "body": "{count} customers missed their appointment and nobody rebooked. Offer to rebook automatically?"
+        },
+        "post_sale": {
+          "title": "After the sale",
+          "body": "{count} closed sales had no contact afterwards. Ask how it went?"
+        }
+      }
+    },
+    "describe": {
+      "title": "What do you want to automate?",
+      "placeholder": "E.g.: if the customer does not reply to the quote in 2 days, send a reminder. After 3 more days, send another and notify the salesperson.",
+      "examples": [
+        "If the customer does not reply in 2 days, send a reminder; after 3 more days, another.",
+        "When a deal is won, wait 3 days and ask how the experience was.",
+        "When the customer misses an appointment, offer to rebook and create a task for the front desk.",
+        "If a new lead goes 15 minutes without a reply, notify the team."
+      ],
+      "submit": "Build",
+      "working": "Building…",
+      "understood": "Here is what I understood",
+      "questions": "Still need to know",
+      "answerPlaceholder": "Answer here (one sentence is fine)",
+      "answer": "Answer",
+      "adjust": "Change it in words",
+      "adjustPlaceholder": "E.g.: make the second wait 5 days and drop the emoji",
+      "create": "Create switched off and open in the editor",
+      "creating": "Creating…",
+      "talksToCustomers": "Talks to customers",
+      "bornOff": "Born switched off",
+      "newTags": "Creates tag: {tags}",
+      "discard": "Discard",
+      "noAi": "To build from text, the CRM needs an AI key (Agents › Setup). Meanwhile, use a ready-made recipe below."
     }
   },
   "Flows": {
@@ -1860,6 +2008,7 @@
       "profile": "Your profile",
       "security": "Login & security",
       "appearance": "Appearance",
+      "avisos": "Alerts",
       "whatsapp": "WhatsApp",
       "templates": "Templates",
       "fields": "Fields & tags",
@@ -1872,7 +2021,8 @@
       "atendimento": "Service and teams",
       "agenda": "Calendar",
       "radar": "Radar",
-      "assistente": "Harpi (assistant)"
+      "assistente": "Harpi (assistant)",
+      "ia": "AI: key and model"
     },
     "groups": {
       "account": "Account",
@@ -2424,6 +2574,33 @@
     "late": "late",
     "answer": "Answer"
   },
+  "Avisos": {
+    "open": "Open conversation",
+    "someone": "A customer",
+    "messageTitle": "{name} sent a message",
+    "waitingTitle": "{name} needs an agent",
+    "messageNoText": "New message",
+    "testTitle": "Alerts on",
+    "testBody": "This is how the CRM tells you a message arrived.",
+    "title": "Alerts",
+    "description": "A sound and an on-screen notice when a customer writes or a conversation comes to you. Applies to this browser only.",
+    "desktopTitle": "On-screen notice",
+    "desktopHint": "Shows even with the CRM in another tab or minimized.",
+    "desktopDenied": "The browser blocked notices from this site. To allow them, click the lock next to the address and allow Notifications.",
+    "desktopUnsupported": "This browser does not show on-screen notices.",
+    "desktopBlockedToast": "The browser did not allow notices.",
+    "soundTitle": "Sound",
+    "soundHint": "A short chime. It stays quiet when the conversation is open in front of you.",
+    "scopeTitle": "Alert me about messages in",
+    "scopeMine": "Only my conversations",
+    "scopeMineAndFree": "Mine and unassigned ones",
+    "scopeAll": "Every conversation I can see",
+    "alwaysNote": "A conversation handed to you, your team's queue and an overdue reply always alert.",
+    "tabsNote": "With the CRM open in several tabs, only one alerts.",
+    "test": "Test alert",
+    "bellEnable": "Turn on browser alerts",
+    "bellSettings": "Alert settings"
+  },
   "ConnectLink": {
     "send": "Send link via WhatsApp",
     "copy": "Copy connection link",
@@ -2506,7 +2683,7 @@
       },
       "automacoes": {
         "title": "Turn on automatic messages",
-        "why": "Welcome, out-of-hours notice and follow-up reminder, with nobody typing.",
+        "why": "Welcome, out-of-hours notice and follow-up for whoever stopped answering, with nobody typing.",
         "action": "See automations"
       },
       "leads": {
@@ -2679,13 +2856,13 @@
       "welcomeHint": "Answers right away whoever writes for the first time.",
       "out_of_office": "Out-of-hours notice",
       "out_of_officeHint": "Says when you are back, so nobody is left without an answer.",
-      "follow_up": "Follow-up reminder",
-      "follow_upHint": "Sends a reminder to whoever did not answer in 24 hours.",
+      "follow_up": "Follow-up for whoever stopped answering",
+      "follow_upHint": "Writes up to 3 times to whoever went quiet after your message, and stops when they answer.",
       "agenda": "Book appointments",
       "agendaHint": "A calendar with your hours, to book customers.",
       "ia": "AI answering first",
       "iaHint": "An agent answers right away and hands over to a person when needed.",
-      "aiWarning": "Note: the AI does not answer while the out-of-hours notice or the follow-up reminder is on. Turn on one at a time, in Automations."
+      "aiWarning": "Note: the AI does not answer while the out-of-hours notice is on. Turn on one at a time, in Automations."
     },
     "summary": {
       "title": "This is how I built your CRM",

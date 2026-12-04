@@ -170,6 +170,8 @@ export interface ContactNote {
   user_id: string;
   note_text: string;
   created_at: string;
+  /** Colleagues named with @ (095); each got a notification. */
+  mentions?: string[];
 }
 
 /** A to-do about a contact, for a person (migration 060). */
@@ -184,6 +186,10 @@ export interface ContactTask {
   /** Who it is for — the person reminded when it comes due. */
   assigned_to: string | null;
   created_at: string;
+  /** The deal it moves forward (095). */
+  deal_id?: string | null;
+  /** The conversation it came from (095), e.g. "Lembrar amanhã". */
+  conversation_id?: string | null;
 }
 
 /**
@@ -427,7 +433,16 @@ export type NotificationType =
   /** A customer wrote again to a closed conversation (078). */
   | 'conversation_returned'
   /** Radar: new alerts, or the week's digest (080). */
-  | 'radar';
+  | 'radar'
+  /** An automation's "avisar alguém" step, or a suggestion (093). */
+  | 'automacao'
+  /** Custos: the month's budget at 80% / 100%, or Meta moved a template
+   *  to another category (094). */
+  | 'custos'
+  /** A conversation this person snoozed came back (095). */
+  | 'snooze_ended'
+  /** A colleague named this person in an internal note (095). */
+  | 'mention';
 
 export interface Notification {
   id: string;
@@ -466,6 +481,11 @@ export interface Message {
   content_type: ContentType;
   content_text?: string;
   media_url?: string;
+  /** A received audio as text (095). Absent before the migration. */
+  transcript?: string | null;
+  /** When it was tried; with no transcript, it failed (095). */
+  transcript_at?: string | null;
+  transcript_error?: string | null;
   template_name?: string;
   message_id?: string;
   status: MessageStatus;
@@ -589,6 +609,8 @@ export interface PipelineStage {
   position: number;
   color: string;
   created_at: string;
+  /** Days a deal may sit here before it reads as stuck (095); null: 7. */
+  stale_after_days?: number | null;
 }
 
 export type DealStatus = 'open' | 'won' | 'lost';
@@ -620,6 +642,10 @@ export interface Deal {
   win_probability?: number | null;
   /** 'historico': enough closed deals to trust it; 'fraca': not yet. */
   win_probability_basis?: 'historico' | 'fraca' | null;
+  /** When it entered its current stage (093). */
+  stage_changed_at?: string | null;
+  /** Why it was lost (095), asked when it is marked lost. */
+  lost_reason?: string | null;
 }
 
 export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';
@@ -689,7 +715,25 @@ export type AutomationTriggerType =
   | 'manual'
   /** A lead arrived at the lead URL (quiz, Google, Meta, Zapier…);
    *  filtered by origin, route and tags (LeadReceivedTriggerConfig). */
-  | 'lead_received';
+  | 'lead_received'
+  /** Our message was the last and the customer has been quiet for a
+   *  while (CustomerSilentTriggerConfig). Once per silence (093). */
+  | 'customer_silent'
+  /** A deal reached a stage (DealStageTriggerConfig). */
+  | 'deal_stage_entered'
+  /** A deal has stood in a stage for a while (DealStuckTriggerConfig). */
+  | 'deal_stuck'
+  /** A deal was won / lost (DealClosedTriggerConfig). */
+  | 'deal_won'
+  | 'deal_lost'
+  /** An appointment was booked / missed (AppointmentTriggerConfig). */
+  | 'appointment_booked'
+  | 'appointment_no_show'
+  /** A conversation was closed. */
+  | 'conversation_closed'
+  /** N days after a date: the sale, or a date in a custom field
+   *  (DateReachedTriggerConfig). */
+  | 'date_reached';
 
 export type AutomationStepType =
   | 'send_message'
@@ -707,7 +751,13 @@ export type AutomationStepType =
   | 'close_conversation'
   /** Hand the contact to an AI agent of a role (the Agent SDR by
    *  default), which opens the conversation on WhatsApp. */
-  | 'agent_handoff';
+  | 'agent_handoff'
+  /** Move the contact's open deal to a stage (MoveDealStepConfig). */
+  | 'move_deal'
+  /** A task for someone on the team (CreateTaskStepConfig). */
+  | 'create_task'
+  /** A notice in the CRM for someone on the team (NotifyMemberStepConfig). */
+  | 'notify_member';
 
 export type AutomationLogStatus = 'success' | 'partial' | 'failed';
 
@@ -752,6 +802,62 @@ export interface InteractiveReplyTriggerConfig {
   reply_ids: string[];
 }
 
+/**
+ * Options any trigger may carry, next to its own (send-rules.ts).
+ *   stop_on_reply — after a wait, end the run if the customer wrote
+ *                   since it started (on by default for customer_silent);
+ *   send_window   — 'business_hours': messages wait for the company to
+ *                   open (default for customer_silent, deal_stuck and
+ *                   date_reached); 'any': whenever.
+ */
+export interface AutomationRunOptions {
+  stop_on_reply?: boolean;
+  send_window?: 'any' | 'business_hours';
+}
+
+export interface CustomerSilentTriggerConfig extends AutomationRunOptions {
+  amount: number;
+  unit: 'hours' | 'days';
+  /** Only open conversations (default true). */
+  only_open?: boolean;
+  /** Only contacts with one of these tags. */
+  tag_ids?: string[];
+  /** Only contacts with an open deal in one of these stages. */
+  stage_ids?: string[];
+}
+
+export interface DealStageTriggerConfig extends AutomationRunOptions {
+  pipeline_id?: string;
+  stage_id?: string;
+}
+
+export interface DealStuckTriggerConfig extends AutomationRunOptions {
+  stage_id: string;
+  amount: number;
+  unit: 'hours' | 'days';
+}
+
+export interface DealClosedTriggerConfig extends AutomationRunOptions {
+  /** Empty: any funnel. */
+  pipeline_id?: string;
+}
+
+export interface AppointmentTriggerConfig extends AutomationRunOptions {
+  /** Empty: any agenda. */
+  calendar_id?: string;
+}
+
+export interface DateReachedTriggerConfig extends AutomationRunOptions {
+  /** The sale (a deal won) or a date in a custom field. */
+  source: 'deal_won' | 'contact_field';
+  /** The custom field, for contact_field. */
+  field_id?: string;
+  /** Days after the date (0 = on the day). */
+  days: number;
+  /** Every year on that day and month (a birthday). */
+  yearly?: boolean;
+}
+
 export type AutomationTriggerConfig =
   | Record<string, never>
   | KeywordMatchTriggerConfig
@@ -762,6 +868,34 @@ export type AutomationTriggerConfig =
   | Record<string, unknown>;
 
 export interface SendMessageStepConfig {
+  text: string;
+  /**
+   * Official API only: past the 24-hour window free text is refused,
+   * so this approved template goes instead. Without one the message is
+   * skipped (and the log says why).
+   */
+  fallback_template?: SendTemplateStepConfig;
+}
+
+export interface MoveDealStepConfig {
+  pipeline_id: string;
+  stage_id: string;
+}
+
+export interface CreateTaskStepConfig {
+  title: string;
+  /** Due this many days after the step runs (0 = today). */
+  due_in_days?: number;
+  /** Who does it: whoever has the conversation, or one person. */
+  assignee: 'conversation_owner' | 'specific';
+  user_id?: string;
+}
+
+export interface NotifyMemberStepConfig {
+  /** Whoever has the conversation (else the CRM's admins), one
+   *  person, or the CRM's admins. */
+  target: 'conversation_owner' | 'specific' | 'admins';
+  user_id?: string;
   text: string;
 }
 
@@ -826,7 +960,11 @@ export type ConditionSubject =
   | 'time_of_day'
   // The company's opening hours (account_setup, 084): operand is
   // "closed" (outside them) or "open" (inside them).
-  | 'business_hours';
+  | 'business_hours'
+  // Since this run started, did the customer write? (operand "yes").
+  | 'customer_replied'
+  // Since this run started, did someone on the team write?
+  | 'team_replied';
 
 export interface ConditionStepConfig {
   subject: ConditionSubject;
@@ -855,6 +993,9 @@ export type AutomationStepConfig =
   | ConditionStepConfig
   | SendWebhookStepConfig
   | AgentHandoffStepConfig
+  | MoveDealStepConfig
+  | CreateTaskStepConfig
+  | NotifyMemberStepConfig
   | Record<string, never>
   | Record<string, unknown>;
 
@@ -872,6 +1013,9 @@ export interface Automation {
   trigger_type: AutomationTriggerType;
   trigger_config: AutomationTriggerConfig;
   is_active: boolean;
+  /** When it was last switched on (093): look-back triggers only count
+   *  what happens after it. */
+  activated_at?: string | null;
   execution_count: number;
   last_executed_at?: string | null;
   created_at: string;

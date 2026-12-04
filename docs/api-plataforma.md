@@ -22,13 +22,13 @@ X-Harpium-Pessoa: pessoa@exemplo.com         quem está olhando
   só números). Se a pessoa também for membro de um CRM, vale o papel
   dela ali.
 - Leituras da agência ficam em `agencia_auditoria` com
-  `origem = 'agency_os'` (o resumo, o funil e as novidades no máximo uma
-  vez a cada 30 min por pessoa e CRM).
+  `origem = 'agency_os'` (o resumo, o funil, as novidades e os custos no
+  máximo uma vez a cada 30 min por pessoa e CRM).
 - Limite: 300 chamadas por minuto por chave.
 
 | Escopo | Permite |
 |---|---|
-| `crms:read` | carteira, resumo, funil, novidades |
+| `crms:read` | carteira, resumo, funil, novidades, custos |
 | `dados:read` | listas com dado pessoal |
 | `webhooks:manage` | ligar o aviso de lead novo |
 
@@ -70,12 +70,15 @@ conversa, compromisso ou tela).
 | `GET /crms/{id}/tarefas?situacao=aberta\|atrasada\|feita` | `dados:read` | Leitura |
 | `GET /crms/{id}/agenda?de=&ate=` (até 31 dias) | `dados:read` | Leitura |
 | `GET /crms/{id}/novidades?desde=<ISO>` (até 7 dias) | `crms:read` | Métricas (sem nomes) |
+| `GET /crms/{id}/custos?mes=AAAA-MM` (094) | `crms:read` | Métricas (só somas) |
 | `POST /crms/{id}/aviso-agency-os` | `webhooks:manage` | Leitura + super admin |
 
 Contatos, negócios, conversas, mensagens e tarefas usam os mesmos objetos
 da v1. O formato do resumo está em `src/lib/plataforma/resumo.ts`
 (`CrmSummary`), o do funil em `funil.ts`, o das novidades em
-`novidades.ts`.
+`novidades.ts`, o dos custos em `src/lib/custos/tipos.ts` (`CostReport`:
+totais em reais, por dia, IA por função/modelo/agente, WhatsApp por
+categoria/origem, orçamento; mês no fuso de São Paulo).
 
 O resumo traz `teams`, um item por setor do CRM (migrations 077/078):
 `{ name, members, queued, waiting, overdue }`. São só contagens:

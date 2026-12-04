@@ -334,9 +334,9 @@ describe('POST /api/setup/welcome', () => {
     expect(content.teams).toBeUndefined()
   })
 
-  it('creates the two automations that carry a condition, off', async () => {
+  it('creates the out-of-hours notice and the follow-up, off', async () => {
     await post(ANSWERED)
-    expect(adminInserts.map((a) => a.name)).toEqual(['Fora do horário', 'Lembrete de retorno'])
+    expect(adminInserts.map((a) => a.name)).toEqual(['Fora do horário', 'Follow-up em 3 toques'])
     for (const a of adminInserts) {
       expect(a).toMatchObject({ account_id: CRM, user_id: 'user-dona', is_active: false })
     }

@@ -16,6 +16,12 @@ import {
   Users,
   PhoneCall,
   Loader2,
+  Receipt,
+  UserPlus,
+  CalendarX,
+  HeartHandshake,
+  ChevronDown,
+  AlertTriangle,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -40,23 +46,37 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templates"
+import {
+  AUTOMATION_TEMPLATES,
+  RECIPE_ORDER,
+  STARTER_ORDER,
+  isOldFollowUp,
+  type TemplateSlug,
+} from "@/lib/automations/templates"
 import { triggerMeta, formatRelative } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
 import { HelpTip } from "@/components/help/help-tip";
-
-const TEMPLATE_ORDER: TemplateSlug[] = [
-  "welcome_message",
-  "out_of_office",
-  "lead_qualifier",
-  "follow_up_reminder",
-]
+import { DescribeBox } from "@/components/automations/describe-box"
+import { SuggestionCards } from "@/components/automations/suggestion-cards"
 
 const TEMPLATE_ICON: Record<TemplateSlug, typeof Zap> = {
   welcome_message: MessageCircle,
   out_of_office: Clock,
   lead_qualifier: Users,
-  follow_up_reminder: PhoneCall,
+  follow_up_3: PhoneCall,
+  budget_no_reply: Receipt,
+  lead_no_first_contact: UserPlus,
+  no_show_rebook: CalendarX,
+  post_sale: HeartHandshake,
+}
+
+/** What an automation achieved in 30 days (automation_results, 093). */
+interface Results {
+  started: number
+  messages: number
+  replied: number
+  stopped: number
+  failed: number
 }
 
 export default function AutomationsPage() {
@@ -67,6 +87,10 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Automation | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [oldFollowUps, setOldFollowUps] = useState<Set<string>>(new Set())
+  const [results, setResults] = useState<Record<string, Results>>({})
+  const [swapping, setSwapping] = useState<string | null>(null)
+  const [recipesOpen, setRecipesOpen] = useState(true)
 
   async function load() {
     try {
@@ -76,9 +100,64 @@ export default function AutomationsPage() {
         .select("*")
         .order("created_at", { ascending: false })
       if (fetchErr) throw fetchErr
-      setAutomations((data ?? []) as Automation[])
+      const list = (data ?? []) as Automation[]
+      setAutomations(list)
+      void loadExtras(list)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao carregar as automações")
+    }
+  }
+
+  /** The old "Lembrete de retorno" shape, and each automation's 30 days. */
+  async function loadExtras(list: Automation[]) {
+    const supabase = createClient()
+    const candidates = list.filter((a) => a.trigger_type === "new_message_received").map((a) => a.id)
+    if (candidates.length > 0) {
+      const { data: steps } = await supabase
+        .from("automation_steps")
+        .select("automation_id, step_type, position")
+        .in("automation_id", candidates)
+        .is("parent_step_id", null)
+        .order("position", { ascending: true })
+      const byAutomation = new Map<string, { step_type: string }[]>()
+      for (const s of (steps ?? []) as { automation_id: string; step_type: string }[]) {
+        const arr = byAutomation.get(s.automation_id) ?? []
+        arr.push(s)
+        byAutomation.set(s.automation_id, arr)
+      }
+      setOldFollowUps(
+        new Set(candidates.filter((id) => isOldFollowUp("new_message_received", byAutomation.get(id) ?? []))),
+      )
+    } else {
+      setOldFollowUps(new Set())
+    }
+
+    const ran = list.filter((a) => a.execution_count > 0).slice(0, 30)
+    const next: Record<string, Results> = {}
+    await Promise.all(
+      ran.map(async (a) => {
+        const { data: r, error: rErr } = await supabase.rpc("automation_results", { p_automation: a.id, p_days: 30 })
+        if (rErr) return
+        const row = (Array.isArray(r) ? r[0] : r) as Results | null
+        if (row) next[a.id] = row
+      }),
+    )
+    setResults(next)
+  }
+
+  async function swapFollowUp(a: Automation) {
+    setSwapping(a.id)
+    try {
+      const res = await fetch(`/api/automations/${a.id}/trocar-follow-up`, { method: "POST" })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error(body?.error ?? t("toasts.updateError"))
+        return
+      }
+      toast.success(body.active || !a.is_active ? t("oldFollowUpSwapped") : t("oldFollowUpSwappedOff"))
+      await load()
+    } finally {
+      setSwapping(null)
     }
   }
 
@@ -157,7 +236,25 @@ export default function AutomationsPage() {
     )
   }
 
-  const showTemplates = automations.length < 3
+  const showStarters = automations.length < 3
+
+  const templateCard = (slug: TemplateSlug) => {
+    const tpl = AUTOMATION_TEMPLATES[slug]
+    const Icon = TEMPLATE_ICON[slug]
+    return (
+      <button
+        key={slug}
+        onClick={() => startFromTemplate(slug)}
+        className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-card/80"
+      >
+        <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary/15">
+          <Icon className="h-5 w-5" />
+        </div>
+        <div className="text-sm font-semibold text-foreground">{tpl.name}</div>
+        <p className="mt-1 text-xs text-muted-foreground">{tpl.description}</p>
+      </button>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -182,28 +279,34 @@ export default function AutomationsPage() {
         </GatedButton>
       </div>
 
-      {showTemplates && (
+      <DescribeBox canCreate={canCreate} />
+
+      <SuggestionCards canAct={canCreate} onChanged={load} />
+
+      <section>
+        <button
+          type="button"
+          onClick={() => setRecipesOpen((v) => !v)}
+          className="mb-3 flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
+          aria-expanded={recipesOpen}
+        >
+          {t("recipesTitle")}
+          <ChevronDown className={cn("h-4 w-4 transition-transform", !recipesOpen && "-rotate-90")} />
+        </button>
+        {recipesOpen && (
+          <>
+            <p className="-mt-2 mb-3 text-xs text-muted-foreground">{t("recipesHint")}</p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+              {RECIPE_ORDER.map(templateCard)}
+            </div>
+          </>
+        )}
+      </section>
+
+      {showStarters && (
         <section>
-          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t("templatesTitle")}</h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {TEMPLATE_ORDER.map((slug) => {
-              const t = AUTOMATION_TEMPLATES[slug]
-              const Icon = TEMPLATE_ICON[slug]
-              return (
-                <button
-                  key={slug}
-                  onClick={() => startFromTemplate(slug)}
-                  className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-card/80"
-                >
-                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary/15">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className="text-sm font-semibold text-foreground">{t.name}</div>
-                  <p className="mt-1 text-xs text-muted-foreground">{t.description}</p>
-                </button>
-              )
-            })}
-          </div>
+          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t("startersTitle")}</h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{STARTER_ORDER.map(templateCard)}</div>
         </section>
       )}
 
@@ -228,6 +331,10 @@ export default function AutomationsPage() {
               onDuplicate={() => duplicate(a)}
               onLogs={() => router.push(`/automations/${a.id}/logs`)}
               onDelete={() => setPendingDelete(a)}
+              oldFollowUp={oldFollowUps.has(a.id)}
+              onSwap={() => swapFollowUp(a)}
+              swapping={swapping === a.id}
+              results={results[a.id] ?? null}
               t={t}
             />
           ))}
@@ -272,6 +379,10 @@ function AutomationCard({
   onDuplicate,
   onLogs,
   onDelete,
+  oldFollowUp,
+  onSwap,
+  swapping,
+  results,
   t,
 }: {
   automation: Automation
@@ -280,6 +391,10 @@ function AutomationCard({
   onDuplicate: () => void
   onLogs: () => void
   onDelete: () => void
+  oldFollowUp: boolean
+  onSwap: () => void
+  swapping: boolean
+  results: Results | null
   t: ReturnType<typeof useTranslations>
 }) {
   const meta = triggerMeta(automation.trigger_type)
@@ -329,6 +444,9 @@ function AutomationCard({
             <span aria-hidden>·</span>
             <span>{t("lastRun", { time: formatRelative(automation.last_executed_at) })}</span>
           </div>
+          {results && results.started > 0 && (
+            <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{t("results", { ...results })}</p>
+          )}
         </button>
 
         <div className="flex items-center gap-3">
@@ -367,6 +485,16 @@ function AutomationCard({
           </DropdownMenu>
         </div>
       </div>
+      {oldFollowUp && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-amber-500/30 bg-amber-500/5 px-4 py-2 text-xs text-foreground">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
+          <span className="min-w-0 flex-1">{t("oldFollowUp")}</span>
+          <Button size="sm" variant="outline" onClick={onSwap} disabled={swapping}>
+            {swapping ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {t("oldFollowUpSwap")}
+          </Button>
+        </div>
+      )}
     </li>
   )
 }

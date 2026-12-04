@@ -17,6 +17,7 @@ import {
   Plus,
   Pencil,
   X,
+  ListChecks,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -25,10 +26,13 @@ import { ptBR } from "date-fns/locale";
 import { useTranslations } from "next-intl";
 import { useCan } from "@/hooks/use-can";
 import { NewDealButton } from "@/components/inbox/new-deal-button";
+import { SequencePanel } from "@/components/automations/sequence-menu";
 import { ContactAppointments } from "@/components/agenda/contact-appointments";
+import { ContactTasks } from "@/components/contacts/contact-tasks";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
 import { ContactDetailView } from "@/components/contacts/contact-detail-view";
 import { CONTACT_TAGS_EVENT } from "./contexto-card";
+import { announceNotesChanged, NOTES_CHANGED_EVENT } from "@/lib/inbox/notas";
 import { removeContactTag, TagPicker } from "./contact-tag-chips";
 
 interface ContactSidebarProps {
@@ -110,7 +114,12 @@ export function ContactSidebar({
       if ((e as CustomEvent<{ contactId?: string }>).detail?.contactId === id) void fetchContactData();
     };
     window.addEventListener(CONTACT_TAGS_EVENT, onChange);
-    return () => window.removeEventListener(CONTACT_TAGS_EVENT, onChange);
+    // A note saved from the conversation's box (C2).
+    window.addEventListener(NOTES_CHANGED_EVENT, onChange);
+    return () => {
+      window.removeEventListener(CONTACT_TAGS_EVENT, onChange);
+      window.removeEventListener(NOTES_CHANGED_EVENT, onChange);
+    };
   }, [contact?.id, fetchContactData]);
 
   const handleCopyPhone = useCallback(async () => {
@@ -148,6 +157,7 @@ export function ContactSidebar({
     if (!error && data) {
       setNotes((prev) => [data, ...prev]);
       setNewNote("");
+      announceNotesChanged(contact.id);
     }
     setAddingNote(false);
   }, [contact, newNote, accountId]);
@@ -234,6 +244,21 @@ export function ContactSidebar({
             divider
           />
 
+          {/* Tasks (C1): this contact's to-dos; one added here is tied
+              to the open conversation. */}
+          <div className="mb-4 border-b border-border pb-4">
+            <div className="mb-2 flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <ListChecks className="h-3 w-3" />
+              Tarefas
+            </div>
+            <ContactTasks
+              key={contact.id}
+              contactId={contact.id}
+              contact={{ name: contact.name ?? null, phone: contact.phone ?? null }}
+              conversationId={conversationId}
+            />
+          </div>
+
           {/* Tags: put on (search or create) and taken off here too, like
               the chips at the top of the conversation. */}
           <div>
@@ -285,6 +310,9 @@ export function ContactSidebar({
 
           {/* Custom fields: what a lead answered and what the team typed. */}
           <ContactFieldsSummary contactId={contact.id} className="mt-4 border-t border-border pt-4" />
+
+          {/* Sequences (A2.6): start one here, "Parar" while it runs. */}
+          <SequencePanel contactId={contact.id} canAct={canCreateDeals} className="mt-4 border-t border-border pt-4" />
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />

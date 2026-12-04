@@ -14,6 +14,7 @@ import {
   teamsPrompt,
 } from '@/lib/atendimento/destino'
 import { latestUserMessage } from '@/lib/ai/query'
+import { logAiUsage } from '@/lib/ai/usage'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 
 // Keep the tested transcript bounded, mirroring the live context window.
@@ -110,7 +111,16 @@ export async function POST(request: Request) {
       capabilities: teamsBlock ? [teamsBlock] : undefined,
     })
 
-    const { text, handoff, handoffTeam } = await generateReply({ config, systemPrompt, messages })
+    const { text, handoff, handoffTeam, usage } = await generateReply({ config, systemPrompt, messages })
+    // A test costs what a real reply costs, so it counts (Custos, 094).
+    void logAiUsage(supabase, {
+      accountId,
+      conversationId: null,
+      source: 'playground',
+      provider: config.provider,
+      model: config.model,
+      usage,
+    })
     // Same rule as the live auto-reply: an empty answer is a handoff, and
     // a handoff always tells the customer something.
     const handedOff = handoff || !text

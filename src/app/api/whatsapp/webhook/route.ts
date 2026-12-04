@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server'
+import { recordMessageBilling, type StatusPricing } from '@/lib/custos/whatsapp'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
@@ -88,6 +89,8 @@ interface WhatsAppWebhookEntry {
         status: string
         timestamp: string
         recipient_id: string
+        /** Charged or free, and the category (Custos, 094). */
+        pricing?: StatusPricing
       }>
     }
     field: string
@@ -269,6 +272,11 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       if (value.statuses) {
         for (const status of value.statuses) {
           await handleStatusUpdate(status)
+          await recordMessageBilling(supabaseAdmin(), {
+            phoneNumberId: value.metadata?.phone_number_id,
+            waMessageId: status.id,
+            pricing: status.pricing,
+          })
         }
       }
 

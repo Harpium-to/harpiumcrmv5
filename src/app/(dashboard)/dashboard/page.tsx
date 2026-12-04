@@ -1,8 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
+import { defaultSectionFor } from '@/lib/nav'
+import { MeuDia } from '@/components/meu-dia/meu-dia'
+import { TasksPanel } from '@/components/tasks/tasks-panel'
 import { formatCurrency } from '@/lib/currency'
 import {
   MessageSquare,
@@ -44,6 +48,32 @@ import { useTranslations } from 'next-intl'
 type RangeDays = 7 | 30 | 90
 
 export default function DashboardPage() {
+  return (
+    <Suspense fallback={null}>
+      <DashboardTabs />
+    </Suspense>
+  )
+}
+
+/**
+ * The Painel's three tabs (C1): "Meu dia" (the person's day), Tarefas
+ * (every task) and Visão geral (the company's numbers, below). With no
+ * `?tab=`, owner and admin land on the numbers and everyone else on
+ * their day — the same rule the top bar lights (`defaultSectionFor`).
+ */
+function DashboardTabs() {
+  const params = useSearchParams()
+  const { accountRole, profileLoading } = useAuth()
+  const tab = params.get('tab') ?? defaultSectionFor('/dashboard', accountRole)
+  // Until the role is known the default isn't either: wait a beat
+  // rather than flash the wrong screen.
+  if (!params.get('tab') && profileLoading) return null
+  if (tab === 'meu-dia') return <MeuDia />
+  if (tab === 'tarefas') return <TasksPanel />
+  return <OverviewPage />
+}
+
+function OverviewPage() {
   const t = useTranslations('Dashboard.page')
   const { defaultCurrency } = useAuth()
   const [metrics, setMetrics] = useState<MetricsBundle | null>(null)

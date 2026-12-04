@@ -18,6 +18,8 @@ export function notificationTarget(
   if (n.type === "assistente") return { kind: "harpi" };
   // New alerts and the week's digest both live on the Radar.
   if (n.type === "radar") return { kind: "route", href: "/radar" };
+  // Budget warnings and template reclassifications: the Custos tab.
+  if (n.type === "custos") return { kind: "route", href: "/relatorios?tab=custos" };
   if (n.type === "agency_access_request") {
     return { kind: "route", href: "/settings?tab=agencia" };
   }

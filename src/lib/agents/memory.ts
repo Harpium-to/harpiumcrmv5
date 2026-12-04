@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { embedTexts, toVectorLiteral } from '@/lib/ai/embeddings'
 import { loadEmbeddingsKey } from '@/lib/ai/config'
+import { logEmbeddingUsage } from '@/lib/ai/usage'
 
 // ============================================================
 // What the agents learned.
@@ -67,7 +68,10 @@ export async function rememberFact(
     try {
       const { key } = await loadEmbeddingsKey(db, args.accountId)
       if (key) {
-        const [vector] = await embedTexts(key, [content])
+        const [vector] = await embedTexts(key, [content], {
+          onUsage: (tokens) =>
+            void logEmbeddingUsage(db, { accountId: args.accountId, source: 'agent', agentId: args.agentId, tokens }),
+        })
         embedding = vector ? toVectorLiteral(vector) : null
       }
     } catch {
@@ -121,7 +125,10 @@ export async function recallMemory(
     const { key } = await loadEmbeddingsKey(db, args.accountId)
     if (key) {
       try {
-        const [vector] = await embedTexts(key, [query])
+        const [vector] = await embedTexts(key, [query], {
+          onUsage: (tokens) =>
+            void logEmbeddingUsage(db, { accountId: args.accountId, source: 'agent', agentId: args.agentId, tokens }),
+        })
         if (vector) {
           const { data, error } = await db.rpc('match_agent_memory_semantic', {
             p_account_id: args.accountId,
@@ -172,7 +179,9 @@ export async function updateMemoryContent(
   try {
     const { key } = await loadEmbeddingsKey(db, args.accountId)
     if (key) {
-      const [vector] = await embedTexts(key, [content])
+      const [vector] = await embedTexts(key, [content], {
+        onUsage: (tokens) => void logEmbeddingUsage(db, { accountId: args.accountId, source: 'agent', tokens }),
+      })
       embedding = vector ? toVectorLiteral(vector) : null
     }
   } catch {

@@ -111,8 +111,8 @@ export function ContactScheduled({ contactId }: { contactId: string | null }) {
       <h3 className="text-sm font-medium text-foreground">Mensagens agendadas</h3>
       {shown.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          Nenhuma. Pela extensão do Chrome, em Respostas › Agendar, dá para programar uma mensagem
-          ou um follow-up para este contato.
+          Nenhuma. Na conversa, em + › Agendar envio (ou pela extensão do Chrome, em Respostas ›
+          Agendar), dá para programar uma mensagem ou um follow-up para este contato.
         </p>
       ) : (
         <ul className="space-y-1.5">
