@@ -171,6 +171,8 @@
       "filterAll": "Todas",
       "filterUnread": "Não lidas",
       "filterSnoozed": "Adiadas",
+      "channel": "Canal",
+      "allChannels": "Todos os canais",
       "filterOpen": "Abertas",
       "filterPending": "Pendentes",
       "filterClosed": "Fechadas",

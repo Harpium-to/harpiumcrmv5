@@ -23,6 +23,7 @@ import {
   Hand,
   ArrowRightLeft,
   StickyNote,
+  Search,
   Clock,
   ArrowLeft,
   RefreshCw,
@@ -67,6 +68,7 @@ import {
 } from "@/lib/inbox/notas";
 import { inboxKey, OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
 import { ATTACH_FILE_EVENT } from "@/lib/inbox/arquivos";
+import { ThreadSearch } from "./thread-search";
 import { useCan } from "@/hooks/use-can";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
@@ -1050,6 +1052,28 @@ export function MessageThread({
   const canAct = useCan("send-messages");
   // A file dragged over the conversation (C2).
   const [dragging, setDragging] = useState(false);
+  // "Buscar nesta conversa" (C2): open for one conversation at a time,
+  // so moving to another closes it without an effect.
+  const [searchFor, setSearchFor] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
+  const jumpToMessage = useCallback((messageId: string) => {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (!el) {
+      toast.message("Essa mensagem ainda não está carregada aqui.");
+      return;
+    }
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    setHighlightId(messageId);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightId(null), 2200);
+  }, []);
   const keyActions = useRef({ handleClaim, handleStatusChange, conversation, userId: user?.id, canAct });
   useEffect(() => {
     keyActions.current = { handleClaim, handleStatusChange, conversation, userId: user?.id, canAct };
@@ -1265,6 +1289,21 @@ export function MessageThread({
             conversationId={conversation.id}
           />
 
+          {/* Buscar nesta conversa (C2). */}
+          <button
+            type="button"
+            onClick={() => setSearchFor(searchFor === conversation.id ? null : conversation.id)}
+            aria-label="Buscar nesta conversa"
+            title="Buscar nesta conversa"
+            aria-pressed={searchFor === conversation.id}
+            className={cn(
+              "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground",
+              searchFor === conversation.id ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+
           {/* Fixar, marcar como não lida, adiar (C2) — only for me. */}
           <ConversationStateMenu conversationId={conversation.id} />
 
@@ -1347,6 +1386,15 @@ export function MessageThread({
           />
         </div>
       </div>
+
+      {searchFor === conversation.id ? (
+        <ThreadSearch
+          key={conversation.id}
+          conversationId={conversation.id}
+          onPick={jumpToMessage}
+          onClose={() => setSearchFor(null)}
+        />
+      ) : null}
 
       {contextSlot}
 
@@ -1444,8 +1492,15 @@ export function MessageThread({
                       void postReaction(msg.id, next);
                     };
                     return (
-                      <MessageActions
+                      <div
                         key={msg.id}
+                        id={`msg-${msg.id}`}
+                        className={cn(
+                          "scroll-mt-24 rounded-xl transition-colors duration-700",
+                          highlightId === msg.id && "bg-amber-300/30 ring-2 ring-amber-400/60",
+                        )}
+                      >
+                      <MessageActions
                         message={msg}
                         onReply={() => handleStartReply(msg)}
                         onReact={(emoji) => {
@@ -1460,6 +1515,7 @@ export function MessageThread({
                           onToggleReaction={handlePillToggle}
                         />
                       </MessageActions>
+                      </div>
                     );
                   })}
                 </div>

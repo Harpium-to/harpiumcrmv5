@@ -90,6 +90,8 @@ type InboxFilter =
   | "myteams"
   | "snoozed";
 
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram" };
+
 const FILTER_STORAGE_KEY = "harpium.inbox.filter";
 const TEAM_STORAGE_KEY = "harpium.inbox.team";
 
@@ -192,6 +194,8 @@ export function ConversationList({
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
+  // WhatsApp / Instagram (C2) — offered only when both have conversations.
+  const [channelFilter, setChannelFilter] = useState<string | null>(null);
 
   // Keep the latest callback in a ref so the fetch effect below can
   // have a stable, empty-dep identity. Previously the fetch useCallback
@@ -272,6 +276,13 @@ export function ConversationList({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [conversations]);
 
+  const channels = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of conversations) set.add(c.channel ?? "whatsapp");
+    return Array.from(set).sort();
+  }, [conversations]);
+  const activeChannel = channelFilter && channels.includes(channelFilter) ? channelFilter : null;
+
   const tagsById = useMemo(() => {
     const m = new Map<string, Tag>();
     for (const t of tags) m.set(t.id, t);
@@ -333,6 +344,10 @@ export function ConversationList({
       result = result.filter((c) => c.team_id === teamFilter);
     }
 
+    if (activeChannel) {
+      result = result.filter((c) => (c.channel ?? "whatsapp") === activeChannel);
+    }
+
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
       result = result.filter((c) =>
@@ -360,7 +375,7 @@ export function ConversationList({
       bySnooze(waitingFirst(result), states, new Date(now), filter === "snoozed"),
       states,
     );
-  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, search, selectedTagIds, selectedCompany, states, now]);
+  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, activeChannel, search, selectedTagIds, selectedCompany, states, now]);
 
   // J / K: the next and the previous conversation of the list as it is
   // filtered (C2), outside the boxes.
@@ -530,6 +545,37 @@ export function ConversationList({
                       <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tm.color }} />
                       <span className="truncate">{tm.name}</span>
                     </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {channels.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className={cn(
+                  "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
+                  activeChannel ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {activeChannel ? CHANNEL_LABEL[activeChannel] ?? activeChannel : t("channel")}
+                <ChevronDown className="h-3 w-3" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-44 border-border bg-popover">
+                <DropdownMenuItem
+                  onClick={() => setChannelFilter(null)}
+                  className={cn("text-sm", !activeChannel ? "text-primary" : "text-popover-foreground")}
+                >
+                  {t("allChannels")}
+                </DropdownMenuItem>
+                {channels.map((ch) => (
+                  <DropdownMenuItem
+                    key={ch}
+                    onClick={() => setChannelFilter(ch)}
+                    className={cn("text-sm", activeChannel === ch ? "text-primary" : "text-popover-foreground")}
+                  >
+                    {CHANNEL_LABEL[ch] ?? ch}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>

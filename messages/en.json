@@ -171,6 +171,8 @@
       "filterAll": "All",
       "filterUnread": "Unread",
       "filterSnoozed": "Snoozed",
+      "channel": "Channel",
+      "allChannels": "All channels",
       "filterOpen": "Open",
       "filterPending": "Pending",
       "filterClosed": "Closed",
