@@ -250,6 +250,8 @@ export interface AgendaCalendar {
   start_step_minutes?: number | null;
   /** 091: public URL of the agenda's picture. Null: its initials. */
   avatar_url?: string | null;
+  /** 092: how many people it takes at the same time (1–10); absent before 092. */
+  capacity?: number;
 }
 
 export type AgendaRescheduleMode = 'off' | 'ask' | 'auto';

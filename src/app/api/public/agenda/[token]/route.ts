@@ -72,7 +72,13 @@ export async function GET(
       slotMinutes: calendar.slotMinutes,
       timezone: calendar.timezone,
       autoConfirm: calendar.autoConfirm,
-      slots: slots.map((s) => ({ day: s.dayKey, start: s.start.toISOString() })),
+      // 092: more than one person at a time — each time says its spots.
+      capacity: calendar.capacity,
+      slots: slots.map((s) =>
+        s.spotsLeft === undefined
+          ? { day: s.dayKey, start: s.start.toISOString() }
+          : { day: s.dayKey, start: s.start.toISOString(), spots: s.spotsLeft },
+      ),
     },
     // What is free changes with every booking.
     { headers: { "Cache-Control": "no-store" } },
@@ -119,6 +125,11 @@ export async function POST(
     case "unavailable":
       return NextResponse.json(
         { error: "Esse horário acabou de ser ocupado. Escolha outro, por favor." },
+        { status: 409 },
+      );
+    case "already":
+      return NextResponse.json(
+        { error: "Você já tem um horário marcado nesse mesmo horário." },
         { status: 409 },
       );
     case "limit":

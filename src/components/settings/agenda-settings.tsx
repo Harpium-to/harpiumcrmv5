@@ -96,6 +96,7 @@ export function AgendaSettings() {
   }, [data]);
   const teamAgenda = data?.status === 'ready' && !!store?.supportsTeamAgenda();
   const calendarPhoto = data?.status === 'ready' && !!store?.supportsCalendarPhoto();
+  const calendarCapacity = data?.status === 'ready' && !!store?.supportsCapacity();
 
   const head = (
     <SettingsPanelHead
@@ -179,6 +180,7 @@ export function AgendaSettings() {
         initialEditing={open && open !== 'list' ? open : null}
         teamAgenda={teamAgenda}
         calendarPhoto={calendarPhoto}
+        calendarCapacity={calendarCapacity}
         onSave={async (values, hours, id) => {
           const error = await store.saveCalendar(values, hours, id);
           await reload();

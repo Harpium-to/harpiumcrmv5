@@ -91,6 +91,7 @@ function FreeSlots({
       stepMinutes: calendar.start_step_minutes ?? null,
       timezone: calendar.timezone,
       busy: current.busy,
+      capacity: calendar.capacity ?? 1,
       fromDay: dayKeyOf(now, calendar.timezone),
       days,
       now,
@@ -158,8 +159,20 @@ function FreeSlots({
                     disabled={!canBook}
                     onClick={() => onPick(calendar, slot)}
                     className="chip px-3 py-1.5 text-xs tabular-nums disabled:cursor-default"
+                    title={
+                      slot.spotsLeft === undefined
+                        ? undefined
+                        : slot.spotsLeft === 1
+                          ? 'Última vaga'
+                          : `${slot.spotsLeft} vagas`
+                    }
                   >
                     {formatTime(slot.start, calendar.timezone)}
+                    {slot.spotsLeft !== undefined ? (
+                      <span className="ml-1 text-[10px] text-muted-foreground">
+                        {slot.spotsLeft === 1 ? '· última vaga' : `· ${slot.spotsLeft} vagas`}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>

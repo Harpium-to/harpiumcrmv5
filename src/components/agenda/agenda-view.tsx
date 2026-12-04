@@ -326,6 +326,7 @@ export function AgendaView({
   // Whether this server has 089 (known once the agendas were read).
   const teamAgenda = data?.status === 'ready' && store.supportsTeamAgenda();
   const calendarPhoto = data?.status === 'ready' && store.supportsCalendarPhoto();
+  const calendarCapacity = data?.status === 'ready' && store.supportsCapacity();
 
   // The professionals on screen: the chips switch them off and on.
   const hidden = useMemo(() => parseIds(storedHidden), [storedHidden]);
@@ -563,7 +564,7 @@ export function AgendaView({
         // Busy in Google (071): never offered as free.
         ...google
           .filter((b) => b.calendar_id === calendarId)
-          .map((b) => ({ start: new Date(b.starts_at), end: new Date(b.ends_at) })),
+          .map((b) => ({ start: new Date(b.starts_at), end: new Date(b.ends_at), full: true })),
       ];
     },
     [store],
@@ -929,6 +930,7 @@ export function AgendaView({
       templates={templates}
       teamAgenda={teamAgenda}
       calendarPhoto={calendarPhoto}
+      calendarCapacity={calendarCapacity}
       onSave={async (values, hours, id) => {
         const error = await store.saveCalendar(values, hours, id);
         // Reload even on failure: the agenda may exist without its hours.

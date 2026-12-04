@@ -86,7 +86,12 @@ interface CalendarsDialogProps {
   teamAgenda?: boolean;
   /** The server has migration 091: an agenda can have a picture. */
   calendarPhoto?: boolean;
+  /** The server has migration 092: an agenda can take several people at a time. */
+  calendarCapacity?: boolean;
 }
+
+/** Up to this many people at the same time (calendars.capacity, 092). */
+const MAX_CAPACITY = 10;
 
 /** A picked picture may be this big before it is cut down in the browser. */
 const PHOTO_PICK_MAX_BYTES = 15 * 1024 * 1024;
@@ -114,6 +119,7 @@ function Calendars({
   initialEditing,
   teamAgenda = false,
   calendarPhoto = false,
+  calendarCapacity = false,
 }: Omit<CalendarsDialogProps, 'open' | 'onClose'>) {
   // null: the list. 'new' or an id: the form.
   const [editing, setEditing] = useState<string | null>(() =>
@@ -139,6 +145,7 @@ function Calendars({
         google={google}
         teamAgenda={teamAgenda}
         calendarPhoto={calendarPhoto}
+        calendarCapacity={calendarCapacity}
       />
     );
   }
@@ -186,7 +193,11 @@ function Calendars({
                 {calendar.name}
               </p>
               <p className="text-xs text-muted-foreground">
-                {calendar.is_active ? `Consultas de ${formatDuration(calendar.slot_minutes)}` : 'Arquivada'}
+                {calendar.is_active
+                  ? `Consultas de ${formatDuration(calendar.slot_minutes)}${
+                      (calendar.capacity ?? 1) > 1 ? ` · ${calendar.capacity} por horário` : ''
+                    }`
+                  : 'Arquivada'}
               </p>
             </div>
             <Button
@@ -250,6 +261,7 @@ function CalendarForm({
   google,
   teamAgenda,
   calendarPhoto,
+  calendarCapacity,
 }: {
   calendar: AgendaCalendar | undefined;
   hours: HoursRow[];
@@ -260,6 +272,7 @@ function CalendarForm({
   google: GoogleAgendaActions | null;
   teamAgenda: boolean;
   calendarPhoto: boolean;
+  calendarCapacity: boolean;
 }) {
   const { user } = useAuth();
   const [name, setName] = useState(calendar?.name ?? '');
@@ -287,6 +300,7 @@ function CalendarForm({
     templateKey(calendar?.reschedule_template, calendar?.reschedule_template_language),
   );
   const [startStep, setStartStep] = useState<number | null>(calendar?.start_step_minutes ?? null);
+  const [capacity, setCapacity] = useState(calendar?.capacity ?? 1);
   const [publicOn, setPublicOn] = useState(calendar?.public_enabled ?? false);
   const [publicAuto, setPublicAuto] = useState(calendar?.public_auto_confirm ?? true);
   const [feedOn, setFeedOn] = useState(calendar?.feed_enabled ?? false);
@@ -405,6 +419,7 @@ function CalendarForm({
             }
           : {}),
         ...(calendarPhoto && photoChanged ? { avatar_url: avatarUrl } : {}),
+        ...(calendarCapacity ? { capacity } : {}),
       },
       result.rows,
       calendar?.id,
@@ -575,6 +590,20 @@ function CalendarForm({
             />
           </div>
         ) : null}
+        {calendarCapacity ? (
+          <div className="grid min-w-0 gap-1.5">
+            <Label className="text-muted-foreground">Clientes por horário</Label>
+            <OptionSelect
+              ariaLabel="Clientes por horário"
+              value={String(capacity)}
+              onChange={(v) => setCapacity(Number(v))}
+              options={Array.from({ length: MAX_CAPACITY }, (_, i) => ({
+                value: String(i + 1),
+                label: i === 0 ? '1 (um de cada vez)' : `${i + 1} ao mesmo tempo`,
+              }))}
+            />
+          </div>
+        ) : null}
         <div className="grid min-w-0 gap-1.5">
           <Label className="text-muted-foreground">Fuso horário</Label>
           <OptionSelect
@@ -587,6 +616,13 @@ function CalendarForm({
       </div>
       {teamAgenda && stepHint ? (
         <p className="-mt-2 text-xs text-muted-foreground">{stepHint}</p>
+      ) : null}
+      {calendarCapacity ? (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          {capacity > 1
+            ? `Até ${capacity} clientes no mesmo horário, como um personal com ${capacity} alunos. Um bloqueio fecha todas as vagas.`
+            : 'Quantos clientes a pessoa atende ao mesmo tempo. Ex.: um personal com 3 alunos.'}
+        </p>
       ) : null}
 
       <div className="grid gap-1.5">
