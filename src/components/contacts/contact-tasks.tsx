@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/hooks/use-auth';
+import { useMembers } from '@/hooks/use-atendimento';
+import { initials } from '@/lib/initials';
 import { isMissingTable } from '@/lib/auth/account-context';
 import { createClient } from '@/lib/supabase/client';
 import { describeDue } from '@/lib/tasks/due';
@@ -14,7 +16,16 @@ import { googleCalendarUrl, taskEventDetails } from '@/lib/tasks/calendar';
 import { cn } from '@/lib/utils';
 import type { ContactTask } from '@/types';
 
-const TASK_COLUMNS = 'id, contact_id, title, due_at, done_at, assigned_to, created_at';
+const TASK_COLUMNS = 'id, contact_id, title, due_at, done_at, assigned_to, created_at, deal_id, conversation_id';
+
+/** Sent when a task is written somewhere else on the screen ("Lembrar
+ *  amanhã"), so the lists showing that contact load again. */
+export const TASKS_CHANGED_EVENT = 'harpium:tasks-changed';
+
+export function announceTasksChanged(contactId: string | null) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(TASKS_CHANGED_EVENT, { detail: { contactId } }));
+}
 /** Done tasks shown under the open ones — the recent past, not an archive. */
 const DONE_SHOWN = 10;
 
@@ -40,19 +51,41 @@ export function sortTasks(tasks: ContactTask[]): ContactTask[] {
 export function ContactTasks({
   contactId,
   contact,
+  conversationId = null,
+  dealId = null,
 }: {
   contactId: string | null;
   /** For the "Adicionar à agenda" event's description. */
   contact?: { name?: string | null; phone?: string | null } | null;
+  /** A task added here is tied to this conversation (095). */
+  conversationId?: string | null;
+  /** …or to this deal (095). */
+  dealId?: string | null;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const { user, accountId } = useAuth();
+  const { members } = useMembers();
+  const [assignee, setAssignee] = useState<string>('');
+  const nameOf = (id: string | null) => members.find((m) => m.user_id === id)?.full_name || null;
 
   const [tasks, setTasks] = useState<ContactTask[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable' | 'error'>('loading');
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const [reloadKey, setReloadKey] = useState(0);
+  const onChanged = useCallback(
+    (event: Event) => {
+      const detail = (event as CustomEvent<{ contactId?: string | null }>).detail;
+      if (!detail?.contactId || detail.contactId === contactId) setReloadKey((k) => k + 1);
+    },
+    [contactId],
+  );
+  useEffect(() => {
+    window.addEventListener(TASKS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(TASKS_CHANGED_EVENT, onChanged);
+  }, [onChanged]);
 
   // The parent keys this component by contact, so a change of contact
   // starts again from the loading state above.
@@ -76,7 +109,7 @@ export function ContactTasks({
     return () => {
       cancelled = true;
     };
-  }, [contactId, supabase]);
+  }, [contactId, supabase, reloadKey]);
 
   async function add() {
     const text = title.trim();
@@ -95,7 +128,9 @@ export function ContactTasks({
         // The field is in the person's own time; stored in UTC.
         due_at: due ? new Date(due).toISOString() : null,
         created_by: user.id,
-        assigned_to: user.id,
+        assigned_to: assignee || user.id,
+        conversation_id: conversationId,
+        deal_id: dealId,
       })
       .select(TASK_COLUMNS)
       .single();
@@ -180,6 +215,22 @@ export function ContactTasks({
             aria-label="Para quando (opcional)"
             className="bg-muted border-border text-foreground"
           />
+          {members.length > 1 ? (
+            <select
+              value={assignee || user?.id || ''}
+              onChange={(e) => setAssignee(e.target.value)}
+              aria-label="Para quem"
+              className="h-9 max-w-[9rem] shrink-0 rounded-md border border-border bg-muted px-2 text-xs text-foreground"
+            >
+              {members
+                .filter((m) => m.role !== 'viewer')
+                .map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.user_id === user?.id ? 'Para mim' : m.full_name || m.email || 'Sem nome'}
+                  </option>
+                ))}
+            </select>
+          ) : null}
           <Button type="submit" size="sm" disabled={!title.trim() || saving}>
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
             Adicionar
@@ -233,6 +284,14 @@ export function ContactTasks({
                   >
                     {task.title}
                   </p>
+                  {task.assigned_to && task.assigned_to !== user?.id && nameOf(task.assigned_to) ? (
+                    <p className="text-[11px] text-muted-foreground" title={nameOf(task.assigned_to) ?? undefined}>
+                      <span className="mr-1 inline-flex size-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold">
+                        {initials(nameOf(task.assigned_to) ?? '')}
+                      </span>
+                      {nameOf(task.assigned_to)}
+                    </p>
+                  ) : null}
                   {when && (
                     <p
                       className={cn(

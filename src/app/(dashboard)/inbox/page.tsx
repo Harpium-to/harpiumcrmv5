@@ -25,10 +25,17 @@ import {
 } from "@/lib/channels/whatsapp-connection";
 import type { WindowRule } from "@/lib/inbox/session-window";
 import {
+  appendConversations,
+  mergeNewest,
+  prependOlder,
+  refreshConversations,
+} from "@/lib/inbox/paginas";
+import {
   NewConversationButton,
   type StartedConversationInfo,
 } from "@/components/inbox/new-conversation-dialog";
 import { InboxEmptyState } from "@/components/inbox/inbox-empty-state";
+import { ConversationStatesProvider } from "@/hooks/use-conversation-states";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -433,8 +440,15 @@ export default function InboxPage() {
   }, []);
 
   const handleConversationsLoaded = useCallback(
-    (loaded: Conversation[]) => {
-      setConversations(loaded);
+    (loaded: Conversation[], mode: "replace" | "append" | "refresh" = "replace") => {
+      // Pages of the list (C8): older ones go below; a re-read puts the
+      // newest page on top and keeps the rest.
+      if (mode === "append") {
+        setConversations((prev) => appendConversations(prev, loaded));
+        return;
+      }
+      if (mode === "refresh") setConversations((prev) => refreshConversations(prev, loaded));
+      else setConversations(loaded);
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
@@ -472,6 +486,25 @@ export default function InboxPage() {
               ),
             );
           }
+        } else {
+          // Further back than the first page (C8): read it on its own.
+          const wanted = deepLinkConvId;
+          void (async () => {
+            const { data } = await createClient()
+              .from("conversations")
+              .select(CONVERSATION_SELECT)
+              .eq("id", wanted)
+              .maybeSingle();
+            // Not found, or another conversation was opened meanwhile.
+            if (!data || autoSelectedForDeepLinkRef.current !== wanted) return;
+            const conv = normalizeConversation(data);
+            setConversations((prev) =>
+              prev.some((c) => c.id === conv.id) ? prev : [{ ...conv, unread_count: 0 }, ...prev],
+            );
+            setActiveConversation(conv);
+            setActiveContact(conv.contact ?? null);
+            setMessages([]);
+          })();
         }
       }
     },
@@ -592,8 +625,16 @@ export default function InboxPage() {
   }, [router]);
 
 
-  const handleMessagesLoaded = useCallback((loaded: Message[]) => {
-    setMessages(loaded);
+  const handleMessagesLoaded = useCallback(
+    (loaded: Message[], opts?: { resync: boolean }) => {
+      // Read again (C8): what was opened further back stays.
+      setMessages((prev) => (opts?.resync ? mergeNewest(prev, loaded) : loaded));
+    },
+    [],
+  );
+
+  const handleOlderMessagesLoaded = useCallback((older: Message[]) => {
+    setMessages((prev) => prependOlder(prev, older));
   }, []);
 
   const handleNewMessage = useCallback((msg: Message) => {
@@ -658,6 +699,7 @@ export default function InboxPage() {
   const hasActiveConv = !!activeConversation;
 
   return (
+    <ConversationStatesProvider activeId={activeConversation?.id ?? null}>
     <div className="-m-4 flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden sm:-m-6">
       {/* WhatsApp connection banner — in the flex column, not absolute,
           so it pushes the panels down instead of overlapping them. */}
@@ -718,6 +760,7 @@ export default function InboxPage() {
             contact={activeContact}
             messages={messages}
             onMessagesLoaded={handleMessagesLoaded}
+            onOlderMessagesLoaded={handleOlderMessagesLoaded}
             onNewMessage={handleNewMessage}
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}
@@ -759,5 +802,6 @@ export default function InboxPage() {
         )}
       </div>
     </div>
+    </ConversationStatesProvider>
   );
 }

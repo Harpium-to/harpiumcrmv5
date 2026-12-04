@@ -26,6 +26,9 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  CalendarClock,
+  StickyNote,
+  Smile,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -60,7 +63,13 @@ import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker, useQuickReplyList } from "./quick-reply-picker";
 import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcuts";
+import { SempreIgualHint } from "./sempre-igual-hint";
 import { VoiceLevel } from "./voice-level";
+import { ScheduleMessageDialog } from "./schedule-message-dialog";
+import { NoteComposer } from "./note-composer";
+import { OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
+import { ATTACH_FILE_EVENT, EMOJIS, kindForFile, PICKER_ACCEPT } from "@/lib/inbox/arquivos";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -97,16 +106,10 @@ interface ReplyDraft {
   preview: string;
 }
 
-// Mirrors the chat-media bucket's allowed_mime_types (migration 023) for
-// the file picker so unsupported files are rejected before upload rather
-// than failing with a confusing Storage error. Audio has no picker — it's
-// captured via the recorder.
-const PICKER_ACCEPT: Record<"image" | "video" | "document", string> = {
-  image: "image/png,image/jpeg,image/webp",
-  video: "video/mp4,video/3gpp",
-  document:
-    "application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
-};
+// PICKER_ACCEPT mirrors the chat-media bucket's allowed_mime_types
+// (migration 023) for the file picker so unsupported files are rejected
+// before upload rather than failing with a confusing Storage error. Audio
+// has no picker — it's captured via the recorder. (lib/inbox/arquivos.ts)
 
 interface MediaDraft {
   kind: ComposerMediaKind;
@@ -131,6 +134,9 @@ interface MessageComposerProps {
   onClearReply?: () => void;
   /** Whose data fills `{{nome}}` and the other quick-reply variables. */
   quickReplyContact?: QuickReplyContact | null;
+  /** "Nota interna" (C2): saves a note only the team sees. Without it
+   *  the composer has no note mode. True when saved. */
+  onSaveNote?: (text: string, mentions: string[]) => Promise<boolean>;
 }
 
 function formatDuration(seconds: number): string {
@@ -154,10 +160,14 @@ export function MessageComposer({
   replyTo,
   onClearReply,
   quickReplyContact,
+  onSaveNote,
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
 
   const [text, setText] = useState("");
+  // The last text sent from here: "Você digita isso sempre" (C7) still
+  // shows after Enter, when the repeated message is already gone.
+  const [lastSent, setLastSent] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -168,6 +178,17 @@ export function MessageComposer({
     useState<InteractiveMessagePayload>(blankButtonsPayload);
   const [savingQuickReply, setSavingQuickReply] = useState(false);
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
+  // "Agendar envio" (C2): what is in the box, at a set time.
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  // "Nota interna" (C2): the box writes to the team instead. N, outside
+  // the boxes, opens it too (lib/inbox/atalhos.ts).
+  const [noteMode, setNoteMode] = useState(false);
+  useEffect(() => {
+    if (!onSaveNote) return;
+    const open = () => setNoteMode(true);
+    window.addEventListener(OPEN_NOTE_EVENT, open);
+    return () => window.removeEventListener(OPEN_NOTE_EVENT, open);
+  }, [onSaveNote]);
   // "/" at the start of the box searches the quick replies (as in
   // WhatsApp Business); Esc closes the list for this "/…".
   const [slashClosed, setSlashClosed] = useState(false);
@@ -259,6 +280,7 @@ export function MessageComposer({
     setSending(true);
     try {
       onSend(trimmed, replyTo?.id);
+      setLastSent(trimmed);
       setText("");
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
@@ -531,6 +553,73 @@ export function MessageComposer({
     [stageUpload],
   );
 
+  // A file pasted in the box or dropped on the conversation (C2): the
+  // same staging as the picker, with the kind read from the file.
+  const attachFile = useCallback(
+    (file: File) => {
+      if (readOnly) return;
+      if (sessionExpired) {
+        toast.error("A janela de 24 horas fechou: agora só dá para enviar um modelo.");
+        return;
+      }
+      if (draftRef.current || busy) {
+        toast.error("Envie ou descarte o arquivo que já está anexado.");
+        return;
+      }
+      const kind = kindForFile(file);
+      if (!kind) {
+        toast.error("Esse tipo de arquivo não vai pelo WhatsApp. Use foto (JPG, PNG), vídeo MP4 ou documento (PDF, Word, Excel).");
+        return;
+      }
+      void stageUpload(kind, file);
+    },
+    [readOnly, sessionExpired, busy, stageUpload],
+  );
+  const attachRef = useRef(attachFile);
+  useEffect(() => {
+    attachRef.current = attachFile;
+  });
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const file = (e as CustomEvent<{ file?: File }>).detail?.file;
+      if (file) attachRef.current(file);
+    };
+    window.addEventListener(ATTACH_FILE_EVENT, onAttach);
+    return () => window.removeEventListener(ATTACH_FILE_EVENT, onAttach);
+  }, []);
+
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const file = Array.from(e.clipboardData?.files ?? [])[0];
+      if (!file) return; // plain text: the textarea takes it
+      e.preventDefault();
+      attachFile(file);
+    },
+    [attachFile],
+  );
+
+  // An emoji at the caret (C2).
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const insertEmoji = useCallback(
+    (emoji: string) => {
+      const el = textareaRef.current;
+      const start = el?.selectionStart ?? text.length;
+      const end = el?.selectionEnd ?? text.length;
+      const next = text.slice(0, start) + emoji + text.slice(end);
+      setText(next);
+      setEmojiOpen(false);
+      requestAnimationFrame(() => {
+        const box = textareaRef.current;
+        if (!box) return;
+        box.focus();
+        const at = start + emoji.length;
+        box.setSelectionRange(at, at);
+        adjustHeight();
+      });
+    },
+    [text, adjustHeight],
+  );
+
   // ---- Voice recording (client-side Ogg/Opus, no server transcode) ---
 
   // The encoded Ogg/Opus file from opus-recorder → upload as an audio
@@ -751,6 +840,7 @@ export function MessageComposer({
           </Button>
         </div>
       )}
+      {!readOnly && !noteMode ? <SempreIgualHint text={text} lastSent={lastSent} /> : null}
 
       {/* Hidden file inputs driven by the attach menu. */}
       <input
@@ -859,6 +949,14 @@ export function MessageComposer({
           <Loader2 className="h-4 w-4 animate-spin" />
           {t("sendingVoice")}
         </div>
+      ) : noteMode && onSaveNote ? (
+        <NoteComposer
+          onSave={onSaveNote}
+          onExit={() => {
+            setNoteMode(false);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+        />
       ) : (
         <div className="relative flex items-end gap-2">
           {slash !== null && (
@@ -933,6 +1031,10 @@ export function MessageComposer({
                 <Zap className="mr-2 h-4 w-4" />
                 {t("quickReplies")}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setScheduleOpen(true)}>
+                <CalendarClock className="mr-2 h-4 w-4" />
+                {t("scheduleSend")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -965,11 +1067,56 @@ export function MessageComposer({
             )}
           </GatedButton>
 
+          {/* Emojis — the phone's keyboard has its own, so desktop only. */}
+          <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+            <PopoverTrigger
+              disabled={inputsDisabled}
+              title={inputsDisabled ? undefined : t("emoji")}
+              aria-label={t("emoji")}
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex"
+            >
+              <Smile className="h-4 w-4" />
+            </PopoverTrigger>
+            <PopoverContent side="top" align="start" sideOffset={8} className="w-72 p-2">
+              <div className="grid grid-cols-8 gap-0.5">
+                {EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => insertEmoji(emoji)}
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-lg hover:bg-muted"
+                    aria-label={emoji}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          {/* Nota interna — also when the 24h window is closed: it never
+              goes to the customer. */}
+          {onSaveNote ? (
+            <GatedButton
+              variant="ghost"
+              size="sm"
+              canAct={!readOnly}
+              gateReason="send messages"
+              title={readOnly ? undefined : t("internalNote")}
+              aria-label={t("internalNote")}
+              className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-amber-600"
+              onClick={() => setNoteMode(true)}
+            >
+              <StickyNote className="h-4 w-4" />
+            </GatedButton>
+          ) : null}
+
           <textarea
             ref={textareaRef}
             value={text}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             placeholder={
               readOnly
                 ? t("readOnlyPlaceholder")
@@ -1025,7 +1172,7 @@ export function MessageComposer({
       {!draft && !recording && (
         <div className="mt-1 flex items-start justify-between gap-3">
           <p className="pl-[5.5rem] text-[10px] text-muted-foreground">
-            {t("draftHint")}
+            {noteMode && onSaveNote ? t("internalNoteHint") : t("draftHint")}
           </p>
           <ConversationShortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         </div>
@@ -1070,6 +1217,18 @@ export function MessageComposer({
         onOpenChange={setQuickReplyOpen}
         onPick={handlePickQuickReply}
       />
+
+      {scheduleOpen ? (
+        <ScheduleMessageDialog
+          conversationId={conversationId}
+          initialText={text}
+          onClose={() => setScheduleOpen(false)}
+          onScheduled={() => {
+            setText("");
+            requestAnimationFrame(adjustHeight);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

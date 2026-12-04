@@ -38,7 +38,10 @@ import {
   X,
   DollarSign,
   LayoutTemplate,
+  MessageCircle,
 } from 'lucide-react';
+import Link from 'next/link';
+import { ContactTimeline } from '@/components/contacts/contact-timeline';
 import { useTranslations } from 'next-intl';
 import { ContactTasks } from '@/components/contacts/contact-tasks';
 import { ContactScheduled } from '@/components/contacts/contact-scheduled';
@@ -63,6 +66,7 @@ export function ContactDetailView({
   const { accountId, defaultCurrency } = useAuth();
 
   const [contact, setContact] = useState<Contact | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
 
@@ -111,6 +115,15 @@ export function ContactDetailView({
       .select('*')
       .eq('id', contactId)
       .single();
+
+    // "Abrir conversa" (C6): one conversation per contact (036).
+    const { data: conv } = await supabase
+      .from('conversations')
+      .select('id')
+      .eq('contact_id', contactId)
+      .limit(1)
+      .maybeSingle();
+    setConversationId((conv as { id: string } | null)?.id ?? null);
 
     if (data) {
       setContact(data);
@@ -448,7 +461,17 @@ export function ContactDetailView({
                   </div>
                 </div>
               </div>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap gap-2">
+                {conversationId ? (
+                  <Link
+                    href={`/inbox?c=${conversationId}`}
+                    onClick={() => onOpenChange(false)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted"
+                  >
+                    <MessageCircle className="size-4" />
+                    Abrir conversa
+                  </Link>
+                ) : null}
                 <Button
                   size="sm"
                   onClick={() => setTemplatePickerOpen(true)}
@@ -467,7 +490,7 @@ export function ContactDetailView({
 
             {/* Tabs */}
             <Tabs defaultValue="details" className="flex-1 flex flex-col min-h-0">
-              <TabsList className="bg-muted/50 border-b border-border mx-4 mt-3">
+              <TabsList className="bg-muted/50 border-b border-border mx-4 mt-3 max-w-[calc(100%-2rem)] justify-start overflow-x-auto">
                 <TabsTrigger
                   value="details"
                   className="data-active:bg-muted data-active:text-primary text-muted-foreground"
@@ -504,7 +527,18 @@ export function ContactDetailView({
                 >
                   {t('tabs.deals')}
                 </TabsTrigger>
+                <TabsTrigger
+                  value="timeline"
+                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                >
+                  Histórico
+                </TabsTrigger>
               </TabsList>
+
+              {/* Timeline (C6) — mounted only when open: it reads a lot. */}
+              <TabsContent value="timeline" className="flex-1 overflow-y-auto px-4 py-3 pl-6">
+                {contactId ? <ContactTimeline key={contactId} contactId={contactId} /> : null}
+              </TabsContent>
 
               {/* Details Tab */}
               <TabsContent value="details" className="flex-1 overflow-y-auto px-4 py-3">

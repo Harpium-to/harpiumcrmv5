@@ -8,12 +8,14 @@ import { LifeBuoy, LogOut, Menu, Puzzle, Settings as SettingsIcon, User, Wrench 
 
 import { useAuth } from "@/hooks/use-auth";
 import { useBrand } from "@/hooks/use-brand";
-import { activeNavItem, sectionsFor } from "@/lib/nav";
+import { activeNavItem, defaultSectionFor, sectionsFor } from "@/lib/nav";
 import { AgentPulseChip } from "@/components/agents/agent-pulse-chip";
 import { SetupChip } from "@/components/setup/setup-chip";
 import { ModeToggle } from "@/components/layout/mode-toggle";
 import { PageHelp } from "@/components/help/page-help";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
+import { BuscaGlobal } from "@/components/layout/busca-global";
+import { NovoMenu } from "@/components/layout/novo-menu";
 import { SectionTrack } from "@/components/layout/section-track";
 import { CrmMenuItems } from "@/components/layout/crm-menu-items";
 import { ReceivingMenuItem } from "@/components/layout/receiving-menu-item";
@@ -109,7 +111,7 @@ export function TopBar({ onOpenNav }: TopBarProps) {
                   icon: s.icon,
                   href: `${current.href}?tab=${s.value}`,
                 }))}
-                fallbackValue={sections[0]!.value}
+                fallbackValue={defaultSectionFor(current.href, accountRole) ?? sections[0]!.value}
               />
             </Suspense>
           ) : (
@@ -126,6 +128,11 @@ export function TopBar({ onOpenNav }: TopBarProps) {
           {/* First steps, while the CRM is still being set up (083).
               On a phone the Painel's card does this job. */}
           <SetupChip className="hidden sm:inline-flex" />
+          {/* Busca global (⌘K) and "Novo" (C4). */}
+          <BuscaGlobal className="hidden sm:inline-flex" />
+          <Suspense fallback={null}>
+            <NovoMenu className="hidden sm:inline-flex" />
+          </Suspense>
           <AgentPulseChip className="hidden sm:inline-flex" />
           {/* Ferramentas: the extra tools of the CRM (quiz e formulários
               first). Beside the agents chip; on a phone it is in the

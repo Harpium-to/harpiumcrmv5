@@ -81,6 +81,18 @@ export function ConversationShortcuts({
       ),
       label: t("kHarpi"),
     },
+    // Fora da caixa de texto (C2).
+    {
+      keys: (
+        <>
+          <Kbd>J</Kbd> / <Kbd>K</Kbd>
+        </>
+      ),
+      label: t("kNextPrev"),
+    },
+    { keys: <Kbd>P</Kbd>, label: t("kTake") },
+    { keys: <Kbd>E</Kbd>, label: t("kClose") },
+    { keys: <Kbd>N</Kbd>, label: t("kNote") },
   ];
 
   return (
@@ -95,6 +107,7 @@ export function ConversationShortcuts({
       <PopoverContent side="top" align="end" sideOffset={8} className="w-80 p-0">
         <div className="border-b border-border px-4 py-3">
           <p className="text-sm font-semibold text-foreground">{t("shortcutsTitle")}</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">{t("kOutsideBox")}</p>
         </div>
         <table className="w-full text-xs">
           <tbody>

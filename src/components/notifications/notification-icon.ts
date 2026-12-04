@@ -1,9 +1,11 @@
 import {
   AlarmClock,
+  AtSign,
   Bell,
   Bot,
   CalendarCheck,
   CalendarDays,
+  Clock,
   ListTodo,
   Radar,
   ShieldCheck,
@@ -31,6 +33,8 @@ export const NOTIFICATION_ICON: Record<Notification["type"], LucideIcon> = {
   radar: Radar,
   automacao: Zap,
   custos: Wallet,
+  snooze_ended: Clock,
+  mention: AtSign,
 };
 
 export function notificationIcon(type: Notification["type"]): LucideIcon {

@@ -6,13 +6,15 @@ import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Bell, Loader2 } from "lucide-react";
+import { Bell, BellRing, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { notificationTarget } from "@/lib/notifications/target";
 import { useAuth } from "@/hooks/use-auth";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
+import { useAvisos } from "@/hooks/use-avisos";
 import { openHarpi } from "@/components/assistente/harpi";
 import { notificationIcon } from "@/components/notifications/notification-icon";
 import {
@@ -39,6 +41,13 @@ export function NotificationsBell() {
   const router = useRouter();
   const { accountId } = useAuth();
   const unread = useUnreadNotifications();
+  const ta = useTranslations("Avisos");
+  const avisos = useAvisos();
+  // Offer the screen notice right where people look for alerts, until
+  // it is on (or the browser can't or won't show it).
+  const offerDesktop =
+    !(avisos.prefs.desktop && avisos.permission === "granted") &&
+    (avisos.permission === "default" || avisos.permission === "granted");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[] | null>(null);
 
@@ -168,11 +177,33 @@ export function NotificationsBell() {
           </ul>
         )}
 
-        <div className="border-t border-border pt-1">
+        {offerDesktop ? (
+          <button
+            type="button"
+            onClick={() => {
+              void avisos.enableDesktop().then((result) => {
+                if (result !== "granted") toast.error(ta("desktopBlockedToast"));
+              });
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-foreground/6 hover:text-foreground"
+          >
+            <BellRing className="size-4 shrink-0" />
+            {ta("bellEnable")}
+          </button>
+        ) : null}
+
+        <div className="flex items-center gap-1 border-t border-border pt-1">
+          <Link
+            href="/settings?tab=avisos"
+            onClick={() => setOpen(false)}
+            className="rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-foreground/6 hover:text-foreground"
+          >
+            {ta("bellSettings")}
+          </Link>
           <Link
             href="/notifications"
             onClick={() => setOpen(false)}
-            className="block rounded-md px-2 py-1.5 text-center text-sm font-medium text-foreground transition-colors hover:bg-foreground/6"
+            className="ml-auto block rounded-md px-2 py-1.5 text-center text-sm font-medium text-foreground transition-colors hover:bg-foreground/6"
           >
             {t("notificationsSeeAll")}
           </Link>

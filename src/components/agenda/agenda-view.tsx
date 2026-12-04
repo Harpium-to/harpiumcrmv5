@@ -85,11 +85,13 @@ import { AgendaPrint } from './agenda-print';
 import { CalendarAvatar } from './calendar-avatar';
 import { CalendarsDialog } from './calendars-dialog';
 import { DayList } from './day-list';
+import { AgendaTasks } from './agenda-tasks';
 import { EventDialog, type EventSeed, type SaveOutcome } from './event-dialog';
 import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
 import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
 import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
+import { useNovo } from '@/hooks/use-novo';
 
 /**
  * team  the day, one column per professional (the studio's sheet);
@@ -607,6 +609,9 @@ export function AgendaView({
   );
 
   // ---- What the buttons open ----
+
+  // "Novo › Horário na agenda" in the top bar (C4).
+  useNovo('horario', () => openNew('appointment'), canBook);
 
   function openNew(kind: 'appointment' | 'block') {
     const target = shownCalendars[0] ?? activeCalendars[0];
@@ -1276,6 +1281,11 @@ export function AgendaView({
             googleBusy={googleBusy}
           />
         )}
+
+        {/* Tasks due on these days (C1), beside the appointments. */}
+        <div data-print="hide">
+          <AgendaTasks firstDay={firstDay} dayCount={dayCount} />
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
           <p>
