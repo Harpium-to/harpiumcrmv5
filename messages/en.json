@@ -1340,7 +1340,16 @@
       "bornOff": "Born switched off",
       "newTags": "Creates tag: {tags}",
       "discard": "Discard",
-      "noAi": "To build from text, the CRM needs an AI key (Agents › Setup). Meanwhile, use a ready-made recipe below."
+      "noAi": "To build from text, the CRM needs an AI key (Agents › Setup). Meanwhile, use a ready-made recipe below.",
+      "speak": "Speak",
+      "speakHint": "Say what you want to automate. The text shows up in the box for you to check before building. Up to 2 minutes.",
+      "speakNoKey": "To speak instead of typing, the CRM needs an OpenAI key (Agents › Setup).",
+      "speakStop": "Stop",
+      "speakCancel": "Discard the recording",
+      "speakTranscribing": "Turning it into text…",
+      "speakFailed": "Could not turn the speech into text. Try again.",
+      "micBlocked": "The browser blocked the microphone. Click the padlock next to the site address, allow the microphone and try again.",
+      "micUnavailable": "Could not use the microphone. Check that one is connected and no other program is using it."
     }
   },
   "Flows": {

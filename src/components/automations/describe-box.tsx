@@ -10,12 +10,15 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
+import { FalarBotao } from "./falar-botao"
+
 // ============================================================
 // A3 — "O que você quer automatizar?" at the top of Automações.
 // The CRM's AI writes the automation, the server checks it against the
 // CRM, and this box shows it in words, asks what is missing, takes
 // changes in words, and saves it OFF. Without an AI key it says so and
-// the recipes below do the job.
+// the recipes below do the job. "Falar" puts what was said in the box
+// (plano IA áudio, Fase 4).
 // ============================================================
 
 interface Proposal {
@@ -135,15 +138,21 @@ export function DescribeBox({ canCreate }: { canCreate: boolean }) {
                 {ex}
               </button>
             ))}
-            <Button
-              size="sm"
-              className="ml-auto"
-              disabled={!canCreate || busy || !text.trim()}
-              onClick={() => ask(text, null)}
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {busy ? t("working") : t("submit")}
-            </Button>
+            <div className="ml-auto flex items-center gap-1.5">
+              {/* Speak instead of typing: the text lands in the box to be read first. */}
+              <FalarBotao
+                disabled={!canCreate || busy}
+                onText={(falado) => setText((atual) => (atual.trim() ? `${atual.trim()} ${falado}` : falado).slice(0, 2000))}
+              />
+              <Button
+                size="sm"
+                disabled={!canCreate || busy || !text.trim()}
+                onClick={() => ask(text, null)}
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {busy ? t("working") : t("submit")}
+              </Button>
+            </div>
           </div>
         </>
       )}
