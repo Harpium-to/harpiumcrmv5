@@ -66,6 +66,7 @@ import {
   NOTES_CHANGED_EVENT,
 } from "@/lib/inbox/notas";
 import { inboxKey, OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
+import { ATTACH_FILE_EVENT } from "@/lib/inbox/arquivos";
 import { useCan } from "@/hooks/use-can";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
@@ -1047,6 +1048,8 @@ export function MessageThread({
 
   // P pega, E encerra, N abre a nota interna (C2) — outside the boxes.
   const canAct = useCan("send-messages");
+  // A file dragged over the conversation (C2).
+  const [dragging, setDragging] = useState(false);
   const keyActions = useRef({ handleClaim, handleStatusChange, conversation, userId: user?.id, canAct });
   useEffect(() => {
     keyActions.current = { handleClaim, handleStatusChange, conversation, userId: user?.id, canAct };
@@ -1126,7 +1129,33 @@ export function MessageThread({
     // clipped and the hover toolbar overlaps the Tags panel. Letting the
     // root shrink lets the bubbles' break-words / max-w caps apply.
     // Issue #257.
-    <div className={cn("flex min-w-0 flex-1 flex-col", DOODLE_BG_CLASSES)}>
+    <div
+      className={cn("relative flex min-w-0 flex-1 flex-col", DOODLE_BG_CLASSES)}
+      onDragEnter={(e) => {
+        if (canAct && e.dataTransfer.types.includes("Files")) setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file && canAct) window.dispatchEvent(new CustomEvent(ATTACH_FILE_EVENT, { detail: { file } }));
+      }}
+    >
+      {/* A file dragged over the conversation (C2): drop to attach. */}
+      {dragging ? (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px]">
+          <span className="rounded-full bg-card px-4 py-2 text-sm font-medium text-primary shadow">
+            Solte para anexar à conversa
+          </span>
+        </div>
+      ) : null}
       {/* Header — solid card surface sits on top of the doodle so the
           name/avatar/dropdowns stay legible. */}
       <div className="flex items-center justify-between gap-2 border-b border-border bg-card px-3 py-3 sm:px-4">

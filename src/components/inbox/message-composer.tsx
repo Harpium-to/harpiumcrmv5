@@ -28,6 +28,7 @@ import {
   Zap,
   CalendarClock,
   StickyNote,
+  Smile,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -66,6 +67,8 @@ import { VoiceLevel } from "./voice-level";
 import { ScheduleMessageDialog } from "./schedule-message-dialog";
 import { NoteComposer } from "./note-composer";
 import { OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
+import { ATTACH_FILE_EVENT, EMOJIS, kindForFile, PICKER_ACCEPT } from "@/lib/inbox/arquivos";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -102,16 +105,10 @@ interface ReplyDraft {
   preview: string;
 }
 
-// Mirrors the chat-media bucket's allowed_mime_types (migration 023) for
-// the file picker so unsupported files are rejected before upload rather
-// than failing with a confusing Storage error. Audio has no picker — it's
-// captured via the recorder.
-const PICKER_ACCEPT: Record<"image" | "video" | "document", string> = {
-  image: "image/png,image/jpeg,image/webp",
-  video: "video/mp4,video/3gpp",
-  document:
-    "application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
-};
+// PICKER_ACCEPT mirrors the chat-media bucket's allowed_mime_types
+// (migration 023) for the file picker so unsupported files are rejected
+// before upload rather than failing with a confusing Storage error. Audio
+// has no picker — it's captured via the recorder. (lib/inbox/arquivos.ts)
 
 interface MediaDraft {
   kind: ComposerMediaKind;
@@ -549,6 +546,73 @@ export function MessageComposer({
       if (file) void stageUpload(kind, file);
     },
     [stageUpload],
+  );
+
+  // A file pasted in the box or dropped on the conversation (C2): the
+  // same staging as the picker, with the kind read from the file.
+  const attachFile = useCallback(
+    (file: File) => {
+      if (readOnly) return;
+      if (sessionExpired) {
+        toast.error("A janela de 24 horas fechou: agora só dá para enviar um modelo.");
+        return;
+      }
+      if (draftRef.current || busy) {
+        toast.error("Envie ou descarte o arquivo que já está anexado.");
+        return;
+      }
+      const kind = kindForFile(file);
+      if (!kind) {
+        toast.error("Esse tipo de arquivo não vai pelo WhatsApp. Use foto (JPG, PNG), vídeo MP4 ou documento (PDF, Word, Excel).");
+        return;
+      }
+      void stageUpload(kind, file);
+    },
+    [readOnly, sessionExpired, busy, stageUpload],
+  );
+  const attachRef = useRef(attachFile);
+  useEffect(() => {
+    attachRef.current = attachFile;
+  });
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const file = (e as CustomEvent<{ file?: File }>).detail?.file;
+      if (file) attachRef.current(file);
+    };
+    window.addEventListener(ATTACH_FILE_EVENT, onAttach);
+    return () => window.removeEventListener(ATTACH_FILE_EVENT, onAttach);
+  }, []);
+
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const file = Array.from(e.clipboardData?.files ?? [])[0];
+      if (!file) return; // plain text: the textarea takes it
+      e.preventDefault();
+      attachFile(file);
+    },
+    [attachFile],
+  );
+
+  // An emoji at the caret (C2).
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const insertEmoji = useCallback(
+    (emoji: string) => {
+      const el = textareaRef.current;
+      const start = el?.selectionStart ?? text.length;
+      const end = el?.selectionEnd ?? text.length;
+      const next = text.slice(0, start) + emoji + text.slice(end);
+      setText(next);
+      setEmojiOpen(false);
+      requestAnimationFrame(() => {
+        const box = textareaRef.current;
+        if (!box) return;
+        box.focus();
+        const at = start + emoji.length;
+        box.setSelectionRange(at, at);
+        adjustHeight();
+      });
+    },
+    [text, adjustHeight],
   );
 
   // ---- Voice recording (client-side Ogg/Opus, no server transcode) ---
@@ -997,6 +1061,33 @@ export function MessageComposer({
             )}
           </GatedButton>
 
+          {/* Emojis — the phone's keyboard has its own, so desktop only. */}
+          <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+            <PopoverTrigger
+              disabled={inputsDisabled}
+              title={inputsDisabled ? undefined : t("emoji")}
+              aria-label={t("emoji")}
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex"
+            >
+              <Smile className="h-4 w-4" />
+            </PopoverTrigger>
+            <PopoverContent side="top" align="start" sideOffset={8} className="w-72 p-2">
+              <div className="grid grid-cols-8 gap-0.5">
+                {EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => insertEmoji(emoji)}
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-lg hover:bg-muted"
+                    aria-label={emoji}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+
           {/* Nota interna — also when the 24h window is closed: it never
               goes to the customer. */}
           {onSaveNote ? (
@@ -1019,6 +1110,7 @@ export function MessageComposer({
             value={text}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             placeholder={
               readOnly
                 ? t("readOnlyPlaceholder")
