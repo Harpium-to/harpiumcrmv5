@@ -35,8 +35,14 @@ import {
   MousePointerClick,
   List,
   Bot,
+  ArrowRightLeft,
+  ListTodo,
+  BellRing,
 } from "lucide-react"
 import { AGENT_ROLES } from "@/lib/agents/roles"
+import { sendWindowOf, stopsOnReply } from "@/lib/automations/send-rules"
+import { BuilderSummary, type Applied, type SummaryStep } from "@/components/automations/builder-summary"
+import type { NameMaps } from "@/lib/assistente/tools/descrever"
 import { useTeams } from "@/hooks/use-atendimento"
 
 import { Button } from "@/components/ui/button"
@@ -118,6 +124,9 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   send_webhook: { label: "send_webhook", icon: Webhook, border: "border-l-primary" },
   close_conversation: { label: "close_conversation", icon: CircleSlash, border: "border-l-primary" },
   agent_handoff: { label: "agent_handoff", icon: Bot, border: "border-l-primary" },
+  move_deal: { label: "move_deal", icon: ArrowRightLeft, border: "border-l-primary" },
+  create_task: { label: "create_task", icon: ListTodo, border: "border-l-primary" },
+  notify_member: { label: "notify_member", icon: BellRing, border: "border-l-primary" },
 }
 
 const ADDABLE_STEPS: AutomationStepType[] = [
@@ -130,6 +139,9 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   "assign_conversation",
   "update_contact_field",
   "create_deal",
+  "move_deal",
+  "create_task",
+  "notify_member",
   "wait",
   "condition",
   "send_webhook",
@@ -140,18 +152,42 @@ const ADDABLE_STEPS: AutomationStepType[] = [
 /** Agent roles that talk to customers — the ones a contact can be handed to. */
 const MESSAGING_ROLES = AGENT_ROLES.filter((r) => r.tools.includes("messaging"))
 
-const TRIGGER_OPTIONS: { value: AutomationTriggerType }[] = [
-  { value: "new_message_received" },
-  { value: "first_inbound_message" },
-  { value: "keyword_match" },
-  { value: "interactive_reply" },
-  { value: "lead_received" },
-  { value: "new_contact_created" },
-  { value: "conversation_assigned" },
-  { value: "tag_added" },
-  { value: "time_based" },
-  { value: "manual" },
+/**
+ * The triggers on offer, grouped. "Baseado em tempo" is not here: it
+ * never fired (docs/plano-crm-dia-a-dia.md, A1.3). An automation that
+ * still has it shows it under "Fora de uso".
+ */
+const TRIGGER_GROUPS: { key: string; types: AutomationTriggerType[] }[] = [
+  {
+    key: "messages",
+    types: ["new_message_received", "first_inbound_message", "keyword_match", "interactive_reply", "customer_silent"],
+  },
+  {
+    key: "contacts",
+    types: ["lead_received", "new_contact_created", "tag_added", "conversation_assigned", "conversation_closed"],
+  },
+  { key: "funnel", types: ["deal_stage_entered", "deal_stuck", "deal_won", "deal_lost"] },
+  { key: "agenda", types: ["appointment_booked", "appointment_no_show"] },
+  { key: "other", types: ["date_reached", "manual"] },
 ]
+
+/** What a trigger starts with when picked. */
+function defaultTriggerConfig(type: AutomationTriggerType): Record<string, unknown> {
+  switch (type) {
+    case "keyword_match":
+      return { keywords: [], match_type: "contains" }
+    case "customer_silent":
+      return { amount: 1, unit: "days", only_open: true }
+    case "deal_stage_entered":
+      return { pipeline_id: "", stage_id: "" }
+    case "deal_stuck":
+      return { pipeline_id: "", stage_id: "", amount: 7, unit: "days" }
+    case "date_reached":
+      return { source: "deal_won", days: 30 }
+    default:
+      return {}
+  }
+}
 
 function cid(): string {
   return (
@@ -203,6 +239,12 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return {}
     case "agent_handoff":
       return { role: "sdr", instruction: "" }
+    case "move_deal":
+      return { pipeline_id: "", stage_id: "" }
+    case "create_task":
+      return { title: "", due_in_days: 1, assignee: "conversation_owner" }
+    case "notify_member":
+      return { target: "conversation_owner", text: "" }
     default:
       return {}
   }
@@ -225,6 +267,7 @@ interface AutomationResources {
   customFields: CustomField[]
   pipelines: PipelineOption[]
   stages: PipelineStageOption[]
+  calendars: { id: string; name: string }[]
 }
 
 interface PipelineOption {
@@ -246,6 +289,7 @@ const ResourcesContext = createContext<AutomationResources>({
   customFields: [],
   pipelines: [],
   stages: [],
+  calendars: [],
 })
 
 function useResources(): AutomationResources {
@@ -259,6 +303,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   const [pipelines, setPipelines] = useState<PipelineOption[]>([])
   const [stages, setStages] = useState<PipelineStageOption[]>([])
+  const [calendars, setCalendars] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -269,7 +314,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
     // actually be sent (anything else 400s at send time), matching the
     // broadcast picker.
     void (async () => {
-      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes] =
+      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes, calendarsRes] =
         await Promise.all([
           supabase.from("tags").select("*").order("name"),
           supabase
@@ -283,6 +328,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
             .from("pipeline_stages")
             .select("id, name, pipeline_id, position")
             .order("position"),
+          supabase.from("calendars").select("id, name").order("name"),
         ])
       if (cancelled) return
       setTags((tagsRes.data as TagRecord[] | null) ?? [])
@@ -290,6 +336,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       setCustomFields((customFieldsRes.data as CustomField[] | null) ?? [])
       setPipelines((pipelinesRes.data as PipelineOption[] | null) ?? [])
       setStages((stagesRes.data as PipelineStageOption[] | null) ?? [])
+      setCalendars((calendarsRes.data as { id: string; name: string }[] | null) ?? [])
     })()
 
     // Members go through the API so we inherit its email-visibility
@@ -313,7 +360,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
 
   return (
     <ResourcesContext.Provider
-      value={{ tags, members, templates, customFields, pipelines, stages }}
+      value={{ tags, members, templates, customFields, pipelines, stages, calendars }}
     >
       {children}
     </ResourcesContext.Provider>
@@ -751,6 +798,7 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
     // Sits in the page under the rail and top bar, sized like the flow
     // editor. It used to be a `fixed inset-0` overlay, which the new
     // shell's page-enter animation turned into a box of zero height.
+    <ResourcesProvider>
     <div className="flex h-[calc(100dvh-9rem)] min-h-[32rem] flex-col overflow-hidden rounded-xl border border-border bg-background">
       {/* Top bar. At sub-sm widths the "Active" label is hidden and the
           switch moves to the right of the save button, so the name input
@@ -788,15 +836,31 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
         </Button>
       </header>
 
+      <SummaryWithResources
+        name={state.name}
+        triggerType={state.trigger_type}
+        triggerConfig={state.trigger_config}
+        steps={state.steps}
+        onApply={(next) =>
+          setState((s) => ({
+            ...s,
+            trigger_type: next.trigger_type,
+            trigger_config: next.trigger_config,
+            steps: withCids(next.steps),
+          }))
+        }
+      />
+
       {/* Canvas */}
       <div className="relative flex-1 overflow-y-auto">
         <div className="absolute inset-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none" />
         <div className="relative mx-auto flex max-w-2xl flex-col items-center gap-0 px-4 py-10">
-          <ResourcesProvider>
             <TriggerCard
               type={state.trigger_type}
               config={state.trigger_config}
-              onTypeChange={(tVal) => patchTop("trigger_type", tVal)}
+              onTypeChange={(tVal) =>
+                setState((s) => ({ ...s, trigger_type: tVal, trigger_config: defaultTriggerConfig(tVal) }))
+              }
               onConfigChange={(c) => patchTop("trigger_config", c)}
               t={t}
             />
@@ -810,11 +874,55 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
               deleteStepAt={deleteStepAt}
               moveStepAt={moveStepAt}
             />
-          </ResourcesProvider>
         </div>
       </div>
     </div>
+    </ResourcesProvider>
   )
+}
+
+/** Ids → names for the summary, from what the builder already loaded. */
+function SummaryWithResources(props: {
+  name: string
+  triggerType: AutomationTriggerType
+  triggerConfig: Record<string, unknown>
+  steps: BuilderStep[]
+  onApply: (next: Applied) => void
+}) {
+  const { tags, pipelines, stages, members, calendars, customFields } = useResources()
+  const pipelineName = new Map(pipelines.map((p) => [p.id, p.name]))
+  const names: NameMaps = {
+    tags: new Map(tags.map((tg) => [tg.id, tg.name])),
+    pipelines: pipelineName,
+    stages: new Map(stages.map((st) => [st.id, `${st.name} (${pipelineName.get(st.pipeline_id) ?? "?"})`])),
+    stagePipeline: new Map(stages.map((st) => [st.id, st.pipeline_id])),
+    members: new Map(members.map((m) => [m.user_id, m.full_name || m.email || "alguém da equipe"])),
+    calendars: new Map(calendars.map((c) => [c.id, c.name])),
+    fields: new Map(customFields.map((f) => [f.id, f.field_name])),
+  }
+  return (
+    <BuilderSummary
+      name={props.name}
+      triggerType={props.triggerType}
+      triggerConfig={props.triggerConfig}
+      steps={props.steps as unknown as SummaryStep[]}
+      names={names}
+      onApply={props.onApply}
+    />
+  )
+}
+
+/** Steps that came from the server get the builder's client ids. */
+function withCids(steps: SummaryStep[]): BuilderStep[] {
+  return steps.map((s) => ({
+    cid: cid(),
+    step_type: s.step_type as AutomationStepType,
+    step_config: s.step_config ?? {},
+    branches:
+      s.step_type === "condition"
+        ? { yes: withCids(s.branches?.yes ?? []), no: withCids(s.branches?.no ?? []) }
+        : undefined,
+  }))
 }
 
 // ------------------------------------------------------------
@@ -869,11 +977,20 @@ function TriggerCard({
                 onChange={(e) => onTypeChange(e.target.value as AutomationTriggerType)}
                 className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
-                {TRIGGER_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {t(`triggers.${o.value}.label`)}
-                  </option>
+                {TRIGGER_GROUPS.map((g) => (
+                  <optgroup key={g.key} label={t(`triggerGroups.${g.key}`)}>
+                    {g.types.map((v) => (
+                      <option key={v} value={v}>
+                        {t(`triggers.${v}.label`)}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
+                {type === "time_based" && (
+                  <optgroup label={t("triggerGroups.old")}>
+                    <option value="time_based">{t("triggers.time_based.label")}</option>
+                  </optgroup>
+                )}
               </select>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {t(`triggers.${type}.hint`)}
@@ -904,40 +1021,51 @@ function TriggerCard({
                 />
               </div>
             )}
-            {type === "manual" && (
-              <label className="flex items-start gap-2 text-sm text-foreground">
-                <input
-                  type="checkbox"
-                  checked={config.stop_on_reply === true}
-                  onChange={(e) => onConfigChange({ ...config, stop_on_reply: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 accent-primary"
-                />
-                <span>
-                  Parar se o cliente responder
-                  <span className="block text-[11px] text-muted-foreground">
-                    Depois de cada espera, a sequência confere se o cliente escreveu desde que ela
-                    começou. Se escreveu, ela para ali.
-                  </span>
-                </span>
-              </label>
+            {type === "customer_silent" && (
+              <CustomerSilentConfig config={config} onChange={onConfigChange} />
             )}
-            {type === "time_based" && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  {t("schedule")}
-                </label>
-                <Input
-                  placeholder="Expressão cron ou HH:mm"
-                  value={(config.schedule as string) ?? ""}
-                  onChange={(e) =>
-                    onConfigChange({ ...config, schedule: e.target.value })
-                  }
-                  className="bg-muted text-foreground"
+            {(type === "deal_stage_entered" || type === "deal_stuck") && (
+              <>
+                <DealPipelineFields
+                  pipelineId={(config.pipeline_id as string) ?? ""}
+                  stageId={(config.stage_id as string) ?? ""}
+                  onChange={(patch) => onConfigChange({ ...config, ...patch })}
+                  t={t}
                 />
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {t("scheduleHint")}
-                </p>
-              </div>
+                {type === "deal_stuck" && (
+                  <FieldBlock label="Parado há">
+                    <AmountUnit
+                      amount={Number(config.amount) || 7}
+                      unit={config.unit === "hours" ? "hours" : "days"}
+                      onChange={(patch) => onConfigChange({ ...config, ...patch })}
+                    />
+                  </FieldBlock>
+                )}
+              </>
+            )}
+            {(type === "deal_won" || type === "deal_lost") && (
+              <FieldBlock label="Funil">
+                <PipelineSelect
+                  value={(config.pipeline_id as string) ?? ""}
+                  onChange={(v) => onConfigChange({ ...config, pipeline_id: v || undefined })}
+                />
+              </FieldBlock>
+            )}
+            {(type === "appointment_booked" || type === "appointment_no_show") && (
+              <FieldBlock label="Agenda">
+                <CalendarSelect
+                  value={(config.calendar_id as string) ?? ""}
+                  onChange={(v) => onConfigChange({ ...config, calendar_id: v || undefined })}
+                />
+              </FieldBlock>
+            )}
+            {type === "date_reached" && <DateReachedConfig config={config} onChange={onConfigChange} />}
+            {type === "time_based" ? (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] text-foreground">
+                Este gatilho nunca funcionou e não pode ser ligado. Escolha outro acima.
+              </p>
+            ) : (
+              <RunOptions type={type} config={config} onChange={onConfigChange} />
             )}
           </div>
         )}
@@ -1167,6 +1295,294 @@ function LeadReceivedConfig({
         )}
         <span className="mt-1 block">{t("config.leadOptOutHelp")}</span>
       </p>
+    </div>
+  )
+}
+
+/** A number plus hours/days (and minutes, when asked). */
+function AmountUnit({
+  amount,
+  unit,
+  onChange,
+  withMinutes = false,
+}: {
+  amount: number
+  unit: string
+  onChange: (patch: { amount: number; unit: string }) => void
+  withMinutes?: boolean
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Input
+        type="number"
+        min={1}
+        value={amount}
+        onChange={(e) => onChange({ amount: Math.max(1, Math.round(Number(e.target.value) || 1)), unit })}
+        className="bg-muted text-foreground"
+      />
+      <select value={unit} onChange={(e) => onChange({ amount, unit: e.target.value })} className={SELECT_CLASS}>
+        {withMinutes && <option value="minutes">minutos</option>}
+        <option value="hours">horas</option>
+        <option value="days">dias</option>
+      </select>
+    </div>
+  )
+}
+
+/** Tags as chips to switch on and off, storing their ids. */
+function TagMultiSelect({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const { tags } = useResources()
+  if (tags.length === 0) {
+    return <p className="text-[11px] text-muted-foreground">Nenhuma etiqueta criada ainda.</p>
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {tags.map((tg) => {
+        const on = value.includes(tg.id)
+        return (
+          <button
+            key={tg.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== tg.id) : [...value, tg.id])}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]",
+              on ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:border-primary",
+            )}
+          >
+            <span className="size-2 rounded-full" style={{ backgroundColor: tg.color ?? "transparent" }} aria-hidden />
+            {tg.name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Pipeline stages as chips, grouped by funnel, storing their ids. */
+function StageMultiSelect({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const { pipelines, stages } = useResources()
+  if (pipelines.length === 0) {
+    return <p className="text-[11px] text-muted-foreground">Nenhum funil criado ainda.</p>
+  }
+  return (
+    <div className="space-y-1.5">
+      {pipelines.map((p) => {
+        const own = stages.filter((st) => st.pipeline_id === p.id)
+        if (own.length === 0) return null
+        return (
+          <div key={p.id}>
+            {pipelines.length > 1 && <p className="mb-0.5 text-[11px] text-muted-foreground">{p.name}</p>}
+            <div className="flex flex-wrap gap-1">
+              {own.map((st) => {
+                const on = value.includes(st.id)
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => onChange(on ? value.filter((x) => x !== st.id) : [...value, st.id])}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px]",
+                      on
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:border-primary",
+                    )}
+                  >
+                    {st.name}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PipelineSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { pipelines } = useResources()
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+      <option value="">Qualquer funil</option>
+      {pipelines.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+      {value && !pipelines.some((p) => p.id === value) && <option value={value}>Funil removido</option>}
+    </select>
+  )
+}
+
+function CalendarSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { calendars } = useResources()
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+      <option value="">Qualquer agenda</option>
+      {calendars.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+      {value && !calendars.some((c) => c.id === value) && <option value={value}>Agenda removida</option>}
+    </select>
+  )
+}
+
+/** "Cliente sem responder": how long, and which conversations. */
+function CustomerSilentConfig({
+  config,
+  onChange,
+}: {
+  config: Record<string, unknown>
+  onChange: (c: Record<string, unknown>) => void
+}) {
+  const tagIds = Array.isArray(config.tag_ids) ? (config.tag_ids as string[]) : []
+  const stageIds = Array.isArray(config.stage_ids) ? (config.stage_ids as string[]) : []
+  return (
+    <div className="space-y-3">
+      <FieldBlock label="Em silêncio há">
+        <AmountUnit
+          amount={Number(config.amount) || 1}
+          unit={config.unit === "hours" ? "hours" : "days"}
+          onChange={(patch) => onChange({ ...config, ...patch })}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Conta da nossa última mensagem. Se o cliente responder e sumir de novo, conta de novo.
+        </p>
+      </FieldBlock>
+      <label className="flex items-start gap-2 text-sm text-foreground">
+        <input
+          type="checkbox"
+          checked={config.only_open !== false}
+          onChange={(e) => onChange({ ...config, only_open: e.target.checked })}
+          className="mt-0.5 h-4 w-4 accent-primary"
+        />
+        <span>Só conversas abertas</span>
+      </label>
+      <FieldBlock label="Só contatos com a etiqueta (opcional)">
+        <TagMultiSelect value={tagIds} onChange={(v) => onChange({ ...config, tag_ids: v })} />
+      </FieldBlock>
+      <FieldBlock label="Só quem tem negócio aberto na etapa (opcional)">
+        <StageMultiSelect value={stageIds} onChange={(v) => onChange({ ...config, stage_ids: v })} />
+      </FieldBlock>
+    </div>
+  )
+}
+
+/** "Data chegou": which date, how many days after, every year or not. */
+function DateReachedConfig({
+  config,
+  onChange,
+}: {
+  config: Record<string, unknown>
+  onChange: (c: Record<string, unknown>) => void
+}) {
+  const { customFields } = useResources()
+  const source = config.source === "contact_field" ? "contact_field" : "deal_won"
+  const dateFields = customFields.filter((f) => f.field_type === "date")
+  const fields = dateFields.length > 0 ? dateFields : customFields
+  const days = Number.isFinite(Number(config.days)) ? Number(config.days) : 0
+  return (
+    <div className="space-y-3">
+      <FieldBlock label="Data">
+        <select
+          value={source}
+          onChange={(e) => onChange({ ...config, source: e.target.value })}
+          className={SELECT_CLASS}
+        >
+          <option value="deal_won">Da venda (negócio ganho)</option>
+          <option value="contact_field">De um campo do contato</option>
+        </select>
+      </FieldBlock>
+      {source === "contact_field" && (
+        <>
+          <FieldBlock label="Campo">
+            <select
+              value={(config.field_id as string) ?? ""}
+              onChange={(e) => onChange({ ...config, field_id: e.target.value })}
+              className={SELECT_CLASS}
+            >
+              <option value="">Escolha o campo</option>
+              {fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.field_name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Aceita datas como 25/12/1990, 25/12 ou 1990-12-25.
+            </p>
+          </FieldBlock>
+          <label className="flex items-start gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={config.yearly === true}
+              onChange={(e) => onChange({ ...config, yearly: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span>Todo ano, no mesmo dia (aniversário)</span>
+          </label>
+        </>
+      )}
+      <FieldBlock label="Dias depois da data (0 = no dia)">
+        <Input
+          type="number"
+          min={-60}
+          max={3650}
+          value={days}
+          onChange={(e) => onChange({ ...config, days: Math.round(Number(e.target.value) || 0) })}
+          className="bg-muted text-foreground"
+        />
+      </FieldBlock>
+    </div>
+  )
+}
+
+/** For every trigger: stop when the customer writes, and when messages go out. */
+function RunOptions({
+  type,
+  config,
+  onChange,
+}: {
+  type: AutomationTriggerType
+  config: Record<string, unknown>
+  onChange: (c: Record<string, unknown>) => void
+}) {
+  const auto = { trigger_type: type, trigger_config: config } as Parameters<typeof stopsOnReply>[0]
+  return (
+    <div className="space-y-3 border-t border-border pt-3">
+      <label className="flex items-start gap-2 text-sm text-foreground">
+        <input
+          type="checkbox"
+          checked={stopsOnReply(auto)}
+          onChange={(e) => onChange({ ...config, stop_on_reply: e.target.checked })}
+          className="mt-0.5 h-4 w-4 accent-primary"
+        />
+        <span>
+          Parar se o cliente responder
+          <span className="block text-[11px] text-muted-foreground">
+            Depois de cada espera, confere se o cliente escreveu desde que a automação começou. Se escreveu,
+            ela para ali.
+          </span>
+        </span>
+      </label>
+      <FieldBlock label="Quando as mensagens podem sair">
+        <select
+          value={sendWindowOf(auto)}
+          onChange={(e) => onChange({ ...config, send_window: e.target.value })}
+          className={SELECT_CLASS}
+        >
+          <option value="business_hours">Só no horário de atendimento</option>
+          <option value="any">A qualquer hora</option>
+        </select>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Fora do horário, a mensagem espera a empresa abrir. Vale também o limite de 1 mensagem automática por
+          dia e 3 por semana para quem não respondeu.
+        </p>
+      </FieldBlock>
     </div>
   )
 }
@@ -1447,13 +1863,20 @@ function StepEditor({
   switch (step.step_type) {
     case "send_message":
       return (
-        <FieldBlock label={t("config.messageText")}>
-          <MessageTextEditor
-            value={(cfg.text as string) ?? ""}
-            onChange={(text) => set({ text })}
-            placeholder={t("config.placeholderMessageText")}
+        <>
+          <FieldBlock label={t("config.messageText")}>
+            <MessageTextEditor
+              value={(cfg.text as string) ?? ""}
+              onChange={(text) => set({ text })}
+              placeholder={t("config.placeholderMessageText")}
+            />
+          </FieldBlock>
+          <FallbackTemplateField
+            value={(cfg.fallback_template as Record<string, unknown> | undefined) ?? null}
+            onChange={(v) => set({ fallback_template: v ?? undefined })}
+            t={t}
           />
-        </FieldBlock>
+        </>
       )
     case "send_buttons":
     case "send_list":
@@ -1603,11 +2026,14 @@ function StepEditor({
                 // on "closed" (the out-of-hours notice), and clear it
                 // when moving to a subject that reads the operand its
                 // own way.
+                const replied = (v: unknown) => v === "customer_replied" || v === "team_replied"
                 set({
                   subject,
                   ...(subject === "business_hours"
                     ? { operand: "closed" }
-                    : cfg.subject === "business_hours"
+                    : replied(subject)
+                    ? { operand: "yes" }
+                    : cfg.subject === "business_hours" || replied(cfg.subject)
                     ? { operand: "" }
                     : {}),
                 })
@@ -1619,9 +2045,29 @@ function StepEditor({
               <option value="message_content">{t("config.subjects.message_content")}</option>
               <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
               <option value="business_hours">{t("config.subjects.business_hours")}</option>
+              <option value="customer_replied">{t("config.subjects.customer_replied")}</option>
+              <option value="team_replied">{t("config.subjects.team_replied")}</option>
             </select>
           </FieldBlock>
-          {cfg.subject === "business_hours" ? (
+          {cfg.subject === "customer_replied" || cfg.subject === "team_replied" ? (
+            <FieldBlock label="O caminho Sim é quando">
+              <select
+                value={cfg.operand === "no" ? "no" : "yes"}
+                onChange={(e) => set({ operand: e.target.value })}
+                className={SELECT_CLASS}
+              >
+                <option value="yes">{cfg.subject === "customer_replied" ? "o cliente respondeu" : "alguém da equipe respondeu"}</option>
+                <option value="no">{cfg.subject === "customer_replied" ? "o cliente não respondeu" : "ninguém da equipe respondeu"}</option>
+              </select>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Conta desde que esta automação começou para o contato. Use depois de uma espera.
+              </p>
+            </FieldBlock>
+          ) : cfg.subject === "tag_presence" || !cfg.subject ? (
+            <FieldBlock label={t("config.tagLabel")}>
+              <TagSelect value={(cfg.operand as string) ?? ""} onChange={(v) => set({ operand: v })} t={t} />
+            </FieldBlock>
+          ) : cfg.subject === "business_hours" ? (
             <FieldBlock label={t("config.businessHours.label")}>
               <select
                 value={cfg.operand === "open" ? "open" : "closed"}
@@ -1687,6 +2133,97 @@ function StepEditor({
           {t("config.closeConversationHint", { defaultValue: "Muda o status da conversa para \"fechada\". Não precisa configurar nada." })}
         </p>
       )
+    case "move_deal":
+      return (
+        <>
+          <DealPipelineFields
+            pipelineId={(cfg.pipeline_id as string) ?? ""}
+            stageId={(cfg.stage_id as string) ?? ""}
+            onChange={(patch) => set(patch)}
+            t={t}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Move o negócio do gatilho, ou o negócio aberto mais recente do contato nesse funil.
+          </p>
+        </>
+      )
+    case "create_task":
+      return (
+        <>
+          <FieldBlock label="Tarefa">
+            <Input
+              value={(cfg.title as string) ?? ""}
+              onChange={(e) => set({ title: e.target.value })}
+              placeholder="Ligar para {{ contato.nome }}"
+              className="bg-muted text-foreground"
+            />
+          </FieldBlock>
+          <div className="grid grid-cols-2 gap-2">
+            <FieldBlock label="Prazo (dias)">
+              <Input
+                type="number"
+                min={0}
+                max={365}
+                value={Number(cfg.due_in_days ?? 1)}
+                onChange={(e) =>
+                  set({ due_in_days: Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0))) })
+                }
+                className="bg-muted text-foreground"
+              />
+            </FieldBlock>
+            <FieldBlock label="Para quem">
+              <select
+                value={cfg.assignee === "specific" ? "specific" : "conversation_owner"}
+                onChange={(e) => set({ assignee: e.target.value })}
+                className={SELECT_CLASS}
+              >
+                <option value="conversation_owner">Quem atende a conversa</option>
+                <option value="specific">Uma pessoa</option>
+              </select>
+            </FieldBlock>
+          </div>
+          {cfg.assignee === "specific" && (
+            <FieldBlock label={t("config.agentLabel")}>
+              <AgentSelect value={(cfg.user_id as string) ?? ""} onChange={(v) => set({ user_id: v })} t={t} />
+            </FieldBlock>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            Sem ninguém atendendo, a tarefa vai para o dono do CRM. Prazo 0 = hoje.
+          </p>
+        </>
+      )
+    case "notify_member":
+      return (
+        <>
+          <FieldBlock label="Quem recebe o aviso">
+            <select
+              value={cfg.target === "specific" || cfg.target === "admins" ? (cfg.target as string) : "conversation_owner"}
+              onChange={(e) => set({ target: e.target.value })}
+              className={SELECT_CLASS}
+            >
+              <option value="conversation_owner">Quem atende a conversa</option>
+              <option value="specific">Uma pessoa</option>
+              <option value="admins">Os administradores</option>
+            </select>
+          </FieldBlock>
+          {cfg.target === "specific" && (
+            <FieldBlock label={t("config.agentLabel")}>
+              <AgentSelect value={(cfg.user_id as string) ?? ""} onChange={(v) => set({ user_id: v })} t={t} />
+            </FieldBlock>
+          )}
+          <FieldBlock label="Aviso">
+            <Textarea
+              value={(cfg.text as string) ?? ""}
+              onChange={(e) => set({ text: e.target.value })}
+              placeholder="{{ contato.nome }} não respondeu o orçamento"
+              className="min-h-16 bg-muted text-foreground"
+            />
+          </FieldBlock>
+          <p className="text-[11px] text-muted-foreground">
+            Aparece no sino do CRM. Sem ninguém atendendo, vai para os administradores.
+          </p>
+        </>
+      )
     case "agent_handoff":
       return (
         <>
@@ -1710,6 +2247,52 @@ function StepEditor({
     default:
       return null
   }
+}
+
+/**
+ * "Fora da janela de 24h, usar o modelo…" (A1.5): on the official API a
+ * free-text message only goes out within 24 hours of the customer's
+ * last message. Hidden while the CRM has no approved template.
+ */
+function FallbackTemplateField({
+  value,
+  onChange,
+  t,
+}: {
+  value: Record<string, unknown> | null
+  onChange: (v: Record<string, unknown> | null) => void
+  t: ReturnType<typeof useTranslations>
+}) {
+  const { templates } = useResources()
+  if (templates.length === 0 && !value) return null
+  const on = !!value
+  return (
+    <div className="mt-2 space-y-2 rounded-md border border-border p-2">
+      <label className="flex items-start gap-2 text-sm text-foreground">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => onChange(e.target.checked ? { template_name: "", language: "pt_BR" } : null)}
+          className="mt-0.5 h-4 w-4 accent-primary"
+        />
+        <span>
+          Fora da janela de 24h, usar um modelo aprovado
+          <span className="block text-[11px] text-muted-foreground">
+            Na API oficial, texto livre só sai até 24h depois da última mensagem do cliente. Sem modelo, a
+            automação pula este envio e registra o motivo.
+          </span>
+        </span>
+      </label>
+      {on && (
+        <SendTemplateFields
+          templateName={(value?.template_name as string) ?? ""}
+          language={(value?.language as string) ?? ""}
+          onChange={(patch) => onChange({ ...(value ?? {}), ...patch })}
+          t={t}
+        />
+      )}
+    </div>
+  )
 }
 
 function AgentRoleSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -1834,8 +2417,18 @@ function previewFor(step: BuilderStep): string {
       return (step.step_config.template_name as string) || "escolha um modelo"
     case "wait":
       return `${step.step_config.amount ?? "?"} ${step.step_config.unit ?? ""}`
-    case "condition":
-      return `quando ${step.step_config.subject ?? "?"}`
+    case "condition": {
+      const c = step.step_config
+      if (c.subject === "customer_replied") return c.operand === "no" ? "se o cliente não respondeu" : "se o cliente respondeu"
+      if (c.subject === "team_replied") return c.operand === "no" ? "se ninguém da equipe respondeu" : "se a equipe respondeu"
+      return `quando ${c.subject ?? "?"}`
+    }
+    case "create_task":
+      return (step.step_config.title as string) || "sem título ainda"
+    case "notify_member":
+      return (step.step_config.text as string) || "sem texto ainda"
+    case "move_deal":
+      return step.step_config.stage_id ? "para a etapa escolhida" : "escolha a etapa"
     case "send_webhook":
       return (step.step_config.url as string) || "sem URL"
     case "agent_handoff": {
