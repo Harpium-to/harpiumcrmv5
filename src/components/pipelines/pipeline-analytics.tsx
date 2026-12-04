@@ -10,6 +10,7 @@ import {
   Trophy,
   XCircle,
   Info,
+  MessageCircleX,
 } from "lucide-react";
 import {
   Tooltip,
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency } from "@/lib/currency";
+import { lostReasonReport } from "@/lib/funil/cartao";
 import { useTranslations } from "next-intl";
 
 interface PipelineAnalyticsProps {
@@ -93,53 +95,109 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
     };
   }, [deals, sortedStages]);
 
+  const lostReasons = useMemo(() => lostReasonReport(deals), [deals]);
+
   return (
     <TooltipProvider>
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-card/60 p-4 sm:grid-cols-3 xl:grid-cols-6">
-        <Metric
-          icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
-          label={t("totalDeals")}
-          value={String(stats.totalCount)}
-          tooltip={t("totalDealsTooltip")}
-          t={t}
-        />
-        <Metric
-          icon={<DollarSign className="h-4 w-4 text-primary" />}
-          label={t("pipelineValue")}
-          value={formatCurrency(stats.totalValue, defaultCurrency)}
-          tooltip={t("pipelineValueTooltip")}
-          t={t}
-        />
-        <Metric
-          icon={<Target className="h-4 w-4 text-blue-400" />}
-          label={t("avgDealSize")}
-          value={formatCurrency(stats.avgValue, defaultCurrency)}
-          tooltip={t("avgDealSizeTooltip")}
-          t={t}
-        />
-        <Metric
-          icon={<TrendingUp className="h-4 w-4 text-purple-400" />}
-          label={t("weightedValue")}
-          value={formatCurrency(stats.weightedValue, defaultCurrency)}
-          tooltip={t("weightedValueTooltip")}
-          t={t}
-        />
-        <Metric
-          icon={<Trophy className="h-4 w-4 text-primary" />}
-          label={t("wonThisMonth")}
-          value={String(stats.wonThisMonth)}
-          tooltip={t("wonThisMonthTooltip")}
-          t={t}
-        />
-        <Metric
-          icon={<XCircle className="h-4 w-4 text-red-400" />}
-          label={t("lostThisMonth")}
-          value={String(stats.lostThisMonth)}
-          tooltip={t("lostThisMonthTooltip")}
-          t={t}
-        />
+      <div className="space-y-3 rounded-xl border border-border bg-card/60 p-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <Metric
+            icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
+            label={t("totalDeals")}
+            value={String(stats.totalCount)}
+            tooltip={t("totalDealsTooltip")}
+            t={t}
+          />
+          <Metric
+            icon={<DollarSign className="h-4 w-4 text-primary" />}
+            label={t("pipelineValue")}
+            value={formatCurrency(stats.totalValue, defaultCurrency)}
+            tooltip={t("pipelineValueTooltip")}
+            t={t}
+          />
+          <Metric
+            icon={<Target className="h-4 w-4 text-blue-400" />}
+            label={t("avgDealSize")}
+            value={formatCurrency(stats.avgValue, defaultCurrency)}
+            tooltip={t("avgDealSizeTooltip")}
+            t={t}
+          />
+          <Metric
+            icon={<TrendingUp className="h-4 w-4 text-purple-400" />}
+            label={t("weightedValue")}
+            value={formatCurrency(stats.weightedValue, defaultCurrency)}
+            tooltip={t("weightedValueTooltip")}
+            t={t}
+          />
+          <Metric
+            icon={<Trophy className="h-4 w-4 text-primary" />}
+            label={t("wonThisMonth")}
+            value={String(stats.wonThisMonth)}
+            tooltip={t("wonThisMonthTooltip")}
+            t={t}
+          />
+          <Metric
+            icon={<XCircle className="h-4 w-4 text-red-400" />}
+            label={t("lostThisMonth")}
+            value={String(stats.lostThisMonth)}
+            tooltip={t("lostThisMonthTooltip")}
+            t={t}
+          />
+        </div>
+        {lostReasons.length > 0 ? (
+          <LostReasons reasons={lostReasons} currency={defaultCurrency} />
+        ) : null}
       </div>
     </TooltipProvider>
+  );
+}
+
+/** "Por que perdemos" (C5): the lost deals by reason, most frequent first. */
+function LostReasons({
+  reasons,
+  currency,
+}: {
+  reasons: ReturnType<typeof lostReasonReport>;
+  currency: string;
+}) {
+  const top = reasons.slice(0, 6);
+  const max = Math.max(...top.map((r) => r.count), 1);
+  const total = reasons.reduce((sum, r) => sum + r.count, 0);
+  return (
+    <div className="rounded-lg bg-muted/50 p-3">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+        <MessageCircleX className="h-4 w-4 text-red-400" />
+        <span>Por que perdemos</span>
+        <span className="ml-auto normal-case tracking-normal">
+          {total} {total === 1 ? "negócio perdido" : "negócios perdidos"}
+        </span>
+      </div>
+      <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {top.map((r) => (
+          <li key={r.reason} className="min-w-0">
+            <div className="flex items-baseline gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-foreground" title={r.reason}>
+                {r.reason}
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {r.count} · {formatCurrency(r.value, currency)}
+              </span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-border">
+              <div
+                className="h-full rounded-full bg-red-400/70"
+                style={{ width: `${Math.round((r.count / max) * 100)}%` }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {reasons.length > top.length ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          E mais {reasons.length - top.length} {reasons.length - top.length === 1 ? "motivo" : "motivos"}.
+        </p>
+      ) : null}
+    </div>
   );
 }
 

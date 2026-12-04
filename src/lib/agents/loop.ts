@@ -423,7 +423,8 @@ export async function runLoopTask(
     void logAiUsage(db, {
       accountId,
       conversationId: task.conversationId,
-      mode: 'auto_reply',
+      source: 'agent',
+      agentId: agent.id,
       provider: config.provider,
       model,
       usage: reply.usage,

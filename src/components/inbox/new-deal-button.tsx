@@ -9,12 +9,14 @@ import { DealForm, type DealPrefill } from "@/components/pipelines/deal-form";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Contact, Deal, PipelineStage } from "@/types";
 import type { DealSuggestion } from "@/lib/ai/deal-suggestion";
+import { PROXIMA_ACAO_EVENT, type ProximaAcaoDetail } from "@/lib/contexto/proxima-acao";
 
 interface PipelineOption {
   id: string;
@@ -139,6 +141,27 @@ export function NewDealButton({
     [askAi, contact.id, contact.name, contact.phone, t],
   );
 
+  // "Criar negócio" in the context card's next action (C7) does what
+  // this button does: one funnel starts the form, several open the menu.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const latest = useRef({ pipelines, start, contactId: contact.id });
+  useEffect(() => {
+    latest.current = { pipelines, start, contactId: contact.id };
+  });
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const detail = (e as CustomEvent<ProximaAcaoDetail>).detail;
+      const cur = latest.current;
+      if (!detail || detail.acao !== "negocio" || detail.contactId !== cur.contactId || detail.handled) return;
+      if (!cur.pipelines || cur.pipelines.length === 0) return;
+      detail.handled = true;
+      if (cur.pipelines.length === 1) void cur.start(cur.pipelines[0]);
+      else setMenuOpen(true);
+    };
+    window.addEventListener(PROXIMA_ACAO_EVENT, onAsk);
+    return () => window.removeEventListener(PROXIMA_ACAO_EVENT, onAsk);
+  }, []);
+
   const handleOpenChange = useCallback((next: boolean) => {
     setOpen(next);
     if (!next) {
@@ -168,22 +191,24 @@ export function NewDealButton({
     );
   } else {
     trigger = (
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger className={triggerClass}>
           <Plus className="h-3 w-3" />
           {t("button")}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52 border-border bg-popover">
-          <DropdownMenuLabel>{t("choosePipeline")}</DropdownMenuLabel>
-          {pipelines.map((p) => (
-            <DropdownMenuItem
-              key={p.id}
-              onClick={() => void start(p)}
-              className="text-sm text-popover-foreground"
-            >
-              <span className="truncate">{p.name}</span>
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t("choosePipeline")}</DropdownMenuLabel>
+            {pipelines.map((p) => (
+              <DropdownMenuItem
+                key={p.id}
+                onClick={() => void start(p)}
+                className="text-sm text-popover-foreground"
+              >
+                <span className="truncate">{p.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     );

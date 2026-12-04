@@ -10,7 +10,7 @@ import type { Notification } from "@/types";
  *
  * RLS on `notifications` already scopes every read to `auth.uid() =
  * user_id`, so no explicit filter is needed here — same pattern as
- * `useTotalUnread` for conversations.
+ * the conversations' unread count in `hooks/use-avisos.tsx`.
  */
 export function useUnreadNotifications(): number {
   const [count, setCount] = useState(0);

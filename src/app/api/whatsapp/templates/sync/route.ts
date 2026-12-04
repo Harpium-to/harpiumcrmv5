@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { supabaseAdmin } from '@/lib/whatsapp/admin-client'
+import { normalizeTemplateCategory } from '@/lib/whatsapp/template-webhook'
+import { noteTemplateCategoryChange } from '@/lib/custos/whatsapp'
 import { normalizeStatus } from '@/lib/whatsapp/template-status-normalize'
 import type { TemplateButton, TemplateSampleValues } from '@/types'
 
@@ -48,15 +51,6 @@ interface MetaTemplate {
   category: string
   components?: MetaTemplateComponent[]
   quality_score?: { score?: string } | string
-}
-
-function normalizeCategory(
-  meta: string,
-): 'Marketing' | 'Utility' | 'Authentication' {
-  const upper = meta.toUpperCase()
-  if (upper === 'UTILITY') return 'Utility'
-  if (upper === 'AUTHENTICATION') return 'Authentication'
-  return 'Marketing'
 }
 
 function normalizeQualityScore(
@@ -239,7 +233,7 @@ export async function POST() {
         account_id: accountId,
         user_id: user.id,
         name: t.name,
-        category: normalizeCategory(t.category),
+        category: normalizeTemplateCategory(t.category),
         language: t.language,
         header_type: headerType,
         header_content: header?.text ?? null,
@@ -256,7 +250,7 @@ export async function POST() {
 
       const { data: existing, error: lookupErr } = await supabase
         .from('message_templates')
-        .select('id')
+        .select('id, category')
         .eq('account_id', accountId)
         .eq('name', t.name)
         .eq('language', t.language)
@@ -284,6 +278,18 @@ export async function POST() {
           })
         } else {
           updated++
+          // Meta reclassified it since the last sync (the webhook may
+          // not be subscribed): keep the old category and say so.
+          const before = (existing as { category?: string | null }).category
+          if (before && before !== row.category) {
+            await noteTemplateCategoryChange(supabaseAdmin(), {
+              accountId,
+              templateId: existing.id,
+              name: t.name,
+              from: before,
+              to: row.category,
+            })
+          }
         }
       } else {
         const { error: insErr } = await supabase

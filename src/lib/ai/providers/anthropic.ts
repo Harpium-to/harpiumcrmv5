@@ -14,7 +14,12 @@ const ANTHROPIC_VERSION = '2023-06-01'
 
 interface AnthropicResponse {
   content?: { type?: string; text?: string }[]
-  usage?: { input_tokens?: number; output_tokens?: number }
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+    cache_read_input_tokens?: number
+    cache_creation_input_tokens?: number
+  }
 }
 
 /**
@@ -84,9 +89,13 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
     })
   }
   // Anthropic reports input/output but no total — normalizeUsage sums.
+  // input_tokens leaves out what the prompt cache read or wrote.
+  const u = data?.usage
   const usage = normalizeUsage({
-    prompt: data?.usage?.input_tokens,
-    completion: data?.usage?.output_tokens,
+    prompt: (u?.input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0),
+    completion: u?.output_tokens,
+    cacheRead: u?.cache_read_input_tokens,
+    cacheWrite: u?.cache_creation_input_tokens,
   })
   return { text, usage }
 }

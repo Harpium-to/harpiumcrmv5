@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select';
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
+import { TranscricaoCard } from './transcricao-card';
 import { ModelPicker } from './model-picker';
 import { ReplyCapField } from './reply-cap-field';
 import { ReplyStyleFields, type ReplyStyle } from './reply-style-fields';
@@ -521,6 +522,8 @@ export function AiConfig() {
               : hasStoredEmbeddingsKey
           }
         />
+
+        <TranscricaoCard canEdit={canEdit} keyVersion={hasStoredEmbeddingsKey} />
 
         <div className="flex items-center justify-between">
           {configured ? (

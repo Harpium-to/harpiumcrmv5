@@ -5,6 +5,7 @@ import { loadAiConfig } from '@/lib/ai/config'
 import { AiError } from '@/lib/ai/types'
 import { draftAgent } from '@/lib/agents/factory'
 import { bad } from '@/lib/agents/payload'
+import { logAiUsage } from '@/lib/ai/usage'
 
 /**
  * POST /api/agents/factory  (admin+)
@@ -49,7 +50,16 @@ export async function POST(request: Request) {
       return bad('Configure a chave de IA da conta antes de usar a fábrica.')
     }
 
-    const draft = await draftAgent(config, description)
+    const draft = await draftAgent(config, description, (usage) => {
+      void logAiUsage(supabase, {
+        accountId,
+        conversationId: null,
+        source: 'factory',
+        provider: config.provider,
+        model: config.model,
+        usage,
+      })
+    })
     return NextResponse.json({ draft })
   } catch (err) {
     if (err instanceof AiError) {

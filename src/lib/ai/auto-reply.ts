@@ -750,7 +750,7 @@ async function runAutoReply(
       void logAiUsage(db, {
         accountId,
         conversationId,
-        mode: 'auto_reply',
+        source: 'auto_reply',
         provider: callConfig.provider,
         model: callConfig.model,
         usage,

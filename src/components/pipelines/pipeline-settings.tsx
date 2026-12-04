@@ -18,6 +18,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { createClient } from "@/lib/supabase/client";
 import type { Pipeline, PipelineStage } from "@/types";
+import { staleDaysInput } from "@/lib/funil/cartao";
+import { DEFAULT_STALE_DAYS } from "@/lib/tasks/lista";
 import {
   Dialog,
   DialogContent,
@@ -33,6 +35,7 @@ import {
   Plus,
   GripVertical,
   AlertTriangle,
+  Hourglass,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
@@ -116,6 +119,9 @@ export function PipelineSettings({
       name: s.name,
       color: s.color,
       position: i,
+      // Only once the column exists (095): a stage loaded without it
+      // has no such field, and sending it would fail the whole save.
+      ...("stale_after_days" in s ? { stale_after_days: s.stale_after_days ?? null } : {}),
     }));
 
     const [renameRes, stagesRes] = await Promise.all([
@@ -274,6 +280,11 @@ export function PipelineSettings({
                             updated[index] = { ...updated[index], color: v };
                             setLocalStages(updated);
                           }}
+                          onStaleChange={(v) => {
+                            const updated = [...localStages];
+                            updated[index] = { ...updated[index], stale_after_days: v };
+                            setLocalStages(updated);
+                          }}
                           onRemove={() => handleRemoveStage(stage.id)}
                           colors={STAGE_COLORS}
                           t={t}
@@ -369,6 +380,7 @@ function SortableStageRow({
   stage,
   onNameChange,
   onColorChange,
+  onStaleChange,
   onRemove,
   colors,
   t,
@@ -376,6 +388,8 @@ function SortableStageRow({
   stage: PipelineStage;
   onNameChange: (v: string) => void;
   onColorChange: (v: string) => void;
+  /** `null` = the default (7 days). */
+  onStaleChange: (v: number | null) => void;
   onRemove: () => void;
   colors: string[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -411,6 +425,26 @@ function SortableStageRow({
         onChange={(e) => onNameChange(e.target.value)}
         className="h-7 flex-1 border-transparent bg-transparent text-sm text-foreground focus:border-border"
       />
+      {"stale_after_days" in stage ? (
+        <label
+          className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+          title={`Depois de quantos dias parado nesta etapa o negócio fica marcado em vermelho. Em branco: ${DEFAULT_STALE_DAYS} dias.`}
+        >
+          <Hourglass className="h-3 w-3" />
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={365}
+            value={stage.stale_after_days ?? ""}
+            placeholder={String(DEFAULT_STALE_DAYS)}
+            onChange={(e) => onStaleChange(staleDaysInput(e.target.value))}
+            aria-label={`Dias até o negócio ficar parado em ${stage.name}`}
+            className="h-7 w-12 rounded-md border border-border bg-card px-1.5 text-right text-xs tabular-nums text-foreground outline-none focus:border-primary"
+          />
+          <span>dias</span>
+        </label>
+      ) : null}
       <Button
         variant="ghost"
         size="icon-xs"

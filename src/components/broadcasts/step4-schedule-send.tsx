@@ -50,6 +50,7 @@ export function Step4ScheduleSend({
   const [showConfirm, setShowConfirm] = useState(false);
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
   const [loadingReach, setLoadingReach] = useState(true);
+  const [costLine, setCostLine] = useState<string | null>(null);
 
   useEffect(() => {
     async function calculateReach() {
@@ -82,6 +83,35 @@ export function Step4ScheduleSend({
 
     calculateReach();
   }, [audience]);
+
+  // What it would cost (Custos, B2). Admin-only on the server: for
+  // anyone else, or with nothing to go by, there is simply no line.
+  useEffect(() => {
+    const category = (template.category ?? '').toLowerCase();
+    if (loadingReach || estimatedReach <= 0 || !category) {
+      setCostLine(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetch(`/api/custos/estimativa?categoria=${encodeURIComponent(category)}&quantidade=${estimatedReach}`, {
+      signal: ctrl.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((e: { totalBrl: number | null; total: number | null; currency: string | null; basis: string | null } | null) => {
+        if (!e || e.total === null) return setCostLine(null);
+        const value =
+          e.totalBrl !== null
+            ? e.totalBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+            : e.total.toLocaleString('pt-BR', { style: 'currency', currency: e.currency ?? 'USD' });
+        const word = category === 'utility' ? 'Utilidade' : category === 'authentication' ? 'Autenticação' : 'Marketing';
+        setCostLine(
+          `${estimatedReach.toLocaleString('pt-BR')} pessoas × ${word} ≈ ${value}` +
+            (e.basis === 'historico' ? ' (média dos últimos 30 dias)' : ' (tabela de preços)'),
+        );
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [template.category, estimatedReach, loadingReach]);
 
   const audienceLabel =
     audience.type === 'all'
@@ -139,9 +169,15 @@ export function Step4ScheduleSend({
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Idioma</p>
-            <p className="text-foreground">{template.language ?? 'en_US'}</p>
+            <p className="text-foreground">{template.language ?? 'pt_BR'}</p>
           </div>
         </div>
+        {costLine && (
+          <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+            Custo estimado: <span className="font-medium text-foreground">{costLine}</span>. Cobrado pela Meta só
+            para quem receber.
+          </p>
+        )}
       </div>
 
       {/* Processing overlay */}

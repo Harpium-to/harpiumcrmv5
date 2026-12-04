@@ -170,6 +170,8 @@ export interface ContactNote {
   user_id: string;
   note_text: string;
   created_at: string;
+  /** Colleagues named with @ (095); each got a notification. */
+  mentions?: string[];
 }
 
 /** A to-do about a contact, for a person (migration 060). */
@@ -184,6 +186,10 @@ export interface ContactTask {
   /** Who it is for — the person reminded when it comes due. */
   assigned_to: string | null;
   created_at: string;
+  /** The deal it moves forward (095). */
+  deal_id?: string | null;
+  /** The conversation it came from (095), e.g. "Lembrar amanhã". */
+  conversation_id?: string | null;
 }
 
 /**
@@ -429,7 +435,14 @@ export type NotificationType =
   /** Radar: new alerts, or the week's digest (080). */
   | 'radar'
   /** An automation's "avisar alguém" step, or a suggestion (093). */
-  | 'automacao';
+  | 'automacao'
+  /** Custos: the month's budget at 80% / 100%, or Meta moved a template
+   *  to another category (094). */
+  | 'custos'
+  /** A conversation this person snoozed came back (095). */
+  | 'snooze_ended'
+  /** A colleague named this person in an internal note (095). */
+  | 'mention';
 
 export interface Notification {
   id: string;
@@ -468,6 +481,11 @@ export interface Message {
   content_type: ContentType;
   content_text?: string;
   media_url?: string;
+  /** A received audio as text (095). Absent before the migration. */
+  transcript?: string | null;
+  /** When it was tried; with no transcript, it failed (095). */
+  transcript_at?: string | null;
+  transcript_error?: string | null;
   template_name?: string;
   message_id?: string;
   status: MessageStatus;
@@ -591,6 +609,8 @@ export interface PipelineStage {
   position: number;
   color: string;
   created_at: string;
+  /** Days a deal may sit here before it reads as stuck (095); null: 7. */
+  stale_after_days?: number | null;
 }
 
 export type DealStatus = 'open' | 'won' | 'lost';
@@ -622,6 +642,10 @@ export interface Deal {
   win_probability?: number | null;
   /** 'historico': enough closed deals to trust it; 'fraca': not yet. */
   win_probability_basis?: 'historico' | 'fraca' | null;
+  /** When it entered its current stage (093). */
+  stage_changed_at?: string | null;
+  /** Why it was lost (095), asked when it is marked lost. */
+  lost_reason?: string | null;
 }
 
 export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';

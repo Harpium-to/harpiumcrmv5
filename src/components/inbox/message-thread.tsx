@@ -22,14 +22,19 @@ import {
   UserPlus,
   Hand,
   ArrowRightLeft,
+  StickyNote,
+  Search,
   Clock,
   ArrowLeft,
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
+  ChevronUp,
+  Loader2,
 } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
 import { sessionWindow, type WindowRule } from "@/lib/inbox/session-window";
+import { MESSAGE_PAGE, MESSAGE_PAGES_FOR_CUSTOMER, pageWasFull, prependOlder } from "@/lib/inbox/paginas";
 import { ptBR } from "date-fns/locale";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +60,19 @@ import { AiPendingReply } from "./ai-pending-reply";
 import { ContactTagChips } from "./contact-tag-chips";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
+import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
+import { ConversationStateMenu } from "@/components/inbox/conversation-state-menu";
+import { ScheduledStrip } from "@/components/inbox/scheduled-strip";
+import {
+  announceNotesChanged,
+  mentionName,
+  noteSegments,
+  NOTES_CHANGED_EVENT,
+} from "@/lib/inbox/notas";
+import { inboxKey, OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
+import { ATTACH_FILE_EVENT } from "@/lib/inbox/arquivos";
+import { ThreadSearch } from "./thread-search";
+import { useCan } from "@/hooks/use-can";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -77,7 +95,11 @@ interface MessageThreadProps {
   conversation: Conversation | null;
   contact: Contact | null;
   messages: Message[];
-  onMessagesLoaded: (messages: Message[]) => void;
+  /** The conversation's newest page. `resync`: the same conversation
+   *  read again — keep what was opened further back (C8). */
+  onMessagesLoaded: (messages: Message[], opts?: { resync: boolean }) => void;
+  /** An older page (oldest first), to go before the ones on screen (C8). */
+  onOlderMessagesLoaded?: (older: Message[]) => void;
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
@@ -140,15 +162,31 @@ function formatDateSeparator(dateStr: string, t: ReturnType<typeof useTranslatio
   return format(date, "d 'de' MMMM 'de' yyyy", { locale: ptBR });
 }
 
-/** A message, or a line of the conversation's history (who passed it to whom). */
+/** An internal note (C2): a contact note, shown among the messages. */
+interface ThreadNote {
+  id: string;
+  user_id: string | null;
+  note_text: string;
+  created_at: string;
+}
+
+/** A message, a line of the conversation's history (who passed it to
+ *  whom), or an internal note. */
 type ThreadItem =
   | { kind: "message"; at: string; message: Message }
-  | { kind: "transfer"; at: string; event: TransferEvent };
+  | { kind: "transfer"; at: string; event: TransferEvent }
+  | { kind: "note"; at: string; note: ThreadNote };
 
-function groupItemsByDate(messages: Message[], transfers: TransferEvent[]) {
+function groupItemsByDate(messages: Message[], transfers: TransferEvent[], notes: ThreadNote[] = []) {
+  // Notes older than the first loaded message belong to a past the
+  // thread does not show; they stay in the contact's notes.
+  const first = messages[0]?.created_at ?? null;
   const items: ThreadItem[] = [
     ...messages.map((message) => ({ kind: "message" as const, at: message.created_at, message })),
     ...transfers.map((event) => ({ kind: "transfer" as const, at: event.created_at, event })),
+    ...notes
+      .filter((note) => !first || note.created_at >= first)
+      .map((note) => ({ kind: "note" as const, at: note.created_at, note })),
   ];
   // Stable for equal timestamps: messages keep their own order.
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -190,6 +228,7 @@ export function MessageThread({
   contact,
   messages,
   onMessagesLoaded,
+  onOlderMessagesLoaded,
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
@@ -220,6 +259,8 @@ export function MessageThread({
   const { teams } = useTeams();
   const [transferOpen, setTransferOpen] = useState(false);
   const [transfers, setTransfers] = useState<TransferEvent[]>([]);
+  const [notes, setNotes] = useState<ThreadNote[]>([]);
+  const [notesKey, setNotesKey] = useState(0);
   const [reactions, setReactions] = useState<MessageReaction[]>([]);
   // Purely visual spin state for the manual-refresh button. The actual
   // refetch is fire-and-forget through `onRefresh` (which bumps the
@@ -273,6 +314,90 @@ export function MessageThread({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transferKey]);
+
+  // Internal notes (C2): the contact's notes, among the messages. Live:
+  // a colleague's note shows here as it is saved, and the contact panel
+  // and this list tell each other when one is added.
+  const notesContactId = contact?.id ?? null;
+  useEffect(() => {
+    if (!notesContactId) return;
+    const onChange = (e: Event) => {
+      if ((e as CustomEvent<{ contactId?: string }>).detail?.contactId === notesContactId) {
+        setNotesKey((k) => k + 1);
+      }
+    };
+    window.addEventListener(NOTES_CHANGED_EVENT, onChange);
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`thread-notes-${notesContactId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "contact_notes", filter: `contact_id=eq.${notesContactId}` },
+        (payload) => {
+          const row = payload.new as ThreadNote;
+          if (!row?.id) return;
+          setNotes((prev) => (prev.some((n) => n.id === row.id) ? prev : [...prev, row]));
+        },
+      )
+      .subscribe();
+    return () => {
+      window.removeEventListener(NOTES_CHANGED_EVENT, onChange);
+      void supabase.removeChannel(channel);
+    };
+  }, [notesContactId]);
+
+  useEffect(() => {
+    if (!notesContactId) return;
+    let cancelled = false;
+    void createClient()
+      .from("contact_notes")
+      .select("id, user_id, note_text, created_at")
+      .eq("contact_id", notesContactId)
+      .order("created_at", { ascending: false })
+      .limit(100)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setNotes(error ? [] : ((data ?? []) as ThreadNote[]).reverse());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notesContactId, notesKey, resyncToken]);
+
+  const { accountId } = useAuth();
+  const handleSaveNote = useCallback(
+    async (text: string, mentions: string[]): Promise<boolean> => {
+      if (!contact || !user || !accountId) return false;
+      const db = createClient();
+      const row: Record<string, unknown> = {
+        account_id: accountId,
+        contact_id: contact.id,
+        user_id: user.id,
+        note_text: text,
+      };
+      let res = await db
+        .from("contact_notes")
+        .insert(mentions.length > 0 ? { ...row, mentions } : row)
+        .select("id, user_id, note_text, created_at")
+        .single();
+      // Before 095 there is no `mentions`: the note still goes, unannounced.
+      if (res.error && mentions.length > 0) {
+        res = await db.from("contact_notes").insert(row).select("id, user_id, note_text, created_at").single();
+      }
+      if (res.error || !res.data) {
+        toast.error("Não consegui salvar a nota.");
+        return false;
+      }
+      const saved = res.data as ThreadNote;
+      setNotes((prev) => (prev.some((n) => n.id === saved.id) ? prev : [...prev, saved]));
+      announceNotesChanged(contact.id);
+      if (mentions.length > 0) {
+        toast.success("Nota salva. Avisei quem você chamou.");
+      }
+      return true;
+    },
+    [contact, user, accountId],
+  );
 
   // 24-hour session timer
   // Meta's rule only (lib/inbox/session-window.ts): on the QR-code path
@@ -332,9 +457,28 @@ export function MessageThread({
   // during render (React 19 refs rule); consumers only read `.current`
   // inside the async fetch completion, which runs after the render.
   const onMessagesLoadedRef = useRef(onMessagesLoaded);
+  const onOlderLoadedRef = useRef(onOlderMessagesLoaded);
   useEffect(() => {
     onMessagesLoadedRef.current = onMessagesLoaded;
+    onOlderLoadedRef.current = onOlderMessagesLoaded;
   });
+
+  // Pages of the conversation (C8): it opens on the newest messages and
+  // "Ver mensagens anteriores" brings the ones before. The refs are what
+  // the loaders read (they run in loops, ahead of the next render).
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const hasOlderRef = useRef(false);
+  const oldestAtRef = useRef<string | null>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const loadedForRef = useRef<string | null>(null);
+  const activeConvRef = useRef<string | null>(null);
+  // Distance from the bottom to keep when older messages go on top.
+  const keepFromBottomRef = useRef<number | null>(null);
+  const markHasOlder = useCallback((value: boolean) => {
+    hasOlderRef.current = value;
+    setHasOlder(value);
+  }, []);
 
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
@@ -351,22 +495,57 @@ export function MessageThread({
 
     (async () => {
       setLoading(true);
+      activeConvRef.current = conversationId;
+      const again = loadedForRef.current === conversationId;
 
-      const { data, error } = await supabase
-        .from("messages")
-        .select("*")
-        .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
-
-      if (cancelled) return;
+      // The newest page; when it has nothing from the customer, a few
+      // more (the 24-hour window is counted from their last message).
+      let rows: Message[] = [];
+      let full = false;
+      let error: unknown = null;
+      for (let page = 0; page < MESSAGE_PAGES_FOR_CUSTOMER; page += 1) {
+        let query = supabase
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: false })
+          .limit(MESSAGE_PAGE);
+        // lte, not lt: messages written in the same instant (a reply
+        // split in parts) are not lost at a page's edge.
+        if (rows.length > 0) query = query.lte("created_at", rows[0].created_at);
+        const res = await query;
+        if (cancelled) return;
+        if (res.error) {
+          error = res.error;
+          break;
+        }
+        const older = ((res.data ?? []) as Message[]).reverse();
+        const before = rows.length;
+        rows = prependOlder(rows, older);
+        full = pageWasFull(older.length, MESSAGE_PAGE) && rows.length > before;
+        if (!full || rows.some((m) => m.sender_type === "customer")) break;
+      }
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        // Read again with a full page: there may be a gap behind it, so
+        // it starts over instead of keeping what was further back.
+        const resync = again && !full;
+        if (resync) {
+          for (const m of rows) seenIdsRef.current.add(m.id);
+          const first = rows[0]?.created_at ?? null;
+          if (first && (!oldestAtRef.current || first < oldestAtRef.current)) oldestAtRef.current = first;
+        } else {
+          seenIdsRef.current = new Set(rows.map((m) => m.id));
+          oldestAtRef.current = rows[0]?.created_at ?? null;
+          markHasOlder(full);
+        }
+        onMessagesLoadedRef.current(rows, { resync });
       }
 
       if (!cancelled) {
+        loadedForRef.current = conversationId;
         setLoadedFor(conversationId);
         setLoading(false);
       }
@@ -379,7 +558,42 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, markHasOlder]);
+
+  /** The page before the oldest on screen. Returns the ids it brought. */
+  const loadOlder = useCallback(async (): Promise<string[] | null> => {
+    const convId = activeConvRef.current;
+    const oldestAt = oldestAtRef.current;
+    if (!convId || !oldestAt || !hasOlderRef.current) return null;
+    setLoadingOlder(true);
+    try {
+      const { data, error } = await createClient()
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", convId)
+        .lte("created_at", oldestAt)
+        .order("created_at", { ascending: false })
+        .limit(MESSAGE_PAGE);
+      // Another conversation opened meanwhile: not for this one.
+      if (activeConvRef.current !== convId) return null;
+      if (error) {
+        toast.error("Não consegui carregar as mensagens anteriores.");
+        return null;
+      }
+      const older = ((data ?? []) as Message[]).reverse();
+      const fresh = older.filter((m) => !seenIdsRef.current.has(m.id));
+      if (!pageWasFull(older.length, MESSAGE_PAGE) || fresh.length === 0) markHasOlder(false);
+      if (fresh.length === 0) return null;
+      for (const m of fresh) seenIdsRef.current.add(m.id);
+      oldestAtRef.current = fresh[0].created_at;
+      const el = scrollRef.current;
+      keepFromBottomRef.current = el ? el.scrollHeight - el.scrollTop : null;
+      onOlderLoadedRef.current?.(fresh);
+      return fresh.map((m) => m.id);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [markHasOlder]);
 
   // Reactions fetch — pulls the current state from the DB. Kept separate
   // from the channel subscription below so a `resyncToken` bump just
@@ -511,12 +725,14 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages — or, when older ones went on
+  // top, stay where the person was reading.
   useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current;
-      el.scrollTop = el.scrollHeight;
-    }
+    const el = scrollRef.current;
+    if (!el) return;
+    const fromBottom = keepFromBottomRef.current;
+    keepFromBottomRef.current = null;
+    el.scrollTop = fromBottom !== null ? el.scrollHeight - fromBottom : el.scrollHeight;
   }, [messages]);
 
   const handleSend = useCallback(
@@ -931,6 +1147,76 @@ export function MessageThread({
     }
   }, [conversation, onAssignChange]);
 
+  // P pega, E encerra, N abre a nota interna (C2) — outside the boxes.
+  const canAct = useCan("send-messages");
+  // A file dragged over the conversation (C2).
+  const [dragging, setDragging] = useState(false);
+  // "Buscar nesta conversa" (C2): open for one conversation at a time,
+  // so moving to another closes it without an effect.
+  const [searchFor, setSearchFor] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
+  const jumpToMessage = useCallback(async (messageId: string) => {
+    let el = document.getElementById(`msg-${messageId}`);
+    // Further back than what is open: bring the pages before until it
+    // comes (C8), then wait for it to be drawn.
+    for (let page = 0; !el && page < 20; page += 1) {
+      const ids = await loadOlder();
+      if (!ids) break;
+      if (!ids.includes(messageId)) continue;
+      for (let frame = 0; !el && frame < 60; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        el = document.getElementById(`msg-${messageId}`);
+      }
+    }
+    if (!el) {
+      toast.message("Não encontrei essa mensagem nesta conversa.");
+      return;
+    }
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    setHighlightId(messageId);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightId(null), 2200);
+  }, [loadOlder]);
+  const keyActions = useRef({ handleClaim, handleStatusChange, conversation, userId: user?.id, canAct });
+  useEffect(() => {
+    keyActions.current = { handleClaim, handleStatusChange, conversation, userId: user?.id, canAct };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = inboxKey(e, e.target as HTMLElement | null);
+      const { handleClaim: claim, handleStatusChange: setStatus, conversation: conv, userId, canAct: can } =
+        keyActions.current;
+      if (!action || !conv || !can) return;
+      if (action === "take") {
+        e.preventDefault();
+        if (conv.assigned_agent_id === userId) toast.message("Esta conversa já é sua.");
+        else if (conv.assigned_agent_id) toast.message("Ela é de outra pessoa: use Transferir.");
+        else void claim();
+      } else if (action === "close") {
+        e.preventDefault();
+        if (conv.status === "closed") return;
+        const before = conv.status;
+        void setStatus("closed").then(() =>
+          toast.success("Conversa encerrada", {
+            action: { label: "Desfazer", onClick: () => void setStatus(before) },
+          }),
+        );
+      } else if (action === "note") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(OPEN_NOTE_EVENT));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Empty state — same WhatsApp-style doodle background as the active
   // thread below, so swapping between empty/selected doesn't change the
   // pattern under the user's eye.
@@ -951,7 +1237,8 @@ export function MessageThread({
   }
 
   const displayName = contact.name || contact.phone;
-  const messageGroups = groupItemsByDate(messages, transfers);
+  const messageGroups = groupItemsByDate(messages, transfers, notes);
+  const memberNames = members.map((m) => mentionName(m)).filter(Boolean);
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
   );
@@ -976,7 +1263,33 @@ export function MessageThread({
     // clipped and the hover toolbar overlaps the Tags panel. Letting the
     // root shrink lets the bubbles' break-words / max-w caps apply.
     // Issue #257.
-    <div className={cn("flex min-w-0 flex-1 flex-col", DOODLE_BG_CLASSES)}>
+    <div
+      className={cn("relative flex min-w-0 flex-1 flex-col", DOODLE_BG_CLASSES)}
+      onDragEnter={(e) => {
+        if (canAct && e.dataTransfer.types.includes("Files")) setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file && canAct) window.dispatchEvent(new CustomEvent(ATTACH_FILE_EVENT, { detail: { file } }));
+      }}
+    >
+      {/* A file dragged over the conversation (C2): drop to attach. */}
+      {dragging ? (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px]">
+          <span className="rounded-full bg-card px-4 py-2 text-sm font-medium text-primary shadow">
+            Solte para anexar à conversa
+          </span>
+        </div>
+      ) : null}
       {/* Header — solid card surface sits on top of the doodle so the
           name/avatar/dropdowns stay legible. */}
       <div className="flex items-center justify-between gap-2 border-b border-border bg-card px-3 py-3 sm:px-4">
@@ -1078,6 +1391,32 @@ export function MessageThread({
             </button>
           )}
 
+          {/* "Lembrar amanhã" (C1): a task for tomorrow at 9:00,
+              tied to this conversation. */}
+          <RemindTomorrowButton
+            contactId={contact.id}
+            contactName={contact.name ?? contact.phone ?? null}
+            conversationId={conversation.id}
+          />
+
+          {/* Buscar nesta conversa (C2). */}
+          <button
+            type="button"
+            onClick={() => setSearchFor(searchFor === conversation.id ? null : conversation.id)}
+            aria-label="Buscar nesta conversa"
+            title="Buscar nesta conversa"
+            aria-pressed={searchFor === conversation.id}
+            className={cn(
+              "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground",
+              searchFor === conversation.id ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+
+          {/* Fixar, marcar como não lida, adiar (C2) — only for me. */}
+          <ConversationStateMenu conversationId={conversation.id} />
+
           {/* Status dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(
@@ -1158,6 +1497,15 @@ export function MessageThread({
         </div>
       </div>
 
+      {searchFor === conversation.id ? (
+        <ThreadSearch
+          key={conversation.id}
+          conversationId={conversation.id}
+          onPick={(id) => void jumpToMessage(id)}
+          onClose={() => setSearchFor(null)}
+        />
+      ) : null}
+
       {contextSlot}
 
       {/* Messages Area */}
@@ -1175,6 +1523,19 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlder ? (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm hover:text-foreground disabled:opacity-60"
+                >
+                  {loadingOlder ? <Loader2 className="h-3 w-3 animate-spin" /> : <ChevronUp className="h-3 w-3" />}
+                  {loadingOlder ? "Carregando…" : "Ver mensagens anteriores"}
+                </button>
+              </div>
+            ) : null}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}
@@ -1186,6 +1547,33 @@ export function MessageThread({
                 {/* Messages, and the history lines between them */}
                 <div className="space-y-2">
                   {group.items.map((item) => {
+                    if (item.kind === "note") {
+                      const author = item.note.user_id ? nameOf(item.note.user_id) : null;
+                      return (
+                        <div key={`n-${item.note.id}`} className="flex justify-end pl-10">
+                          <div className="max-w-[85%] rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-2 text-amber-950 shadow-sm dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-50 sm:max-w-[70%]">
+                            <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                              <StickyNote className="h-3 w-3 shrink-0" />
+                              <span className="truncate">Nota interna · {author ?? "Equipe"}</span>
+                              <span className="ml-auto shrink-0 pl-2 font-normal opacity-70">
+                                {format(new Date(item.at), "HH:mm")}
+                              </span>
+                            </div>
+                            <p className="whitespace-pre-wrap break-words text-sm">
+                              {noteSegments(item.note.note_text, memberNames).map((seg, i) =>
+                                seg.mention ? (
+                                  <span key={i} className="font-semibold text-amber-700 dark:text-amber-300">
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <span key={i}>{seg.text}</span>
+                                ),
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }
                     if (item.kind === "transfer") {
                       return (
                         <div key={`t-${item.event.id}`} className="flex justify-center px-6">
@@ -1227,8 +1615,15 @@ export function MessageThread({
                       void postReaction(msg.id, next);
                     };
                     return (
-                      <MessageActions
+                      <div
                         key={msg.id}
+                        id={`msg-${msg.id}`}
+                        className={cn(
+                          "scroll-mt-24 rounded-xl transition-colors duration-700",
+                          highlightId === msg.id && "bg-amber-300/30 ring-2 ring-amber-400/60",
+                        )}
+                      >
+                      <MessageActions
                         message={msg}
                         onReply={() => handleStartReply(msg)}
                         onReact={(emoji) => {
@@ -1243,6 +1638,7 @@ export function MessageThread({
                           onToggleReaction={handlePillToggle}
                         />
                       </MessageActions>
+                      </div>
                     );
                   })}
                 </div>
@@ -1280,6 +1676,9 @@ export function MessageThread({
         }}
       />
 
+      {/* What is scheduled to go and has not gone yet (C2). */}
+      <ScheduledStrip contactId={contact.id} />
+
       {/* Composer */}
       <MessageComposer
         conversationId={conversation.id}
@@ -1291,6 +1690,7 @@ export function MessageThread({
         replyTo={replyTo}
         onClearReply={() => setReplyTo(null)}
         quickReplyContact={conversation.contact}
+        onSaveNote={handleSaveNote}
       />
 
       <TemplatePicker

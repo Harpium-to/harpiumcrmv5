@@ -97,3 +97,27 @@ describe("agents sections", () => {
     }
   });
 });
+
+describe('sectionsFor', () => {
+  it('shows the Custos tab to owner and admin only, and no track to the rest', async () => {
+    const { sectionsFor } = await import('./nav')
+    expect(sectionsFor('/relatorios', 'admin')?.map((s) => s.value)).toEqual(['overview', 'custos'])
+    expect(sectionsFor('/relatorios', 'owner')?.map((s) => s.value)).toEqual(['overview', 'custos'])
+    expect(sectionsFor('/relatorios', 'agent')).toBeUndefined()
+    expect(sectionsFor('/relatorios', null)).toBeUndefined()
+    expect(sectionsFor('/agents', 'viewer')?.length).toBe(7)
+    expect(sectionsFor('/inbox', 'owner')).toBeUndefined()
+  })
+})
+
+describe('defaultSectionFor', () => {
+  it('opens the Painel on the day for the team and on the numbers for owner and admin', async () => {
+    const { defaultSectionFor, sectionsFor } = await import('./nav')
+    expect(sectionsFor('/dashboard', 'agent')?.map((s) => s.value)).toEqual(['meu-dia', 'tarefas', 'overview'])
+    expect(defaultSectionFor('/dashboard', 'agent')).toBe('meu-dia')
+    expect(defaultSectionFor('/dashboard', 'viewer')).toBe('meu-dia')
+    expect(defaultSectionFor('/dashboard', 'owner')).toBe('overview')
+    expect(defaultSectionFor('/dashboard', 'admin')).toBe('overview')
+    expect(defaultSectionFor('/relatorios', 'owner')).toBe('overview')
+  })
+})

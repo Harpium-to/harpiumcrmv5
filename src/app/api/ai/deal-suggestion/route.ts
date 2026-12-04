@@ -134,7 +134,7 @@ export async function POST(request: Request) {
       void logAiUsage(supabaseAdmin(), {
         accountId,
         conversationId,
-        mode: 'draft',
+        source: 'deal_suggestion',
         provider: config.provider,
         model: config.model,
         usage,

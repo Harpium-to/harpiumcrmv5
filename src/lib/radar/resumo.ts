@@ -313,7 +313,7 @@ export async function resumoStep(ctx: DailyContext): Promise<Partial<RadarState>
       void logAiUsage(admin, {
         accountId,
         conversationId: null,
-        mode: 'draft',
+        source: 'radar',
         provider: config.provider,
         model: config.model,
         usage: generated.usage,

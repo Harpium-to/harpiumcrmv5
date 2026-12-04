@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, CalendarPlus } from 'lucide-react';
 
@@ -21,6 +21,7 @@ import type { AgendaEvent } from '@/types';
 
 import type { PickedContact } from './contact-picker';
 import { EventDialog, type EventSeed } from './event-dialog';
+import { PROXIMA_ACAO_EVENT, type ProximaAcaoDetail } from '@/lib/contexto/proxima-acao';
 import { FreeSlotsDialog } from './free-slots-dialog';
 
 /** Past appointments shown under the coming ones — the recent past, not an archive. */
@@ -102,6 +103,21 @@ export function ContactAppointmentsView({
   // Read once: "coming" must not flip while the list is on screen.
   const [now] = useState(() => new Date());
 
+  // "Marcar horário" in the conversation's next action (C7) opens the
+  // same free-slots dialog as the button below.
+  const canOpenSlots = useRef(false);
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const detail = (e as CustomEvent<ProximaAcaoDetail>).detail;
+      if (!detail || detail.acao !== 'horario' || detail.contactId !== contact.id || detail.handled) return;
+      if (!canOpenSlots.current) return;
+      detail.handled = true;
+      setSlotsOpen(true);
+    };
+    window.addEventListener(PROXIMA_ACAO_EVENT, onAsk);
+    return () => window.removeEventListener(PROXIMA_ACAO_EVENT, onAsk);
+  }, [contact.id]);
+
   const reloadEvents = useCallback(async () => {
     setEvents(await store.loadContactEvents(contact.id));
   }, [contact.id, store]);
@@ -122,6 +138,9 @@ export function ContactAppointmentsView({
 
   const calendars = useMemo(() => (data?.status === 'ready' ? data.calendars : []), [data]);
   const activeCalendars = useMemo(() => calendars.filter((c) => c.is_active), [calendars]);
+  useEffect(() => {
+    canOpenSlots.current = canBook && activeCalendars.length > 0;
+  });
   const hoursByCalendar = useMemo(() => {
     const map: Record<string, HoursRow[]> = {};
     if (data?.status === 'ready') {

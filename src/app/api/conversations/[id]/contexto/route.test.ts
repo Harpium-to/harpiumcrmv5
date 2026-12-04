@@ -16,7 +16,7 @@ let aiRow: { is_active: boolean; api_key: string | null } | null
 let config: Record<string, unknown> | null
 let estado: { situacao: string; dados: string; contexto: unknown; ler: boolean }
 let reads: number
-let logged: { mode: string }[]
+let logged: { source: string }[]
 
 const supabase = {
   from: (table: string) => ({
@@ -49,7 +49,7 @@ vi.mock('@/lib/auth/account', () => {
 vi.mock('@/lib/ai/admin-client', () => ({ supabaseAdmin: () => ({ admin: true }) }))
 vi.mock('@/lib/ai/config', () => ({ loadAiConfig: vi.fn(async () => config) }))
 vi.mock('@/lib/ai/usage', () => ({
-  logAiUsage: vi.fn(async (_db: unknown, args: { mode: string }) => {
+  logAiUsage: vi.fn(async (_db: unknown, args: { source: string }) => {
     logged.push(args)
   }),
 }))
@@ -156,7 +156,7 @@ describe('POST', () => {
       etiqueta_sugerida: null,
     })
     expect(reads).toBe(1)
-    expect(logged.map((l) => l.mode)).toEqual(['context'])
+    expect(logged.map((l) => l.source)).toEqual(['context'])
   })
 
   it('does not pay again when nothing changed — unless "Atualizar"', async () => {

@@ -27,6 +27,7 @@ export type PlatformAuditAction =
   | 'api_list_tasks'
   | 'api_list_agenda'
   | 'api_view_news'
+  | 'api_view_costs'
   | 'api_register_webhook';
 
 export const AUDIT_THROTTLE_MS = 30 * 60_000;
@@ -36,6 +37,7 @@ const THROTTLED: ReadonlySet<PlatformAuditAction> = new Set([
   'api_view_summary',
   'api_view_funnel',
   'api_view_news',
+  'api_view_costs',
 ]);
 
 export async function logPlatformAccess(
