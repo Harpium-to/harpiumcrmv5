@@ -82,6 +82,7 @@ export function toolJson(value: unknown, max = 12_000): string {
 export const LINKS = {
   contact: (id: string) => `/contacts?contact=${id}`,
   conversation: (id: string) => `/inbox?c=${id}`,
+  automations: () => '/automations',
   automation: (id: string) => `/automations/${id}/edit`,
   automationLogs: (id: string) => `/automations/${id}/logs`,
   flow: (id: string) => `/flows/${id}`,

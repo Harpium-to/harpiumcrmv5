@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -12,6 +12,9 @@ import { PipelineBoard } from "@/components/pipelines/pipeline-board";
 import { PipelineSettings } from "@/components/pipelines/pipeline-settings";
 import { DealForm } from "@/components/pipelines/deal-form";
 import { PipelineAnalytics } from "@/components/pipelines/pipeline-analytics";
+import { FunilFilters } from "@/components/pipelines/funil-filters";
+import { useFunilExtras } from "@/hooks/use-funil-extras";
+import { matchesBoardFilters, type OwnerFilter } from "@/lib/funil/cartao";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { GitBranch, Plus, ChevronDown, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { useCan } from "@/hooks/use-can";
+import { useNovo } from "@/hooks/use-novo";
 import { useAuth } from "@/hooks/use-auth";
 import { GatedButton } from "@/components/ui/gated-button";
 import { useTranslations } from "next-intl";
@@ -46,7 +50,7 @@ export default function PipelinesPage() {
   const supabase = createClient();
   const canEditSettings = useCan("edit-settings");
   const canCreateDeals = useCan("send-messages");
-  const { accountId } = useAuth();
+  const { accountId, profile } = useAuth();
 
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>("");
@@ -65,6 +69,12 @@ export default function PipelinesPage() {
   const [dealFormOpen, setDealFormOpen] = useState(false);
   const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
   const [defaultStageId, setDefaultStageId] = useState<string>("");
+
+  // Filters (C5): whose deals, and the contact's tags.
+  const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>("all");
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  // Conversation, next task and tags of each deal on the board (C5).
+  const [extrasKey, setExtrasKey] = useState(0);
 
   // Guard against double-seeding (React StrictMode double-effect in dev).
   const seedAttempted = useRef(false);
@@ -237,9 +247,12 @@ export default function PipelinesPage() {
 
   const handleDealMoved = useCallback(
     async (dealId: string, newStageId: string) => {
-      // Optimistic update — board already animated; just persist.
+      // Optimistic update — board already animated; just persist. The
+      // database stamps the stage change (093); "há N dias" starts over.
       setDeals((prev) =>
-        prev.map((d) => (d.id === dealId ? { ...d, stage_id: newStageId } : d)),
+        prev.map((d) =>
+          d.id === dealId ? { ...d, stage_id: newStageId, stage_changed_at: new Date().toISOString() } : d,
+        ),
       );
       const { error } = await supabase
         .from("deals")
@@ -261,6 +274,9 @@ export default function PipelinesPage() {
     },
     [stages],
   );
+
+  // "Novo › Negócio" in the top bar (C4), once the funnel's stages are in.
+  useNovo("negocio", () => handleAddDeal(), canCreateDeals && !!selectedPipelineId && stages.length > 0);
 
   const handleEditDeal = useCallback((deal: Deal) => {
     setEditingDeal(deal);
@@ -326,6 +342,20 @@ export default function PipelinesPage() {
   }
 
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId);
+
+  const extras = useFunilExtras(deals, extrasKey);
+  const myProfileId = (profile?.id as string | undefined) ?? null;
+  const shownDeals = useMemo(
+    () =>
+      deals.filter((d) =>
+        matchesBoardFilters(
+          d,
+          { owner: ownerFilter, tagIds: tagFilter },
+          { myProfileId, tagsByContact: extras.tagsByContact },
+        ),
+      ),
+    [deals, ownerFilter, tagFilter, myProfileId, extras.tagsByContact],
+  );
 
   if (loading) {
     return (
@@ -442,13 +472,23 @@ export default function PipelinesPage() {
         </div>
       ) : (
         <>
-          <PipelineAnalytics stages={stages} deals={deals} />
+          <FunilFilters
+            deals={deals}
+            owner={ownerFilter}
+            onOwner={setOwnerFilter}
+            tagIds={tagFilter}
+            onTagIds={setTagFilter}
+            tagsByContact={extras.tagsByContact}
+            myProfileId={myProfileId}
+          />
+          <PipelineAnalytics stages={stages} deals={shownDeals} />
           <PipelineBoard
             stages={stages}
-            deals={deals}
+            deals={shownDeals}
             onDealMoved={handleDealMoved}
             onAddDeal={handleAddDeal}
             onEditDeal={handleEditDeal}
+            extras={extras}
           />
         </>
       )}
@@ -517,7 +557,10 @@ export default function PipelinesPage() {
         pipelineId={selectedPipelineId}
         stages={stages}
         defaultStageId={defaultStageId}
-        onSaved={refreshDeals}
+        onSaved={() => {
+          void refreshDeals();
+          setExtrasKey((k) => k + 1);
+        }}
       />
     </div>
   );

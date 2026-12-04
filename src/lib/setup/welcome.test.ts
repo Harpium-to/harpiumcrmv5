@@ -227,15 +227,23 @@ describe('buildPreset', () => {
     })
   })
 
-  it('adds the follow-up reminder only when ticked, and only once', () => {
+  it('adds the follow-up only when ticked, and only once', () => {
     expect(buildPreset(source(), answers({ wants: [] }), null, NEW_CRM).extras).toEqual([])
     const p = buildPreset(source(), answers({ wants: ['follow_up'] }), null, NEW_CRM)
     expect(p.extras.map((e) => e.key)).toEqual(['follow_up'])
+    // "Cliente sem responder", not "a day after every message".
+    expect(p.extras[0].trigger_type).toBe('customer_silent')
     const again = buildPreset(source(), answers({ wants: ['follow_up'] }), null, {
+      ...NEW_CRM,
+      automations: [{ name: 'Follow-up em 3 toques', trigger: 'customer_silent' }],
+    })
+    expect(again.extras).toEqual([])
+    // A CRM with the old reminder gets the swap offered, not a second one.
+    const old = buildPreset(source(), answers({ wants: ['follow_up'] }), null, {
       ...NEW_CRM,
       automations: [{ name: 'Lembrete de retorno', trigger: 'new_message_received' }],
     })
-    expect(again.extras).toEqual([])
+    expect(old.extras).toEqual([])
   })
 
   describe('agenda', () => {
@@ -298,7 +306,8 @@ describe('buildPreset', () => {
   describe('the AI warning', () => {
     it.each([
       [['ia', 'out_of_office'], true],
-      [['ia', 'follow_up'], true],
+      // The follow-up writes to customers who went quiet: the AI keeps going.
+      [['ia', 'follow_up'], false],
       // The greeting answers the first message only: the AI keeps going.
       [['ia', 'welcome'], false],
       [['ia'], false],

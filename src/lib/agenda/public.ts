@@ -40,9 +40,15 @@ export interface PublicCalendar {
   /** Who system-created contacts are attributed to (contacts.user_id). */
   ownerUserId: string
   name: string
+  /** "#rrggbb": the circle behind the initials when there is no picture. */
+  color: string
+  /** The professional's picture (091); null: their initials. */
+  avatarUrl: string | null
   slotMinutes: number
   /** Where free times start (089); null: one after the other. */
   stepMinutes: number | null
+  /** How many people at the same time (092); 1 before 092. */
+  capacity: number
   timezone: string
   autoConfirm: boolean
 }
@@ -57,24 +63,30 @@ export async function loadPublicCalendar(
     admin
       .from('calendars')
       .select(
-        `id, account_id, name, slot_minutes, timezone, public_auto_confirm${extra}, account:accounts(name, owner_user_id)`,
+        `id, account_id, name, color, slot_minutes, timezone, public_auto_confirm${extra}, account:accounts(name, owner_user_id)`,
       )
       .eq('public_token', token)
       .eq('public_enabled', true)
       .eq('is_active', true)
       .maybeSingle()
-  let { data, error } = await read(', start_step_minutes')
-  // Before migration 089 the column is not there: read without it.
-  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-    ;({ data, error } = await read(''))
-  }
+  // The richest read this database answers: with the spots (092) and
+  // the picture (091), then without the spots, then without the
+  // picture, then without 089's step.
+  const missingColumn = (e: { code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204')
+  let { data, error } = await read(', start_step_minutes, avatar_url, capacity')
+  if (missingColumn(error)) ({ data, error } = await read(', start_step_minutes, avatar_url'))
+  if (missingColumn(error)) ({ data, error } = await read(', start_step_minutes'))
+  if (missingColumn(error)) ({ data, error } = await read(''))
   if (error || !data) return null
   const row = data as unknown as {
     id: string
     account_id: string
     name: string
+    color?: string | null
+    avatar_url?: string | null
     slot_minutes: number
     start_step_minutes?: number | null
+    capacity?: number | null
     timezone: string
     public_auto_confirm: boolean
     account: { name: string | null; owner_user_id: string | null } | null
@@ -86,8 +98,11 @@ export async function loadPublicCalendar(
     accountName: row.account.name ?? '',
     ownerUserId: row.account.owner_user_id,
     name: row.name,
+    color: row.color ?? '#3b82f6',
+    avatarUrl: row.avatar_url ?? null,
     slotMinutes: row.slot_minutes,
     stepMinutes: row.start_step_minutes ?? null,
+    capacity: Math.max(1, row.capacity ?? 1),
     timezone: safeTimeZone(row.timezone),
     autoConfirm: row.public_auto_confirm,
   }
@@ -104,7 +119,7 @@ export async function publicSlots(
     admin.from('calendar_hours').select('weekday, starts, ends').eq('calendar_id', calendar.id),
     admin
       .from('calendar_events')
-      .select('starts_at, ends_at, status')
+      .select('starts_at, ends_at, status, kind')
       .eq('calendar_id', calendar.id)
       .lt('starts_at', until.toISOString())
       .gt('ends_at', now.toISOString()),
@@ -118,9 +133,10 @@ export async function publicSlots(
     stepMinutes: calendar.stepMinutes,
     timezone: calendar.timezone,
     busy: [
-      ...busyOf((events.data ?? []) as { starts_at: string; ends_at: string; status: string }[]),
+      ...busyOf((events.data ?? []) as { starts_at: string; ends_at: string; status: string; kind?: string }[]),
       ...(google.get(calendar.id) ?? []),
     ],
+    capacity: calendar.capacity,
     fromDay: dayKeyOf(now, calendar.timezone),
     days: PUBLIC_BOOKING_DAYS,
     now,
@@ -164,6 +180,8 @@ export type PublicBookingOutcome =
   | { status: 'booked' | 'pending'; eventId: string; start: Date }
   /** Not one of the free slots — taken a moment ago, or never offered. */
   | { status: 'unavailable' }
+  /** This person already has that time on this agenda (092). */
+  | { status: 'already' }
   /** This number already has as many coming up as the link allows. */
   | { status: 'limit' }
   | { status: 'failed' }
@@ -247,8 +265,11 @@ export async function bookPublic(
       .select('id')
       .single()
     if (error || !data) {
-      // The exclusion constraint: someone took it between the two reads.
-      if (error?.code === '23P01') return { status: 'unavailable' }
+      // The agenda's rule (067, 092): someone took the last spot between
+      // the two reads, or this person is already there at that time.
+      if (error?.code === '23P01') {
+        return { status: error.details === 'same_contact' ? 'already' : 'unavailable' }
+      }
       console.error('[agenda public] booking failed:', error)
       return { status: 'failed' }
     }

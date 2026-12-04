@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { BarChart3, Bot, IdCard, PencilLine, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
@@ -114,7 +115,10 @@ export function AiUsageCard() {
             </CardTitle>
             <CardDescription>
               Tokens gastos na sua chave do provedor pelos rascunhos e pela
-              resposta automática. Só contagens — nenhum conteúdo de mensagem fica guardado aqui.
+              resposta automática. Só contagens — nenhum conteúdo de mensagem fica guardado aqui.{' '}
+              <Link href="/relatorios?tab=custos" className="text-primary underline-offset-2 hover:underline">
+                Ver quanto custou em Relatórios › Custos
+              </Link>
             </CardDescription>
           </div>
           <Select

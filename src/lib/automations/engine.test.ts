@@ -463,12 +463,23 @@ describe("sequences (manual trigger)", () => {
     expect(await customerRepliedSinceStart(sequence({ stop_on_reply: true }), pending)).toBe(false);
   });
 
-  it("goes on when not set to stop, or for any other automation", async () => {
+  it("goes on when not set to stop", async () => {
     h.state.customerReplies = 1;
     expect(await customerRepliedSinceStart(sequence({}), pending)).toBe(false);
-    const other = { ...sequence({ stop_on_reply: true }), trigger_type: "new_message_received" } as Automation;
+    const other = { ...sequence({}), trigger_type: "new_message_received" } as Automation;
     expect(await customerRepliedSinceStart(other, pending)).toBe(false);
     expect(h.state.fromCalls).toEqual([]);
+  });
+
+  // A2.2: any automation may stop on reply, not only sequences.
+  it("stops any automation set to, and the follow-up by default", async () => {
+    h.state.customerReplies = 1;
+    const other = { ...sequence({ stop_on_reply: true }), trigger_type: "new_message_received" } as Automation;
+    expect(await customerRepliedSinceStart(other, pending)).toBe(true);
+    const followUp = { ...sequence({}), trigger_type: "customer_silent" } as Automation;
+    expect(await customerRepliedSinceStart(followUp, pending)).toBe(true);
+    const optedOut = { ...sequence({ stop_on_reply: false }), trigger_type: "customer_silent" } as Automation;
+    expect(await customerRepliedSinceStart(optedOut, pending)).toBe(false);
   });
 
   it("goes on when it can't tell when the run started", async () => {

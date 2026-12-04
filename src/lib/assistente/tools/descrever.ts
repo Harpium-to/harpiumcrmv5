@@ -14,6 +14,11 @@ export interface NameMaps {
   members?: Map<string, string>
   /** Setores (077), by id. */
   teams?: Map<string, string>
+  /** Stage id → its funnel's id (fills a missing pipeline_id). */
+  stagePipeline?: Map<string, string>
+  calendars?: Map<string, string>
+  /** Custom fields, by id. */
+  fields?: Map<string, string>
 }
 
 type Row = Record<string, unknown>
@@ -68,17 +73,82 @@ export function describeTrigger(type: string, config: Row, names: NameMaps): str
       return `Quando chegar um lead${parts.length ? ` ${parts.join(', ')}` : ' (de qualquer origem)'}`
     }
     case 'time_based':
-      return `Por horário (${String(config.schedule ?? '?')})`
+      return `Por horário (${String(config.schedule ?? '?')}) — gatilho desativado, nunca funcionou`
+    case 'customer_silent': {
+      const amount = Number(config.amount) || 0
+      const [one, many] = UNIT[String(config.unit)] ?? ['?', '?']
+      const parts: string[] = []
+      if (config.only_open !== false) parts.push('só em conversas abertas')
+      const tagIds = Array.isArray(config.tag_ids) ? (config.tag_ids as string[]) : []
+      if (tagIds.length) {
+        parts.push(`com a etiqueta ${tagIds.map((id) => quote(names.tags.get(id) ?? id, 30)).join(' ou ')}`)
+      }
+      const stageIds = Array.isArray(config.stage_ids) ? (config.stage_ids as string[]) : []
+      if (stageIds.length) {
+        parts.push(`com negócio aberto em ${stageIds.map((id) => names.stages.get(id) ?? 'etapa ?').join(' ou ')}`)
+      }
+      return `Quando o cliente ficar ${amount} ${amount === 1 ? one : many} sem responder à nossa última mensagem${parts.length ? ` (${parts.join(', ')})` : ''}`
+    }
+    case 'deal_stage_entered':
+      return `Quando um negócio entrar na etapa ${names.stages.get(String(config.stage_id)) ?? '?'}`
+    case 'deal_stuck': {
+      const amount = Number(config.amount) || 0
+      const [one, many] = UNIT[String(config.unit)] ?? ['?', '?']
+      return `Quando um negócio ficar ${amount} ${amount === 1 ? one : many} parado em ${names.stages.get(String(config.stage_id)) ?? 'etapa ?'}`
+    }
+    case 'deal_won':
+    case 'deal_lost': {
+      const what = type === 'deal_won' ? 'ganho' : 'perdido'
+      const pipeline = config.pipeline_id ? names.pipelines.get(String(config.pipeline_id)) : null
+      return `Quando um negócio for ${what}${pipeline ? ` no funil ${quote(pipeline, 40)}` : ''}`
+    }
+    case 'appointment_booked':
+    case 'appointment_no_show': {
+      const cal = config.calendar_id ? names.calendars?.get(String(config.calendar_id)) ?? 'escolhida' : null
+      const where = cal ? ` na agenda ${quote(cal, 40)}` : ''
+      return type === 'appointment_booked'
+        ? `Quando um horário for marcado${where}`
+        : `Quando o cliente faltar a um horário${where}`
+    }
+    case 'conversation_closed':
+      return 'Quando uma conversa for fechada (atendimento concluído)'
+    case 'date_reached': {
+      const days = Number(config.days) || 0
+      const when = days === 0 ? 'No dia' : days > 0 ? `${days} dia(s) depois` : `${-days} dia(s) antes`
+      if (config.source === 'contact_field') {
+        const field = names.fields?.get(String(config.field_id)) ?? 'escolhido'
+        return `${when} da data do campo ${quote(field, 40)}${config.yearly === true ? ', todo ano' : ''}`
+      }
+      return `${when} da venda (negócio ganho)`
+    }
     default:
       return triggerMeta(type).label
   }
 }
 
+/** How the run behaves: "Para se…", "Só no horário…". */
+export function describeRunOptions(type: string, config: Row): string[] {
+  const out: string[] = []
+  const stop = typeof config.stop_on_reply === 'boolean' ? config.stop_on_reply : type === 'customer_silent'
+  if (stop) out.push('Para sozinha se o cliente responder.')
+  const selfStarting = ['customer_silent', 'deal_stuck', 'date_reached'].includes(type)
+  const window = config.send_window === 'any' || config.send_window === 'business_hours'
+    ? config.send_window
+    : selfStarting
+      ? 'business_hours'
+      : 'any'
+  if (window === 'business_hours') out.push('Mensagens só no horário de atendimento.')
+  return out
+}
+
 export function describeStep(step: StepLike, names: NameMaps): string {
   const c = (step.step_config ?? {}) as Row
   switch (step.step_type) {
-    case 'send_message':
-      return `Enviar mensagem: ${quote(c.text)}`
+    case 'send_message': {
+      const fb = (c.fallback_template ?? null) as Row | null
+      const tail = fb?.template_name ? ` (fora da janela de 24h, o modelo ${quote(fb.template_name, 40)})` : ''
+      return `Enviar mensagem: ${quote(c.text)}${tail}`
+    }
     case 'send_buttons':
       return `Enviar mensagem com botões: ${quote(c.body ?? c.text)}`
     case 'send_list':
@@ -120,6 +190,12 @@ export function describeStep(step: StepLike, names: NameMaps): string {
           ? 'Se for dentro do horário de atendimento'
           : 'Se for fora do horário de atendimento'
       }
+      if (subject === 'customer_replied') {
+        return c.operand === 'no' ? 'Se o cliente não respondeu' : 'Se o cliente respondeu'
+      }
+      if (subject === 'team_replied') {
+        return c.operand === 'no' ? 'Se ninguém da equipe respondeu' : 'Se alguém da equipe respondeu'
+      }
       return `Se ${subject}`
     }
     case 'send_webhook':
@@ -128,6 +204,26 @@ export function describeStep(step: StepLike, names: NameMaps): string {
       return 'Fechar a conversa'
     case 'agent_handoff':
       return `Passar o contato ao agente de IA (${String(c.role ?? 'sdr')})`
+    case 'move_deal':
+      return `Mover o negócio para ${names.stages.get(String(c.stage_id)) ?? 'etapa ?'}`
+    case 'create_task': {
+      const who =
+        c.assignee === 'specific'
+          ? names.members?.get(String(c.user_id)) ?? 'uma pessoa específica'
+          : 'quem atende a conversa'
+      const days = Number(c.due_in_days ?? 0)
+      const due = days === 0 ? 'para hoje' : `prazo de ${days} dia(s)`
+      return `Criar a tarefa ${quote(c.title, 60)} para ${who}, ${due}`
+    }
+    case 'notify_member': {
+      const who =
+        c.target === 'specific'
+          ? names.members?.get(String(c.user_id)) ?? 'uma pessoa específica'
+          : c.target === 'admins'
+            ? 'os administradores'
+            : 'quem atende a conversa'
+      return `Avisar ${who}: ${quote(c.text, 70)}`
+    }
     default:
       return step.step_type
   }

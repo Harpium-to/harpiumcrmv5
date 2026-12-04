@@ -6,10 +6,13 @@ import {
   assignLanes,
   canDrag,
   cardLines,
+  columnRem,
   dragSnap,
   nearestZoom,
   sameDay,
   snapMinute,
+  spotBadges,
+  spotLanes,
   startStep,
   workingCalendars,
 } from './layout'
@@ -61,6 +64,91 @@ describe('assignLanes', () => {
       // Starts after the first ended: back in lane 0, same group.
       [70, 0, 2],
     ])
+  })
+
+  it('keeps one lane per spot on an agenda with several (092)', () => {
+    const laned = (items: { start: number; end: number; full?: boolean }[], min: number) =>
+      assignLanes(items, min).map((l) => [l.item.start, l.lane, l.lanes])
+    // One student of three: a third of the column, the rest stays free.
+    expect(laned([{ start: 0, end: 60 }], 3)).toEqual([[0, 0, 3]])
+    expect(laned([{ start: 0, end: 60 }, { start: 0, end: 60 }], 3)).toEqual([
+      [0, 0, 3],
+      [0, 1, 3],
+    ])
+    // More there than spots (booked before the number went down): all fit.
+    expect(laned([{ start: 0, end: 60 }, { start: 0, end: 60 }, { start: 0, end: 60 }], 2)).toEqual([
+      [0, 0, 3],
+      [0, 1, 3],
+      [0, 2, 3],
+    ])
+    // A block takes every spot: the whole width.
+    expect(laned([{ start: 0, end: 60, full: true }], 3)).toEqual([[0, 0, 1]])
+  })
+})
+
+describe('spots on the grid (092)', () => {
+  it('one lane per spot up to four, and a wider column', () => {
+    expect([1, 2, 3, 4, 10].map(spotLanes)).toEqual([1, 2, 3, 4, 4])
+    expect(spotLanes(undefined)).toBe(1)
+    expect(columnRem(1)).toBe(8.5)
+    expect(columnRem(2)).toBe(8.5)
+    expect(columnRem(3)).toBeGreaterThan(8.5)
+    expect(columnRem(10)).toBe(columnRem(4))
+  })
+
+  it('says how many are there at the busiest moment', () => {
+    expect(
+      spotBadges(
+        [
+          { start: 60, end: 120 },
+          { start: 60, end: 90 },
+        ],
+        3,
+      ),
+    ).toEqual([{ start: 60, used: 2, full: false }])
+  })
+
+  it('counts who is there together, not who touches the hour', () => {
+    // 13:00-13:30, 13:30-14:00 and 13:00-14:00: never more than 2 at once.
+    expect(
+      spotBadges(
+        [
+          { start: 0, end: 30 },
+          { start: 30, end: 60 },
+          { start: 0, end: 60 },
+        ],
+        3,
+      ),
+    ).toEqual([{ start: 0, used: 2, full: false }])
+  })
+
+  it('full when the spots run out, one badge per busy stretch', () => {
+    expect(
+      spotBadges(
+        [
+          { start: 0, end: 60 },
+          { start: 0, end: 60 },
+          { start: 120, end: 180 },
+        ],
+        2,
+      ),
+    ).toEqual([
+      { start: 0, used: 2, full: true },
+      { start: 120, used: 1, full: false },
+    ])
+  })
+
+  it('a block alone has no badge; a block with someone is full', () => {
+    expect(spotBadges([{ start: 0, end: 60, full: true }], 3)).toEqual([])
+    expect(
+      spotBadges(
+        [
+          { start: 0, end: 60, full: true },
+          { start: 30, end: 90 },
+        ],
+        3,
+      ),
+    ).toEqual([{ start: 0, used: 2, full: true }])
   })
 })
 

@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       // Not tied to a thread: this is a question about the account,
       // not about one customer.
       conversationId: null,
-      mode: 'draft',
+      source: 'reports',
       provider: config.provider,
       model: config.model,
       usage,

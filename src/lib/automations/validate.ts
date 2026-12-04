@@ -113,11 +113,19 @@ function walk(steps: StepLike[], prefix: string, issues: ValidationIssue[]): voi
 function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): void {
   const c = step.step_config ?? {}
   switch (step.step_type) {
-    case 'send_message':
+    case 'send_message': {
       if (!nonEmpty(c.text)) {
         issues.push({ path: `${path}.text`, message: 'informe o texto da mensagem' })
       }
+      const fb = c.fallback_template as { template_name?: unknown } | null | undefined
+      if (fb != null && (typeof fb !== 'object' || !nonEmpty(fb.template_name))) {
+        issues.push({
+          path: `${path}.fallback_template`,
+          message: 'escolha o modelo aprovado de reserva, ou tire a opção',
+        })
+      }
       break
+    }
     case 'send_buttons':
     case 'send_list': {
       // The whole step_config IS the interactive payload; validate it
@@ -187,8 +195,44 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       if (!nonEmpty(c.subject)) {
         issues.push({ path: `${path}.subject`, message: 'informe o assunto da condição' })
       }
-      if (!nonEmpty(c.operand)) {
+      // "Cliente respondeu?" / "Equipe respondeu?" need no value
+      // (empty reads as "sim").
+      if (
+        !nonEmpty(c.operand) &&
+        c.subject !== 'customer_replied' &&
+        c.subject !== 'team_replied'
+      ) {
         issues.push({ path: `${path}.operand`, message: 'informe o valor da condição' })
+      }
+      break
+    case 'move_deal':
+      if (!nonEmpty(c.pipeline_id)) {
+        issues.push({ path: `${path}.pipeline_id`, message: 'informe o funil' })
+      }
+      if (!nonEmpty(c.stage_id)) {
+        issues.push({ path: `${path}.stage_id`, message: 'informe a etapa' })
+      }
+      break
+    case 'create_task':
+      if (!nonEmpty(c.title)) {
+        issues.push({ path: `${path}.title`, message: 'informe o título da tarefa' })
+      }
+      if (c.assignee === 'specific' && !nonEmpty(c.user_id)) {
+        issues.push({ path: `${path}.user_id`, message: 'escolha quem faz a tarefa' })
+      }
+      if (
+        c.due_in_days != null &&
+        (typeof c.due_in_days !== 'number' || !Number.isFinite(c.due_in_days) || c.due_in_days < 0 || c.due_in_days > 365)
+      ) {
+        issues.push({ path: `${path}.due_in_days`, message: 'o prazo da tarefa vai de 0 a 365 dias' })
+      }
+      break
+    case 'notify_member':
+      if (!nonEmpty(c.text)) {
+        issues.push({ path: `${path}.text`, message: 'escreva o aviso' })
+      }
+      if (c.target === 'specific' && !nonEmpty(c.user_id)) {
+        issues.push({ path: `${path}.user_id`, message: 'escolha quem recebe o aviso' })
       }
       break
     case 'send_webhook':
@@ -252,8 +296,43 @@ export function validateTriggerForActivation(
       })
     }
   } else if (triggerType === 'time_based') {
-    if (!nonEmpty(cfg.schedule)) {
-      issues.push({ path: 'trigger.schedule', message: 'informe o horário' })
+    // Never ran. Kept readable for the automations that have it, but
+    // none can be switched on: a person would think it works.
+    issues.push({
+      path: 'trigger',
+      message:
+        'o gatilho "Baseado em tempo" não funciona: use "Data chegou", "Cliente sem responder" ou uma rotina da Harpi',
+    })
+  } else if (triggerType === 'customer_silent') {
+    const minutes = waitMinutes(cfg)
+    if (!['hours', 'days'].includes(String(cfg.unit)) || minutes < 60) {
+      issues.push({ path: 'trigger.amount', message: 'o tempo sem resposta precisa ser de pelo menos 1 hora' })
+    } else if (minutes > 90 * 1440) {
+      issues.push({ path: 'trigger.amount', message: 'o tempo sem resposta vai até 90 dias' })
+    }
+    issues.push(...uuidList(cfg, 'tag_ids'), ...uuidList(cfg, 'stage_ids'))
+  } else if (triggerType === 'deal_stage_entered') {
+    if (!nonEmpty(cfg.stage_id)) {
+      issues.push({ path: 'trigger.stage_id', message: 'escolha a etapa' })
+    }
+  } else if (triggerType === 'deal_stuck') {
+    if (!nonEmpty(cfg.stage_id)) {
+      issues.push({ path: 'trigger.stage_id', message: 'escolha a etapa' })
+    }
+    const minutes = waitMinutes(cfg)
+    if (!['hours', 'days'].includes(String(cfg.unit)) || minutes < 60) {
+      issues.push({ path: 'trigger.amount', message: 'o tempo parado precisa ser de pelo menos 1 hora' })
+    }
+  } else if (triggerType === 'date_reached') {
+    if (cfg.source !== 'deal_won' && cfg.source !== 'contact_field') {
+      issues.push({ path: 'trigger.source', message: 'escolha a data: a da venda ou a de um campo do contato' })
+    }
+    if (cfg.source === 'contact_field' && !nonEmpty(cfg.field_id)) {
+      issues.push({ path: 'trigger.field_id', message: 'escolha o campo com a data' })
+    }
+    const days = cfg.days
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < -60 || days > 3650) {
+      issues.push({ path: 'trigger.days', message: 'os dias vão de -60 (antes) a 3650 (depois)' })
     }
   } else if (triggerType === 'tag_added') {
     if (!nonEmpty(cfg.tag_id)) {
@@ -291,4 +370,20 @@ export function validateTriggerForActivation(
 
 function nonEmpty(v: unknown): boolean {
   return typeof v === 'string' && v.trim().length > 0
+}
+
+/** An optional list of ids in a trigger config. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A list of ids. Each must be a real id: the database skips anything
+ * else, and a filter whose ids were all skipped would match everyone.
+ */
+function uuidList(cfg: Record<string, unknown>, key: string): ValidationIssue[] {
+  const v = cfg[key]
+  if (v == null) return []
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !UUID_RE.test(x))) {
+    return [{ path: `trigger.${key}`, message: `${key} precisa ser uma lista de ids válidos` }]
+  }
+  return []
 }

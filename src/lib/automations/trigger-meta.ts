@@ -47,6 +47,42 @@ export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
     label: 'Lead recebido',
     pillClass: 'border-orange-500/30 bg-orange-500/10 text-orange-300',
   },
+  customer_silent: {
+    label: 'Cliente sem responder',
+    pillClass: 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+  },
+  deal_stage_entered: {
+    label: 'Negócio entrou na etapa',
+    pillClass: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300',
+  },
+  deal_stuck: {
+    label: 'Negócio parado',
+    pillClass: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300',
+  },
+  deal_won: {
+    label: 'Negócio ganho',
+    pillClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+  },
+  deal_lost: {
+    label: 'Negócio perdido',
+    pillClass: 'border-slate-500/30 bg-slate-500/10 text-muted-foreground',
+  },
+  appointment_booked: {
+    label: 'Horário marcado',
+    pillClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+  },
+  appointment_no_show: {
+    label: 'Cliente faltou',
+    pillClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+  },
+  conversation_closed: {
+    label: 'Atendimento concluído',
+    pillClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300',
+  },
+  date_reached: {
+    label: 'Data chegou',
+    pillClass: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
+  },
 }
 
 export function triggerMeta(t: AutomationTriggerType | string): TriggerMeta {

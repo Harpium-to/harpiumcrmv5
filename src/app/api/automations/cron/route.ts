@@ -3,6 +3,8 @@ import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
 import { emitTaskReminders } from '@/lib/tasks/reminders'
+import { emitSnoozeReturns } from '@/lib/inbox/adiadas'
+import { transcribePending } from '@/lib/ai/transcricao'
 import { processScheduledMessages } from '@/lib/scheduled/messages'
 import { processCalendarNotifications } from '@/lib/agenda/messages'
 import { extendCalendarSeries } from '@/lib/agenda/series'
@@ -16,9 +18,12 @@ import { cleanUpUnusedResults } from '@/lib/extractor/store'
 import { processRoutines } from '@/lib/assistente/routines'
 import { processarAtendimento } from '@/lib/atendimento/chegada'
 import { processarRadar } from '@/lib/radar'
+import { processarCustos } from '@/lib/custos'
 import { processarAgentes } from '@/lib/agents/motor'
 import { sweepPendingReplies } from '@/lib/ai/pending-replies'
 import { claimReply } from '@/lib/ai/auto-reply'
+import { processAutomationEvents, processLookBackTriggers } from '@/lib/automations/scheduler'
+import { scanSuggestions } from '@/lib/automations/suggestions'
 
 // Harpi's routines call the AI from here (one model call per step), so
 // this tick may take longer than the bookkeeping above.
@@ -37,6 +42,17 @@ const RADAR_BUDGET_MS = 8_000
  * running finishes); the jobs left go on next tick.
  */
 const EXTRACTOR_BUDGET_MS = 5_000
+/**
+ * Costs (lote B): the dollar, Meta's cost report and the budgets,
+ * counted from the start of the request. Mostly nothing is due.
+ */
+const CUSTOS_DEADLINE_MS = 12_000
+/**
+ * The automations' events and look-back triggers (093), counted from
+ * the start of the request: after the waits that came due, before the
+ * agents.
+ */
+const AUTOMATIONS_DEADLINE_MS = 16_000
 /**
  * The AI agents' engine (rounds + work queue), counted from the start
  * of the request. Before the routines: agents talk to customers, the
@@ -82,6 +98,8 @@ export async function GET(request: Request) {
   const task_reminders = await emitTaskReminders(admin)
   // Prospecting sends that tripped the brake stop before anything goes (073).
   const prospect_brakes = await applyProspectingBrakes(admin)
+  // Conversations someone snoozed whose time came (095).
+  const snooze_returns = await emitSnoozeReturns(admin)
   const scheduled_messages = await processScheduledMessages(admin)
   const agenda_messages = await processCalendarNotifications(admin)
   // Repeating appointments (089) keep their next 12 weeks on the agenda.
@@ -95,6 +113,11 @@ export async function GET(request: Request) {
   const quiz_visits = await sweepQuizVisits(admin)
   // AI replies whose own call was cut short while they waited (090).
   const ai_replies = await sweepPendingReplies(admin, claimReply)
+  // Received audio as text, in CRMs that turned it on (095).
+  const transcriptions = await transcribePending(admin).catch((err) => {
+    console.error('[cron] transcriptions failed:', err)
+    return null
+  })
   // Lead extractions nobody is watching, and old unused results (073).
   const lead_extractions = await runPendingExtractions(admin, { deadline: Date.now() + EXTRACTOR_BUDGET_MS })
   const extractor_cleanup = await cleanUpUnusedResults(admin)
@@ -111,6 +134,8 @@ export async function GET(request: Request) {
     return null
   })
 
+  const custos = await processarCustos(admin, { deadline: startedAt + CUSTOS_DEADLINE_MS })
+
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')
@@ -120,15 +145,9 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) {
-    // The agents (082), then Harpi's routines last: nothing above waits on the AI (074).
-    const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
-    const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-    return NextResponse.json({ processed: 0, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
-  }
 
   let processed = 0
-  for (const row of due) {
+  for (const row of due ?? []) {
     const { data: claim } = await admin
       .from('automation_pending_executions')
       .update({ status: 'running' })
@@ -155,7 +174,24 @@ export async function GET(request: Request) {
     processed++
   }
 
+  // What happened in the CRM (a tag, a deal, the agenda…) and what
+  // went quiet, stood still or came due (093).
+  const automationsDeadline = startedAt + AUTOMATIONS_DEADLINE_MS
+  const automation_events = await processAutomationEvents(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation events failed:', err)
+    return null
+  })
+  const automation_lookback = await processLookBackTriggers(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation look-back failed:', err)
+    return null
+  })
+  // Once a week per CRM: what it could automate (A4).
+  const automation_suggestions = await scanSuggestions(admin, { deadline: automationsDeadline }).catch((err) => {
+    console.error('[cron] automation suggestions failed:', err)
+    return null
+  })
+
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, prospect_brakes, lead_extractions, extractor_cleanup, atendimento, radar, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, prospect_brakes, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, lead_extractions, extractor_cleanup, atendimento, radar, custos, agentes, routines })
 }

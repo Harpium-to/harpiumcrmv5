@@ -81,6 +81,8 @@ interface CalendarRow {
   slot_minutes: number
   /** 089; absent before it. */
   start_step_minutes?: number | null
+  /** 092: people at the same time; absent before it. */
+  capacity?: number | null
   timezone: string
 }
 
@@ -126,9 +128,15 @@ export async function loadAgendaForAi(
       .eq('is_active', true)
       .order('created_at', { ascending: true })
       .limit(AI_MAX_CALENDARS)
-  let { data: calendarRows, error } = await readCalendars('id, name, slot_minutes, start_step_minutes, timezone')
-  // Before migration 089 there is no start_step_minutes.
-  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+  const missingColumn = (e: { code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204')
+  let { data: calendarRows, error } = await readCalendars(
+    'id, name, slot_minutes, start_step_minutes, capacity, timezone',
+  )
+  // Before migration 092 there is no capacity; before 089, no start_step_minutes.
+  if (missingColumn(error)) {
+    ;({ data: calendarRows, error } = await readCalendars('id, name, slot_minutes, start_step_minutes, timezone'))
+  }
+  if (missingColumn(error)) {
     ;({ data: calendarRows, error } = await readCalendars('id, name, slot_minutes, timezone'))
   }
   if (error) {
@@ -145,7 +153,7 @@ export async function loadAgendaForAi(
     db.from('calendar_hours').select('calendar_id, weekday, starts, ends').eq('account_id', accountId),
     db
       .from('calendar_events')
-      .select('calendar_id, starts_at, ends_at, status')
+      .select('calendar_id, starts_at, ends_at, status, kind')
       .eq('account_id', accountId)
       .lt('starts_at', until.toISOString())
       .gt('ends_at', now.toISOString()),
@@ -165,7 +173,7 @@ export async function loadAgendaForAi(
     return null
   }
 
-  type EventRow = { calendar_id: string; starts_at: string; ends_at: string; status: string }
+  type EventRow = { calendar_id: string; starts_at: string; ends_at: string; status: string; kind?: string }
   const hours = (hoursResult.data ?? []) as (HoursRow & { calendar_id: string })[]
   const events = (eventsResult.data ?? []) as EventRow[]
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -190,7 +198,12 @@ export async function loadAgendaForAi(
             busy: [
               ...busyOf(events.filter((e) => e.calendar_id === row.id)),
               ...(google.get(row.id) ?? []),
+              // Never a time this customer already has here (092).
+              ...busyOf(
+                ((contactResult.data ?? []) as EventRow[]).filter((e) => e.calendar_id === row.id),
+              ).map((b) => ({ ...b, full: true })),
             ],
+            capacity: row.capacity ?? 1,
             fromDay: dayKeyOf(now, timezone),
             days: AI_AGENDA_DAYS,
             now,

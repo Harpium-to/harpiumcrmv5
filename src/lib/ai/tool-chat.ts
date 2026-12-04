@@ -212,7 +212,12 @@ function anthropicUsage(u: AnthropicUsage | undefined): AiUsage | null {
   if (!u) return null
   const prompt =
     (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
-  return normalizeUsage({ prompt, completion: u.output_tokens })
+  return normalizeUsage({
+    prompt,
+    completion: u.output_tokens,
+    cacheRead: u.cache_read_input_tokens,
+    cacheWrite: u.cache_creation_input_tokens,
+  })
 }
 
 export function parseAnthropicResponse(data: AnthropicResponse | null): ToolChatResult {
@@ -381,7 +386,13 @@ interface OpenAiResponse {
     }
     finish_reason?: string
   }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    total_tokens?: number
+    /** OpenAI counts cached input inside prompt_tokens. */
+    prompt_tokens_details?: { cached_tokens?: number }
+  }
 }
 
 export function parseOpenAiResponse(data: OpenAiResponse | null): ToolChatResult {
@@ -404,6 +415,7 @@ export function parseOpenAiResponse(data: OpenAiResponse | null): ToolChatResult
       prompt: data?.usage?.prompt_tokens,
       completion: data?.usage?.completion_tokens,
       total: data?.usage?.total_tokens,
+      cacheRead: data?.usage?.prompt_tokens_details?.cached_tokens,
     }),
     stopReason: choice?.finish_reason === 'tool_calls' ? 'tool_use' : (choice?.finish_reason ?? 'stop'),
   }
@@ -501,6 +513,7 @@ export class OpenAiStream {
         prompt: this.usage?.prompt_tokens,
         completion: this.usage?.completion_tokens,
         total: this.usage?.total_tokens,
+        cacheRead: this.usage?.prompt_tokens_details?.cached_tokens,
       }),
       stopReason: this.finish === 'tool_calls' ? 'tool_use' : this.finish,
     }

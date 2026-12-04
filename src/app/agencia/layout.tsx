@@ -54,6 +54,12 @@ export default async function AgenciaLayout({
               Marca
             </Link>
             <Link
+              href="/agencia/custos"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Custos
+            </Link>
+            <Link
               href="/agencia/auditoria"
               className="text-muted-foreground hover:text-foreground"
             >

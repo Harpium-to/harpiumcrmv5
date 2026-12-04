@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { isSituacao, VOLTA_MS, type Situacao } from "@/lib/contexto/situacao";
 import { createClient } from "@/lib/supabase/client";
 
+import { ProximaAcao } from "./proxima-acao";
 import { SituacaoBadge } from "./situacao-badge";
 
 // ============================================================
@@ -276,6 +277,14 @@ export function ContextoCard({
             {t("applyTag")}
           </button>
         </div>
+      )}
+      {data.contact_id && !reading && (
+        <ProximaAcao
+          conversationId={conversationId}
+          contactId={data.contact_id}
+          situacao={data.situacao}
+          lastMessageAt={lastMessageAt}
+        />
       )}
       {open && ctx && (
         <dl className="mt-1.5 space-y-1 pl-5 text-muted-foreground">

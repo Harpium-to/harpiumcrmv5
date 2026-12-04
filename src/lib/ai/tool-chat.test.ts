@@ -108,7 +108,7 @@ describe('responses', () => {
     })
     expect(r.blocks).toHaveLength(2)
     expect(r.stopReason).toBe('tool_use')
-    expect(r.usage).toEqual({ promptTokens: 100, completionTokens: 5, totalTokens: 105 })
+    expect(r.usage).toEqual({ promptTokens: 100, completionTokens: 5, totalTokens: 105, cacheReadTokens: 90 })
   })
 
   it('OpenAI: tool_calls become tool_call blocks, finish reason normalized', () => {

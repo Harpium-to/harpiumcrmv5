@@ -7,6 +7,7 @@ import { addDays, zonedToUtc } from '@/lib/agenda/time';
 import { cn } from '@/lib/utils';
 import type { AgendaCalendar, AgendaEvent } from '@/types';
 
+import { CalendarAvatar } from './calendar-avatar';
 import { eventLabel, eventSubtitle, eventTime } from './time-grid';
 
 interface DayListProps {
@@ -66,11 +67,7 @@ export function DayList({ calendars, events, dayKey, now, onOpenEvent }: DayList
               <span className="w-[6.5rem] shrink-0 text-sm tabular-nums text-muted-foreground">
                 {eventTime(event, { zone: calendar.timezone, dayKey })}
               </span>
-              <span
-                aria-hidden
-                className="h-9 w-1 shrink-0 rounded-full"
-                style={{ backgroundColor: calendar.color }}
-              />
+              <CalendarAvatar calendar={calendar} size="md" />
               <span className="min-w-0 flex-1">
                 <span
                   className={cn(

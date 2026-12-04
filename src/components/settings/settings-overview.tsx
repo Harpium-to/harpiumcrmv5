@@ -13,7 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-import { SECTION_META, type SettingsSection } from './settings-sections';
+import { canSeeSection, SECTION_META, type SettingsSection } from './settings-sections';
 import { SettingsChip, StatusDot } from './settings-chip';
 import { ROLE_META } from './role-meta';
 import { fetchWhatsAppPathInfo, unofficialConnection } from '@/lib/channels/whatsapp-connection';
@@ -83,7 +83,8 @@ export function SettingsOverview({
           supabase
             .from('tags')
             .select('id', { count: 'exact', head: true })
-            .eq('user_id', userId),
+            // Every tag of this CRM, not only the ones this person made.
+            .eq('account_id', acctId),
           supabase.from('custom_fields').select('id', { count: 'exact', head: true }),
         ]);
 
@@ -261,7 +262,9 @@ export function SettingsOverview({
 
       {/* Status tiles */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {tiles.map(({ section, loading, subtitle }) => {
+        {tiles
+          .filter(({ section }) => canSeeSection(section, accountRole))
+          .map(({ section, loading, subtitle }) => {
           const meta = SECTION_META[section];
           const Icon = meta.icon;
           return (

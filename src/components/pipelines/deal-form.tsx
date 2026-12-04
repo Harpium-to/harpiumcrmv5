@@ -34,6 +34,7 @@ import {
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
+import { cleanReason, LOST_REASONS } from "@/lib/funil/cartao";
 
 /**
  * Values to start a NEW deal with (ignored when editing). The inbox
@@ -100,6 +101,14 @@ export function DealForm({
 
   const [saving, setSaving] = useState(false);
   const [statusAction, setStatusAction] = useState<DealStatus | null>(null);
+  // "Marcar como perdido" asks why first (C5); null: not asking. Kept
+  // per deal, so the sheet opened on another deal starts closed.
+  const [lostAsk, setLostAsk] = useState<{ dealId: string; reason: string } | null>(null);
+  const lostReason = open && deal && lostAsk?.dealId === deal.id ? lostAsk.reason : null;
+  const setLostReason = (next: string | null | ((cur: string | null) => string | null)) => {
+    const value = typeof next === "function" ? next(lostReason) : next;
+    setLostAsk(value === null || !deal ? null : { dealId: deal.id, reason: value });
+  };
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -277,14 +286,19 @@ export function DealForm({
     onSaved();
   }
 
-  async function handleStatusChange(status: DealStatus) {
+  async function handleStatusChange(status: DealStatus, reason?: string | null) {
     if (!deal) return;
     setStatusAction(status);
-    const { error } = await supabase
-      .from("deals")
-      .update({ status })
-      .eq("id", deal.id);
+    // The reason goes with "lost" and leaves on reopen (095). A database
+    // without the column still takes the status.
+    const withReason =
+      status === "lost" ? { status, lost_reason: reason ?? null } : status === "open" ? { status, lost_reason: null } : { status };
+    let { error } = await supabase.from("deals").update(withReason).eq("id", deal.id);
+    if (error && "lost_reason" in withReason) {
+      ({ error } = await supabase.from("deals").update({ status }).eq("id", deal.id));
+    }
     setStatusAction(null);
+    setLostReason(null);
     if (error) {
       toast.error(t("toastFailedStatus"));
       return;
@@ -472,8 +486,9 @@ export function DealForm({
                   </Button>
                   <Button
                     type="button"
-                    onClick={() => handleStatusChange("lost")}
+                    onClick={() => setLostReason((r) => (r === null ? "" : null))}
                     disabled={!!statusAction || deal.status === "lost"}
+                    aria-expanded={lostReason !== null}
                     className="flex-1 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                   >
                     {statusAction === "lost" ? (
@@ -486,6 +501,59 @@ export function DealForm({
                     )}
                   </Button>
                 </div>
+                {lostReason !== null && deal.status !== "lost" ? (
+                  <div className="space-y-2 rounded-md border border-red-500/30 bg-red-500/5 p-2.5">
+                    <p className="text-xs font-medium text-foreground">Por que foi perdido?</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LOST_REASONS.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setLostReason(r)}
+                          className={`rounded-full border px-2.5 py-1 text-xs ${
+                            lostReason === r
+                              ? "border-red-500 bg-red-500/15 text-red-700 dark:text-red-300"
+                              : "border-border text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                    <Input
+                      value={LOST_REASONS.includes(lostReason as (typeof LOST_REASONS)[number]) ? "" : lostReason}
+                      onChange={(e) => setLostReason(e.target.value)}
+                      placeholder="Ou escreva o motivo"
+                      maxLength={200}
+                      className="h-8 border-border bg-card text-sm"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLostReason(null)}
+                        className="flex-1"
+                      >
+                        Voltar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!cleanReason(lostReason) || !!statusAction}
+                        onClick={() => void handleStatusChange("lost", cleanReason(lostReason))}
+                        className="flex-1 bg-red-600 text-white hover:bg-red-700"
+                      >
+                        {statusAction === "lost" ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmar perda"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                {deal.status === "lost" && deal.lost_reason ? (
+                  <p className="text-xs text-muted-foreground">
+                    Motivo da perda: <span className="font-medium text-foreground">{deal.lost_reason}</span>
+                  </p>
+                ) : null}
                 {deal.status && deal.status !== "open" && (
                   <Button
                     type="button"

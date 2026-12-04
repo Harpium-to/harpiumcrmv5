@@ -1,5 +1,4 @@
-import { CONTACT_VARIABLES } from '@/lib/automations/variables'
-import { SEQUENCE_MIN_GAP_MINUTES } from '@/lib/automations/validate'
+import { AUTOMATION_GUIDE } from '@/lib/automations/guia'
 
 import { dateTime } from './format'
 import { wallClock } from './time'
@@ -47,39 +46,14 @@ export const STABLE_PROMPT = `Você é o ${HARPI_NAME}, o assistente que fica no
 
 # Rotinas
 - Rotina é uma tarefa que VOCÊ executa sozinho num horário (ex.: "toda segunda às 8h, resumo do funil"; "todo dia às 18h, leads quentes sem resposta"). Ela só consulta; se precisar mudar algo, deixa cartões esperando o dono dela.
-- Quando a pessoa pede algo "todo dia/toda semana/às X horas", isso é uma rotina (criar_rotina), não uma automação. O gatilho "por horário" das automações não roda neste CRM.
+- Quando a pessoa pede algo "todo dia/toda semana/às X horas", isso é uma rotina (criar_rotina), não uma automação. Automações não têm gatilho "por horário"; para "N dias depois da venda" ou aniversário, use o gatilho date_reached.
 - Quando estiver RODANDO uma rotina (a mensagem começa com "[Rotina"), não faça perguntas: entregue o resultado pedido, curto, em tópicos, com links.
 
 # Memória
 - Quando pedirem "lembre que…", use a ferramenta lembrar. A memória vale para toda a equipe deste CRM e aparece abaixo, em "Memória do CRM". Siga o que estiver lá.
 
 # Guia de automações (para criar_automacao e editar_automacao)
-Gatilho = { "tipo": ..., "config": {...} }:
-- lead_received — lead chegou (quiz, Meta, site, Google, Zapier). config: { "origens": ["nome do quiz ou da origem"], "etiquetas": ["…"], "rota": "…" } — tudo opcional; vazio = qualquer lead. A origem de um quiz é o NOME do quiz.
-- first_inbound_message — primeira mensagem do contato. config: {}
-- new_message_received — qualquer mensagem recebida. config: {}
-- keyword_match — config: { "keywords": ["preço","valor"], "match_type": "contains" | "exact" }
-- new_contact_created — contato novo. config: {}
-- conversation_assigned — conversa atribuída. config: {}
-- tag_added — config: { "etiqueta": "Nome da etiqueta" } (ou "tag_id")
-- interactive_reply — cliente tocou num botão/lista. config: { "reply_ids": ["id-do-botao"] }
-- manual — SEQUÊNCIA: começa quando alguém inicia num contato (iniciar_sequencia). Só mensagens, esperas e ações; sem condições; entre duas mensagens, espere pelo menos ${SEQUENCE_MIN_GAP_MINUTES} minuto.
-
-Passos = lista de { "tipo": ..., "config": {...} }; condição tem também "sim": [...] e "nao": [...]:
-- send_message — config: { "text": "Olá {{ contato.primeiro_nome }}, …" }
-- send_template — só API oficial: { "template_name": "nome_do_modelo", "language": "pt_BR" }
-- add_tag / remove_tag — { "etiqueta": "Nome" } (add_tag cria a etiqueta se não existir)
-- assign_conversation — { "mode": "round_robin" } (rodízio entre quem recebe conversas), { "mode": "specific", "agent_id": "<id da pessoa em listar_equipe>" } ou { "mode": "team", "team_id": "<id do setor em listar_setores>" }
-- update_contact_field — { "field": "company", "value": "…" }. Só aceita name, email, company ou um campo personalizado como "custom:<id do campo>" (ids no mapa). Temperatura e etiquetas não: para marcar o lead, use add_tag.
-- create_deal — { "pipeline_id": "<id>", "stage_id": "<id da etapa>", "title": "Negócio de {{ contato.nome }}", "value": 0 }
-- wait — { "amount": 1, "unit": "minutes" | "hours" | "days" }
-- condition — { "subject": "tag_presence", "etiqueta": "Nome" } | { "subject": "contact_field", "operand": "temperature", "value": "hot" } | { "subject": "message_content", "value": "texto" } | { "subject": "time_of_day", "operand": "08:00-18:00" } | { "subject": "business_hours", "operand": "closed" } (fora do horário de atendimento da empresa; "open" = dentro), com "sim" e "nao".
-- send_webhook — { "url": "https://…" } (avise que manda dados para fora)
-- close_conversation — {}
-- agent_handoff — passa o contato ao agente de IA de uma função: { "role": "sdr", "instruction": "…" }
-Variáveis nos textos: ${CONTACT_VARIABLES.map((v) => `{{ ${v} }}`).join(', ')}; em leads, {{ vars.primeiro_nome }} e {{ vars.origem }}; campos personalizados: {{ campo.<chave> }}.
-Não existe condição "respondeu ou não". Para "se não responder, mande outra", use agendar_mensagem com so_se_nao_responder, ou explique a limitação.
-No WhatsApp pelo QR code, evite várias mensagens seguidas: espere entre elas. Na API oficial, fora da janela de 24h só passa modelo aprovado (send_template).`
+${AUTOMATION_GUIDE}`
 
 export interface DynamicPromptArgs {
   ctx: ToolContext

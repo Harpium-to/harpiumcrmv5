@@ -47,28 +47,79 @@ export const EXPORT_COLUMNS: CsvColumn<ExportRow>[] = [
   { header: 'Criado em', value: (c) => formatDate(c.created_at) },
 ];
 
-/** Search and tags as the Contacts screen sends them. Pure. */
-export function parseExportFilters(url: URL): { search: string | null; tagIds: string[] } {
-  const search = url.searchParams.get('search')?.trim() || null;
-  const tagIds = (url.searchParams.get('tags') ?? '')
-    .split(',')
-    .map((t) => t.trim())
-    .filter((t) => /^[0-9a-f-]{36}$/i.test(t));
-  return { search, tagIds };
+export interface ExportFilters {
+  search: string | null;
+  tagIds: string[];
+  /** C6 (095): '' = no origin. */
+  source?: string | null;
+  temperature?: string | null;
+  /** A user id, or 'none'. */
+  owner?: string | null;
+  quietDays?: number | null;
+  /** Only these contacts (the screen's selection). */
+  ids?: string[];
+}
+
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
+function uuidList(raw: string | null, max: number): string[] {
+  return [...new Set((raw ?? '').split(',').map((t) => t.trim()).filter((t) => UUID_RE.test(t)))].slice(0, max);
+}
+
+/** The filters as the Contacts screen sends them. Pure. */
+export function parseExportFilters(url: URL): ExportFilters {
+  const p = url.searchParams;
+  const search = p.get('search')?.trim() || null;
+  const tagIds = uuidList(p.get('tags'), 50);
+  const out: ExportFilters = { search, tagIds };
+  if (p.has('source')) out.source = (p.get('source') ?? '').trim().slice(0, 200);
+  const temperature = p.get('temperature');
+  if (temperature && ['cold', 'warm', 'hot'].includes(temperature)) out.temperature = temperature;
+  const owner = p.get('owner');
+  if (owner && (owner === 'none' || UUID_RE.test(owner))) out.owner = owner;
+  const quiet = Math.round(Number(p.get('quiet')));
+  if (p.has('quiet') && Number.isFinite(quiet) && quiet >= 1 && quiet <= 3650) out.quietDays = quiet;
+  const ids = uuidList(p.get('ids'), 1000);
+  if (ids.length > 0) out.ids = ids;
+  return out;
+}
+
+function usesNewSearch(f: ExportFilters): boolean {
+  return f.source !== undefined || f.temperature !== undefined || f.owner !== undefined || f.quietDays !== undefined;
 }
 
 type Base = Omit<ExportRow, 'tags' | 'stage'>;
 
 /** Every contact the filters match, newest first. */
-async function matchingContacts(
-  db: SupabaseClient,
-  search: string | null,
-  tagIds: string[],
-): Promise<Base[]> {
+async function matchingContacts(db: SupabaseClient, f: ExportFilters): Promise<Base[]> {
+  const { search, tagIds } = f;
+  if (f.ids && f.ids.length > 0) {
+    const { data, error } = await db
+      .from('contacts')
+      .select('*')
+      .in('id', f.ids)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as Base[];
+  }
   const rows: Base[] = [];
   for (let from = 0; ; from += CHUNK) {
     let page: Base[];
-    if (tagIds.length > 0) {
+    if (usesNewSearch(f)) {
+      // Origin, temperature, who answers, silence (095).
+      const { data, error } = await db.rpc('filter_contacts', {
+        p_search: search,
+        p_tag_ids: tagIds.length > 0 ? tagIds : null,
+        p_source: f.source ?? null,
+        p_temperature: f.temperature ?? null,
+        p_owner: f.owner ?? null,
+        p_quiet_days: f.quietDays ?? null,
+        p_limit: CHUNK,
+        p_offset: from,
+      });
+      if (error) throw error;
+      page = ((data ?? []) as { contact: Base }[]).map((r) => r.contact);
+    } else if (tagIds.length > 0) {
       // The same server-side filter the screen uses (migration 025).
       const { data, error } = await db.rpc('filter_contacts_by_tags', {
         p_tag_ids: tagIds,
@@ -99,11 +150,8 @@ async function matchingContacts(
   return rows;
 }
 
-export async function buildContactExport(
-  db: SupabaseClient,
-  filters: { search: string | null; tagIds: string[] },
-): Promise<ExportRow[]> {
-  const contacts = await matchingContacts(db, filters.search, filters.tagIds);
+export async function buildContactExport(db: SupabaseClient, filters: ExportFilters): Promise<ExportRow[]> {
+  const contacts = await matchingContacts(db, filters);
   if (contacts.length === 0) return [];
 
   const tagsByContact = new Map<string, string[]>();

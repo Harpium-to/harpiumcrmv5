@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CalendarDays, Loader2, Settings2 } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { CalendarAvatar } from '@/components/agenda/calendar-avatar';
 import { CalendarsDialog } from '@/components/agenda/calendars-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { useCan } from '@/hooks/use-can';
@@ -94,6 +95,8 @@ export function AgendaSettings() {
     return map;
   }, [data]);
   const teamAgenda = data?.status === 'ready' && !!store?.supportsTeamAgenda();
+  const calendarPhoto = data?.status === 'ready' && !!store?.supportsCalendarPhoto();
+  const calendarCapacity = data?.status === 'ready' && !!store?.supportsCapacity();
 
   const head = (
     <SettingsPanelHead
@@ -141,11 +144,7 @@ export function AgendaSettings() {
               key={calendar.id}
               className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5"
             >
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-full"
-                style={{ backgroundColor: calendar.color }}
-              />
+              <CalendarAvatar calendar={calendar} size="md" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
                   {calendar.name}
@@ -180,6 +179,8 @@ export function AgendaSettings() {
         google={null}
         initialEditing={open && open !== 'list' ? open : null}
         teamAgenda={teamAgenda}
+        calendarPhoto={calendarPhoto}
+        calendarCapacity={calendarCapacity}
         onSave={async (values, hours, id) => {
           const error = await store.saveCalendar(values, hours, id);
           await reload();

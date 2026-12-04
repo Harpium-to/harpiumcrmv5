@@ -9,11 +9,15 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
+import { CalendarAvatar } from './calendar-avatar';
+
 export interface Option {
   value: string;
   label: string;
   /** A colour dot before the label — which agenda this is. */
   color?: string;
+  /** Whose agenda it is: their picture or initials (091), in place of the dot. */
+  person?: { name: string; color: string; avatar_url?: string | null };
 }
 
 /**
@@ -61,7 +65,7 @@ export function OptionSelect({
             const option = byValue.get(current);
             return (
               <>
-                {option?.color ? <Dot color={option.color} /> : null}
+                <Marker option={option} />
                 <span className="truncate">{option?.label ?? current}</span>
               </>
             );
@@ -71,13 +75,18 @@ export function OptionSelect({
       <SelectContent className={contentClassName}>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            {option.color ? <Dot color={option.color} /> : null}
+            <Marker option={option} />
             {option.label}
           </SelectItem>
         ))}
       </SelectContent>
     </Select>
   );
+}
+
+function Marker({ option }: { option: Option | undefined }) {
+  if (option?.person) return <CalendarAvatar calendar={option.person} size="xs" />;
+  return option?.color ? <Dot color={option.color} /> : null;
 }
 
 function Dot({ color }: { color: string }) {

@@ -50,9 +50,14 @@ export interface ChatMessage {
  * the provider didn't return usage. Logged to `ai_usage_log`.
  */
 export interface AiUsage {
+  /** Every input token, cached or not. */
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  /** Of promptTokens, read from the provider's prompt cache (cheaper). */
+  cacheReadTokens?: number
+  /** Of promptTokens, written to the prompt cache (Anthropic: dearer). */
+  cacheWriteTokens?: number
 }
 
 /** Raw text + usage a provider adapter returns before handoff parsing. */
