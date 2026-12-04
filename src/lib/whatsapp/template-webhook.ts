@@ -1,12 +1,14 @@
 /**
  * Handlers for Meta's template-lifecycle webhook events.
  *
- * Meta delivers three template-related webhook fields, each with a
+ * Meta delivers four template-related webhook fields, each with a
  * different `value` shape:
  *
  *   - message_template_status_update      — APPROVED / REJECTED / PAUSED / etc.
  *   - message_template_quality_update     — GREEN / YELLOW / RED quality score
  *   - message_template_components_update  — Meta auto-modified the template
+ *   - template_category_update            — Meta moved it to another category,
+ *                                           which changes its price (Custos, 094)
  *
  * The route handler at /api/whatsapp/webhook receives every change and
  * delegates here when `change.field` starts with `message_template_`.
@@ -14,7 +16,7 @@
  * ─── Setup requirement (out-of-band) ──────────────────────────────
  * These fields are NOT subscribed to by default. In Meta App Dashboard
  * → WhatsApp → Configuration → Webhooks, you must explicitly toggle
- * each of the three fields above. There is no API to do this for
+ * each of the four fields above. There is no API to do this for
  * Cloud API apps — it's a one-time manual step per app. Until that's
  * done, status updates only land via the manual "Sync from Meta"
  * button (the legacy fallback, intentionally preserved).
@@ -29,11 +31,13 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeStatus } from './template-status-normalize'
+import { noteTemplateCategoryChange } from '@/lib/custos/whatsapp'
 
 const TEMPLATE_WEBHOOK_FIELDS = new Set([
   'message_template_status_update',
   'message_template_quality_update',
   'message_template_components_update',
+  'template_category_update',
 ])
 
 export function isTemplateWebhookField(field: string): boolean {
@@ -54,6 +58,26 @@ interface TemplateQualityUpdateValue {
   message_template_language?: string
   previous_quality_score?: string
   new_quality_score?: string
+}
+
+interface TemplateCategoryUpdateValue {
+  message_template_id?: string | number
+  message_template_name?: string
+  message_template_language?: string
+  /** Present once the change is done. */
+  previous_category?: string
+  new_category?: string
+  /** Present on the advance notice of a change still to come. */
+  correct_category?: string
+  category_update_timestamp?: number
+}
+
+/** The app's spelling of a Meta category (same as the templates sync). */
+export function normalizeTemplateCategory(meta: string): 'Marketing' | 'Utility' | 'Authentication' {
+  const upper = meta.toUpperCase()
+  if (upper === 'UTILITY') return 'Utility'
+  if (upper === 'AUTHENTICATION') return 'Authentication'
+  return 'Marketing'
 }
 
 interface TemplateComponentsUpdateValue {
@@ -98,6 +122,58 @@ export async function handleTemplateWebhookChange(
         change.value as TemplateComponentsUpdateValue,
       )
       return
+    case 'template_category_update':
+      await handleCategoryUpdate(
+        change.value as TemplateCategoryUpdateValue,
+        supabase,
+      )
+      return
+  }
+}
+
+/**
+ * Meta moved a template to another category. Only the done change is
+ * acted on (the advance notice carries no "from"): the row takes the
+ * new category, keeps the old one, and the CRM's admins are told.
+ */
+async function handleCategoryUpdate(
+  value: TemplateCategoryUpdateValue,
+  supabase: SupabaseClient,
+): Promise<void> {
+  const metaTemplateId =
+    value.message_template_id !== undefined
+      ? String(value.message_template_id)
+      : null
+  if (!metaTemplateId || !value.new_category || !value.previous_category) {
+    console.info('[template-webhook] category notice without a completed change:', value)
+    return
+  }
+  const to = normalizeTemplateCategory(value.new_category)
+
+  const { data: rows, error } = await supabase
+    .from('message_templates')
+    .select('id, account_id, name, category')
+    .eq('meta_template_id', metaTemplateId)
+  if (error || !rows || rows.length === 0) return
+
+  for (const row of rows as { id: string; account_id: string; name: string; category: string }[]) {
+    const from = row.category || normalizeTemplateCategory(value.previous_category)
+    if (from === to) continue
+    const { error: updErr } = await supabase
+      .from('message_templates')
+      .update({ category: to })
+      .eq('id', row.id)
+    if (updErr) {
+      console.error('[template-webhook] category update failed:', updErr.message)
+      continue
+    }
+    await noteTemplateCategoryChange(supabase, {
+      accountId: row.account_id,
+      templateId: row.id,
+      name: row.name,
+      from,
+      to,
+    })
   }
 }
 

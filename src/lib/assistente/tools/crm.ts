@@ -4,6 +4,7 @@ import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags'
 import { findOrCreateContact, parseContactPatch } from '@/lib/api/v1/contacts'
 import { parseDealCreate, resolveDealPlacement } from '@/lib/api/v1/deals'
 import { isValidE164, sanitizePhoneForMeta } from '@/lib/whatsapp/phone-utils'
+import { slotTakenMessage } from '@/lib/agenda/status'
 
 import { LINKS, TEMPERATURE_LABEL, clip, dateTime, money } from '../format'
 import { parseLocalDateTime } from '../time'
@@ -935,7 +936,7 @@ const marcarCompromisso: ToolDef = {
       .select('id')
       .single()
     if (error || !data) {
-      if (error?.code === '23P01') throw new ToolError('Esse horário já está ocupado nessa agenda.')
+      if (error?.code === '23P01') throw new ToolError(slotTakenMessage(error.details))
       throw new ToolError(`Não consegui marcar: ${error?.message ?? ''}`)
     }
     return {

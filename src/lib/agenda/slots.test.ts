@@ -5,6 +5,8 @@ import {
   dayRanges,
   freeSlots,
   overlaps,
+  peakWithin,
+  spotsLeft,
   visibleRange,
   withinHours,
   type HoursRow,
@@ -184,5 +186,56 @@ describe('visibleRange', () => {
 
   it('a new agenda still gets a usable grid', () => {
     expect(visibleRange([])).toEqual([480, 1080])
+  })
+})
+
+describe('spots (092)', () => {
+  const iv = (from: string, to: string, full?: boolean) => ({
+    start: at(MONDAY, from),
+    end: at(MONDAY, to),
+    ...(full ? { full: true } : {}),
+  })
+
+  it('counts who is there at the same time, not who touches the hour', () => {
+    const hour = iv('10:00', '11:00')
+    // 10:00–10:30 and 10:30–11:00 are never there together.
+    expect(peakWithin(hour, [iv('10:00', '10:30'), iv('10:30', '11:00')])).toBe(1)
+    expect(peakWithin(hour, [iv('10:00', '11:00'), iv('10:15', '10:45')])).toBe(2)
+    expect(peakWithin(hour, [iv('09:00', '10:00'), iv('11:00', '12:00')])).toBe(0)
+  })
+
+  it('leaves the spots the capacity allows, none under a block', () => {
+    const hour = iv('10:00', '11:00')
+    expect(spotsLeft(hour, [iv('10:00', '11:00')], 3)).toBe(2)
+    expect(spotsLeft(hour, [iv('10:00', '11:00')])).toBe(0)
+    expect(spotsLeft(hour, [iv('10:30', '12:00', true)], 3)).toBe(0)
+  })
+
+  it('offers a slot while it has a spot, saying how many are left', () => {
+    const busy = [iv('08:00', '09:00'), iv('08:00', '09:00'), iv('09:00', '10:00'), iv('10:00', '11:00', true)]
+    const slots = freeSlots({
+      hours: WEEK,
+      slotMinutes: 60,
+      timezone: SP,
+      busy,
+      capacity: 2,
+      fromDay: MONDAY,
+      days: 1,
+      now: LONG_AGO,
+    }).slice(0, 3)
+    // 08:00 is full, 09:00 has one spot, 10:00 is blocked.
+    expect(slots.map((s) => [formatTime(s.start, SP), s.spotsLeft])).toEqual([
+      ['09:00', 1],
+      ['11:00', 2],
+      ['14:00', 2],
+    ])
+  })
+
+  it('a block from the agenda takes every spot', () => {
+    const busy = busyOf([
+      { starts_at: '2030-01-07T11:00:00Z', ends_at: '2030-01-07T12:00:00Z', status: 'scheduled', kind: 'block' },
+      { starts_at: '2030-01-07T12:00:00Z', ends_at: '2030-01-07T13:00:00Z', status: 'scheduled', kind: 'appointment' },
+    ])
+    expect(busy.map((b) => !!b.full)).toEqual([true, false])
   })
 })

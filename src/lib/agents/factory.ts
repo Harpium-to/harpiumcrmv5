@@ -1,5 +1,5 @@
 import { generateReply } from '@/lib/ai/generate'
-import type { AiConfig } from '@/lib/ai/types'
+import type { AiConfig, AiUsage } from '@/lib/ai/types'
 import { AGENT_ROLES } from './roles'
 import { TOOL_IDS, AGENT_CHANNELS, sanitizeChannels, sanitizeTools } from './tools'
 import { toAutonomy } from './autonomy'
@@ -199,12 +199,15 @@ export function parseDraft(text: string): DraftedAgent | null {
 export async function draftAgent(
   config: AiConfig,
   description: string,
+  /** Told what the call spent, parsed or not (for ai_usage_log). */
+  onUsage?: (usage: AiUsage | null) => void,
 ): Promise<DraftedAgent> {
-  const { text } = await generateReply({
+  const { text, usage } = await generateReply({
     config,
     systemPrompt: buildFactoryPrompt(),
     messages: [{ role: 'user', content: description }],
   })
+  onUsage?.(usage)
 
   const draft = parseDraft(text)
   if (!draft) {

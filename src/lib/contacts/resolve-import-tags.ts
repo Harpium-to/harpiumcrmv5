@@ -109,7 +109,10 @@ export async function assignImportedContactTags(
   assignments: ContactTagAssignment[],
   tagIdByKey: Map<string, string>
 ): Promise<number> {
-  const rows: { contact_id: string; tag_id: string }[] = [];
+  // via 'import' (migration 093): a tag that arrives with an import
+  // never fires "Etiqueta adicionada" — a spreadsheet of 2,000 rows is
+  // not 2,000 customers to message.
+  const rows: { contact_id: string; tag_id: string; via?: 'import' }[] = [];
 
   for (const { contactId, tagNames } of assignments) {
     const assignedTagIds = new Set<string>();
@@ -117,7 +120,7 @@ export async function assignImportedContactTags(
       const tagId = tagIdByKey.get(name.trim().toLowerCase());
       if (!tagId || assignedTagIds.has(tagId)) continue;
       assignedTagIds.add(tagId);
-      rows.push({ contact_id: contactId, tag_id: tagId });
+      rows.push({ contact_id: contactId, tag_id: tagId, via: 'import' });
     }
   }
 
@@ -128,13 +131,24 @@ export async function assignImportedContactTags(
 
   for (let i = 0; i < rows.length; i += chunkSize) {
     const chunk = rows.slice(i, i + chunkSize);
-    const { error } = await supabase.from('contact_tags').upsert(chunk, {
+    let { error } = await supabase.from('contact_tags').upsert(chunk, {
       onConflict: 'contact_id,tag_id',
       ignoreDuplicates: true,
     });
+    if (error && isMissingVia(error)) {
+      // Before 093 there is no column (and no tag trigger to skip).
+      ;({ error } = await supabase.from('contact_tags').upsert(
+        chunk.map(({ contact_id, tag_id }) => ({ contact_id, tag_id })),
+        { onConflict: 'contact_id,tag_id', ignoreDuplicates: true },
+      ));
+    }
     if (error) throw error;
     assigned += chunk.length;
   }
 
   return assigned;
+}
+
+function isMissingVia(err: { code?: string; message?: string }): boolean {
+  return err.code === '42703' || err.code === 'PGRST204' || /\bvia\b/.test(err.message ?? '')
 }

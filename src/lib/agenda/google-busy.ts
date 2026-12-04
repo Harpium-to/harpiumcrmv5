@@ -299,7 +299,8 @@ export async function googleBusyByCalendar(
     if (error) return out
     for (const row of (data ?? []) as { calendar_id: string; starts_at: string; ends_at: string }[]) {
       const list = out.get(row.calendar_id) ?? []
-      list.push({ start: new Date(row.starts_at), end: new Date(row.ends_at) })
+      // The professional is not there: every spot is taken (092).
+      list.push({ start: new Date(row.starts_at), end: new Date(row.ends_at), full: true })
       out.set(row.calendar_id, list)
     }
   } catch {

@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
   Copy,
+  ImagePlus,
   Loader2,
   Pencil,
   Plus,
@@ -51,8 +52,14 @@ import {
   toWeekDraft,
   type DayDraft,
 } from '@/lib/agenda/week';
+import { useAuth } from '@/hooks/use-auth';
+import { toSquarePhoto, uploadCalendarPhoto } from '@/lib/agenda/photo';
+import { removeReplacedAvatar, removeUploadedAvatar } from '@/lib/storage/avatars';
+import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import type { AgendaCalendar, AgendaRescheduleMode } from '@/types';
+
+import { CalendarAvatar } from './calendar-avatar';
 
 import { GoogleAccounts, GoogleCard, type GoogleAgendaActions } from './google-card';
 import { OptionSelect } from './option-select';
@@ -77,7 +84,18 @@ interface CalendarsDialogProps {
    * times start can be set. Without it those fields are not shown.
    */
   teamAgenda?: boolean;
+  /** The server has migration 091: an agenda can have a picture. */
+  calendarPhoto?: boolean;
+  /** The server has migration 092: an agenda can take several people at a time. */
+  calendarCapacity?: boolean;
 }
+
+/** Up to this many people at the same time (calendars.capacity, 092). */
+const MAX_CAPACITY = 10;
+
+/** A picked picture may be this big before it is cut down in the browser. */
+const PHOTO_PICK_MAX_BYTES = 15 * 1024 * 1024;
+const PHOTO_PICK_TYPES = 'image/png,image/jpeg,image/webp';
 
 /** Admins create agendas and set their opening hours here. */
 export function CalendarsDialog({ open, onClose, ...rest }: CalendarsDialogProps) {
@@ -100,6 +118,8 @@ function Calendars({
   google,
   initialEditing,
   teamAgenda = false,
+  calendarPhoto = false,
+  calendarCapacity = false,
 }: Omit<CalendarsDialogProps, 'open' | 'onClose'>) {
   // null: the list. 'new' or an id: the form.
   const [editing, setEditing] = useState<string | null>(() =>
@@ -124,6 +144,8 @@ function Calendars({
         onSave={onSave}
         google={google}
         teamAgenda={teamAgenda}
+        calendarPhoto={calendarPhoto}
+        calendarCapacity={calendarCapacity}
       />
     );
   }
@@ -165,17 +187,17 @@ function Calendars({
             key={calendar.id}
             className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5"
           >
-            <span
-              aria-hidden
-              className="size-3 shrink-0 rounded-full"
-              style={{ backgroundColor: calendar.color }}
-            />
+            <CalendarAvatar calendar={calendar} size="md" className={cn(!calendar.is_active && 'opacity-60')} />
             <div className="min-w-0 flex-1">
               <p className={cn('truncate text-sm font-medium', !calendar.is_active && 'opacity-60')}>
                 {calendar.name}
               </p>
               <p className="text-xs text-muted-foreground">
-                {calendar.is_active ? `Consultas de ${formatDuration(calendar.slot_minutes)}` : 'Arquivada'}
+                {calendar.is_active
+                  ? `Consultas de ${formatDuration(calendar.slot_minutes)}${
+                      (calendar.capacity ?? 1) > 1 ? ` · ${calendar.capacity} por horário` : ''
+                    }`
+                  : 'Arquivada'}
               </p>
             </div>
             <Button
@@ -238,6 +260,8 @@ function CalendarForm({
   onSave,
   google,
   teamAgenda,
+  calendarPhoto,
+  calendarCapacity,
 }: {
   calendar: AgendaCalendar | undefined;
   hours: HoursRow[];
@@ -247,7 +271,10 @@ function CalendarForm({
   onSave: CalendarsDialogProps['onSave'];
   google: GoogleAgendaActions | null;
   teamAgenda: boolean;
+  calendarPhoto: boolean;
+  calendarCapacity: boolean;
 }) {
+  const { user } = useAuth();
   const [name, setName] = useState(calendar?.name ?? '');
   const [color, setColor] = useState(calendar?.color ?? CALENDAR_COLORS[0]);
   const [slot, setSlot] = useState(calendar?.slot_minutes ?? 30);
@@ -273,10 +300,50 @@ function CalendarForm({
     templateKey(calendar?.reschedule_template, calendar?.reschedule_template_language),
   );
   const [startStep, setStartStep] = useState<number | null>(calendar?.start_step_minutes ?? null);
+  const [capacity, setCapacity] = useState(calendar?.capacity ?? 1);
   const [publicOn, setPublicOn] = useState(calendar?.public_enabled ?? false);
   const [publicAuto, setPublicAuto] = useState(calendar?.public_auto_confirm ?? true);
   const [feedOn, setFeedOn] = useState(calendar?.feed_enabled ?? false);
   const [saving, setSaving] = useState(false);
+  // The picture (091): the saved URL ('' for none), and a new one picked
+  // and cut down here, sent only when the form is saved.
+  const [photoUrl, setPhotoUrl] = useState(calendar?.avatar_url ?? '');
+  const [pickedPhoto, setPickedPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => {
+    if (pickedPhoto) URL.revokeObjectURL(pickedPhoto.preview);
+  }, [pickedPhoto]);
+
+  async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // so picking the same file again still fires
+    if (!file) return;
+    if (!PHOTO_PICK_TYPES.split(',').includes(file.type)) {
+      toast.error('Use uma foto em PNG, JPG ou WEBP.');
+      return;
+    }
+    if (file.size > PHOTO_PICK_MAX_BYTES) {
+      toast.error('A foto passa de 15 MB. Escolha uma menor.');
+      return;
+    }
+    setPreparingPhoto(true);
+    try {
+      const blob = await toSquarePhoto(file);
+      setPickedPhoto({ blob, preview: URL.createObjectURL(blob) });
+    } catch {
+      toast.error('Não consegui abrir essa foto. Tente outra.');
+    } finally {
+      setPreparingPhoto(false);
+    }
+  }
+
+  function clearPhoto() {
+    setPickedPhoto(null);
+    setPhotoUrl('');
+  }
+
+  const shownPhoto = pickedPhoto?.preview ?? photoUrl;
 
   // The links are built here, in the browser, so they carry whatever
   // address the CRM is being used at.
@@ -307,6 +374,26 @@ function CalendarForm({
       return;
     }
     setSaving(true);
+    // A new picture goes up first; the agenda then points at it.
+    let uploadedPath: string | null = null;
+    let avatarUrl: string | null = photoUrl || null;
+    if (calendarPhoto && pickedPhoto) {
+      if (!user) {
+        setSaving(false);
+        toast.error('Sua sessão expirou. Entre de novo para enviar a foto.');
+        return;
+      }
+      try {
+        const uploaded = await uploadCalendarPhoto(createClient(), user.id, pickedPhoto.blob);
+        uploadedPath = uploaded.path;
+        avatarUrl = uploaded.url;
+      } catch {
+        setSaving(false);
+        toast.error('Não consegui enviar a foto. Tente de novo.');
+        return;
+      }
+    }
+    const photoChanged = (calendar?.avatar_url ?? null) !== avatarUrl;
     const error = await onSave(
       {
         name: name.trim(),
@@ -331,14 +418,20 @@ function CalendarForm({
               start_step_minutes: startStep,
             }
           : {}),
+        ...(calendarPhoto && photoChanged ? { avatar_url: avatarUrl } : {}),
+        ...(calendarCapacity ? { capacity } : {}),
       },
       result.rows,
       calendar?.id,
     );
     setSaving(false);
     if (error) {
+      if (uploadedPath) void removeUploadedAvatar(createClient(), uploadedPath);
       toast.error(describeAgendaError(error, 'Não consegui salvar a agenda.'));
       return;
+    }
+    if (calendarPhoto && photoChanged && calendar?.avatar_url) {
+      void removeReplacedAvatar(createClient(), calendar.avatar_url, avatarUrl, { calendarId: calendar.id });
     }
     toast.success(calendar ? 'Agenda atualizada.' : 'Agenda criada.');
     onBack();
@@ -413,6 +506,49 @@ function CalendarForm({
         />
       </div>
 
+      {calendarPhoto ? (
+        <div className="grid gap-1.5">
+          <Label className="text-muted-foreground">Foto</Label>
+          <div className="flex items-center gap-3">
+            <CalendarAvatar
+              calendar={{ name: name.trim() || '?', color, avatar_url: shownPhoto || null }}
+              size="xl"
+            />
+            <div className="grid gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={preparingPhoto || saving}
+                  onClick={() => photoInput.current?.click()}
+                >
+                  {preparingPhoto ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
+                  {shownPhoto ? 'Trocar foto' : 'Enviar foto'}
+                </Button>
+                {shownPhoto ? (
+                  <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={clearPhoto}>
+                    <X className="size-3.5" />
+                    Tirar
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Aparece na agenda da equipe e no link de agendamento. Sem foto, ficam as iniciais na cor
+                da agenda.
+              </p>
+            </div>
+            <input
+              ref={photoInput}
+              type="file"
+              accept={PHOTO_PICK_TYPES}
+              className="hidden"
+              onChange={(e) => void pickPhoto(e)}
+            />
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid gap-1.5">
         <Label className="text-muted-foreground">Cor</Label>
         <div className="flex flex-wrap gap-2">
@@ -454,6 +590,20 @@ function CalendarForm({
             />
           </div>
         ) : null}
+        {calendarCapacity ? (
+          <div className="grid min-w-0 gap-1.5">
+            <Label className="text-muted-foreground">Clientes por horário</Label>
+            <OptionSelect
+              ariaLabel="Clientes por horário"
+              value={String(capacity)}
+              onChange={(v) => setCapacity(Number(v))}
+              options={Array.from({ length: MAX_CAPACITY }, (_, i) => ({
+                value: String(i + 1),
+                label: i === 0 ? '1 (um de cada vez)' : `${i + 1} ao mesmo tempo`,
+              }))}
+            />
+          </div>
+        ) : null}
         <div className="grid min-w-0 gap-1.5">
           <Label className="text-muted-foreground">Fuso horário</Label>
           <OptionSelect
@@ -466,6 +616,13 @@ function CalendarForm({
       </div>
       {teamAgenda && stepHint ? (
         <p className="-mt-2 text-xs text-muted-foreground">{stepHint}</p>
+      ) : null}
+      {calendarCapacity ? (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          {capacity > 1
+            ? `Até ${capacity} clientes no mesmo horário, como um personal com ${capacity} alunos. Um bloqueio fecha todas as vagas.`
+            : 'Quantos clientes a pessoa atende ao mesmo tempo. Ex.: um personal com 3 alunos.'}
+        </p>
       ) : null}
 
       <div className="grid gap-1.5">

@@ -509,7 +509,7 @@ function EventForm({
           value={calendarId}
           onChange={setCalendarId}
           disabled={readOnly}
-          options={calendars.map((c) => ({ value: c.id, label: c.name, color: c.color }))}
+          options={calendars.map((c) => ({ value: c.id, label: c.name, color: c.color, person: c }))}
         />
       </div>
 

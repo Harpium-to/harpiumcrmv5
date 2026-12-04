@@ -10,6 +10,7 @@ import { Glow } from "@/components/ui/glow";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { CrmContextBanner } from "@/components/layout/crm-context-banner";
 import { WaitingConversationsProvider } from "@/hooks/use-waiting-conversations";
+import { AvisosProvider } from "@/hooks/use-avisos";
 import { WaitingAlert } from "@/components/inbox/waiting-alert";
 import { Harpi } from "@/components/assistente/harpi";
 import { SetupProvider } from "@/hooks/use-setup";
@@ -63,6 +64,10 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         top bar's chip and the help page. Inside the keyed provider, so
         switching CRMs starts from that CRM's list. */}
     <SetupProvider accountId={profile?.account_id ?? null}>
+    {/* Sound, screen notice and the "(3)" in the tab when a customer
+        writes or a conversation comes to you (C3). Reads the waiting
+        list above, so it sits inside it. */}
+    <AvisosProvider>
     {/* One scroll container for the whole workspace. The rail floats
         over it and the top bar sticks to it, so there is no nested
         scroll region and no bordered frame — just the warm plane with
@@ -107,6 +112,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       {/* Harpi, the CRM assistant, in the bottom-right corner (074). */}
       <Harpi />
     </div>
+    </AvisosProvider>
     </SetupProvider>
     </WaitingConversationsProvider>
   );

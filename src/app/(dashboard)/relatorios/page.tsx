@@ -26,6 +26,7 @@ import { AtendimentoCard } from "@/components/reports/atendimento-card";
 import { GoalMeters } from "@/components/reports/goal-meters";
 import { ReportCard } from "@/components/reports/report-card";
 import { AnalystPanel } from "@/components/reports/analyst-panel";
+import { CostsPanel } from "@/components/custos/costs-panel";
 
 const PERIOD_CHOICES: PeriodId[] = [
   "today",
@@ -49,9 +50,18 @@ function todayKey(): string {
 export default function ReportsPage() {
   return (
     <Suspense fallback={<div className="h-40" />}>
-      <ReportsPageInner />
+      <ReportsTabs />
     </Suspense>
   );
+}
+
+/** `?tab=custos` is the Costs screen, for owner and admin (094). */
+function ReportsTabs() {
+  const params = useSearchParams();
+  const { accountRole } = useAuth();
+  const canSeeCosts = accountRole ? hasMinRole(accountRole, "admin") : false;
+  if (params.get("tab") === "custos" && canSeeCosts) return <CostsPanel />;
+  return <ReportsPageInner />;
 }
 
 function ReportsPageInner() {

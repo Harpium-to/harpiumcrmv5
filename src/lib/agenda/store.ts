@@ -63,7 +63,18 @@ export interface CalendarWrite {
   reschedule_template?: string | null
   reschedule_template_language?: string | null
   start_step_minutes?: number | null
+  // 091 — the agenda's picture; left out when not changed, or when this
+  // server does not have it yet.
+  avatar_url?: string | null
+  // 092 — how many at the same time; left out before 092.
+  capacity?: number
 }
+
+/** The 092 field of CalendarWrite, dropped for a database without it. */
+const CALENDAR_092_KEYS = ['capacity'] as const
+
+/** The 091 field of CalendarWrite, dropped for a database without it. */
+const CALENDAR_091_KEYS = ['avatar_url'] as const
 
 /** The 089 fields of CalendarWrite, dropped for a database without them. */
 const CALENDAR_089_KEYS = [
@@ -164,6 +175,10 @@ export interface AgendaStore {
    * agendas were loaded.
    */
   supportsTeamAgenda(): boolean
+  /** The database has 091: an agenda can have a picture. Known once agendas were loaded. */
+  supportsCalendarPhoto(): boolean
+  /** The database has 092: an agenda can take more than one person at a time. */
+  supportsCapacity(): boolean
   /** "Perguntar antes": the person chose to tell the customer, with this text. */
   sendReschedule(eventId: string, text: string): Promise<RescheduleOutcome>
   /** Create a repeating appointment, or (dryRun) only say which days are taken. */
@@ -258,15 +273,21 @@ const CALENDAR_COLUMNS =
 const HOURS_COLUMNS = 'id, calendar_id, weekday, starts, ends'
 const EVENT_COLUMNS =
   'id, calendar_id, kind, contact_id, title, notes, starts_at, ends_at, status, source, notify, confirmation_at, confirmation_error, reminder_at, reminder_error, created_at, contact:contacts(id, name, phone)'
-// The same, plus Google Agenda: 071 first, then 069, then the plain
+const CALENDAR_089_COLUMNS = `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name, google_show_busy, reschedule_mode, reschedule_text, reschedule_template, reschedule_template_language, start_step_minutes`
+// The same, plus the spots (092) and the picture (091), then the
+// picture, then 089, then Google Agenda: 071, then 069, then the plain
 // list. A database without a migration answers "no such column" and
 // the next list is used from then on.
 const CALENDAR_COLUMN_SETS = [
-  `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name, google_show_busy, reschedule_mode, reschedule_text, reschedule_template, reschedule_template_language, start_step_minutes`,
+  `${CALENDAR_089_COLUMNS}, avatar_url, capacity`,
+  `${CALENDAR_089_COLUMNS}, avatar_url`,
+  CALENDAR_089_COLUMNS,
   `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name, google_show_busy`,
   `${CALENDAR_COLUMNS}, google_connection_id, google_calendar_id, google_calendar_name`,
   CALENDAR_COLUMNS,
 ]
+/** The last calendar column list that still has 089's columns. */
+const LEVEL_089 = 2
 const EVENT_COLUMN_SETS = [
   EVENT_COLUMNS.replace(
     ', contact:contacts',
@@ -426,6 +447,14 @@ export function createSupabaseAgendaStore(
     },
 
     supportsTeamAgenda() {
+      return calendarLevel <= LEVEL_089
+    },
+
+    supportsCalendarPhoto() {
+      return calendarLevel <= 1
+    },
+
+    supportsCapacity() {
       return calendarLevel === 0
     },
 
@@ -488,7 +517,7 @@ export function createSupabaseAgendaStore(
     },
 
     async loadSeries(ids) {
-      if (ids.length === 0 || calendarLevel !== 0) return []
+      if (ids.length === 0 || calendarLevel > LEVEL_089) return []
       const { data, error } = await supabase
         .from('calendar_series')
         .select(SERIES_COLUMNS)
@@ -499,11 +528,13 @@ export function createSupabaseAgendaStore(
 
     async saveCalendar(input, hours, id) {
       let calendarId = id
-      // Without 089 its fields are left out; a database that turns out
-      // not to have them is asked again without them.
-      const without089 = () => {
+      // Without 092, 091 or 089 their fields are left out; a database
+      // that turns out not to have them is asked again without them.
+      const forLevel = (level: number) => {
         const copy: Partial<CalendarWrite> = { ...input }
-        for (const key of CALENDAR_089_KEYS) delete copy[key]
+        if (level >= 1) for (const key of CALENDAR_092_KEYS) delete copy[key]
+        if (level >= 2) for (const key of CALENDAR_091_KEYS) delete copy[key]
+        if (level >= 3) for (const key of CALENDAR_089_KEYS) delete copy[key]
         return copy
       }
       const write = async (calendar: Partial<CalendarWrite>): Promise<WriteError> => {
@@ -519,10 +550,10 @@ export function createSupabaseAgendaStore(
         calendarId = (data as { id: string }).id
         return null
       }
-      let written = await write(calendarLevel === 0 ? input : without089())
-      if (calendarLevel === 0 && isMissingColumn(written)) {
-        calendarLevel = 1
-        written = await write(without089())
+      let written = await write(forLevel(calendarLevel))
+      while (calendarLevel <= LEVEL_089 && isMissingColumn(written)) {
+        calendarLevel += 1
+        written = await write(forLevel(calendarLevel))
       }
       if (written) return written
       const { error } = await supabase.rpc('set_calendar_hours', {

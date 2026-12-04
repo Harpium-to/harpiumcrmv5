@@ -23,6 +23,10 @@ export function normalizeUsage(raw: {
   prompt?: unknown
   completion?: unknown
   total?: unknown
+  /** Part of `prompt` read from the prompt cache. */
+  cacheRead?: unknown
+  /** Part of `prompt` written to the prompt cache. */
+  cacheWrite?: unknown
 }): AiUsage | null {
   const num = (v: unknown): number =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0
@@ -33,7 +37,14 @@ export function normalizeUsage(raw: {
   if (promptTokens === 0 && completionTokens === 0 && totalTokens === 0) {
     return null
   }
-  return { promptTokens, completionTokens, totalTokens }
+  const usage: AiUsage = { promptTokens, completionTokens, totalTokens }
+  // Never more cache than input: a malformed block must not turn into
+  // a negative uncached count when the cost is worked out.
+  const cacheRead = Math.min(num(raw.cacheRead), promptTokens)
+  const cacheWrite = Math.min(num(raw.cacheWrite), promptTokens - cacheRead)
+  if (cacheRead > 0) usage.cacheReadTokens = cacheRead
+  if (cacheWrite > 0) usage.cacheWriteTokens = cacheWrite
+  return usage
 }
 
 /** Map a fetch rejection (timeout / DNS / offline) to a typed AiError. */

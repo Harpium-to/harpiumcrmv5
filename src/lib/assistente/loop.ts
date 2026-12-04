@@ -134,7 +134,7 @@ export async function runStep(args: StepArgs): Promise<StepResult> {
   await logAiUsage(ctx.admin, {
     accountId: ctx.accountId,
     conversationId: null,
-    mode: 'assistant',
+    source: 'harpi',
     provider: args.ai.provider,
     model,
     usage: reply.usage,

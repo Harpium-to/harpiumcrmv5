@@ -26,8 +26,11 @@ const calendar: PublicCalendar = {
   accountName: 'Clínica Sol',
   ownerUserId: 'owner',
   name: 'Dr. João',
+  color: '#3b82f6',
+  avatarUrl: null,
   slotMinutes: 60,
   stepMinutes: null,
+  capacity: 1,
   timezone: SP,
   autoConfirm: true,
 }
@@ -40,7 +43,7 @@ function fakeDb(world: {
   hours?: Row[]
   events?: Row[]
   upcoming?: number
-  eventError?: { code: string } | null
+  eventError?: { code: string; details?: string } | null
   contactError?: { code: string } | null
 }) {
   const inserted: Record<string, Row[]> = { contacts: [], calendar_events: [] }
@@ -114,11 +117,25 @@ describe('loadPublicCalendar', () => {
       accountName: 'Clínica Sol',
       ownerUserId: 'owner',
       name: 'Dr. João',
+      color: '#3b82f6',
+      avatarUrl: null,
       slotMinutes: 30,
       stepMinutes: null,
+      capacity: 1,
       timezone: SP,
       autoConfirm: false,
     })
+  })
+
+  it('carries how many people the agenda takes at once (092)', async () => {
+    const { db } = fakeDb({ calendars: [{ ...row, capacity: 3 }] })
+    expect(await loadPublicCalendar(db, token)).toMatchObject({ capacity: 3 })
+  })
+
+  it('carries the professional’s picture and colour (091)', async () => {
+    const photo = 'https://x.supabase.co/storage/v1/object/public/avatars/u1/agenda-1.webp'
+    const { db } = fakeDb({ calendars: [{ ...row, color: '#ef4444', avatar_url: photo }] })
+    expect(await loadPublicCalendar(db, token)).toMatchObject({ color: '#ef4444', avatarUrl: photo })
   })
 
   it('stays shut when the link is off or the agenda is archived', async () => {
@@ -153,6 +170,25 @@ describe('publicSlots', () => {
       at('08:00').toISOString(),
       at('10:00').toISOString(),
     ])
+  })
+
+  it('with more than one spot, offers a time until it is full and says how many are left (092)', async () => {
+    const taken = (time: string, end: string, extra: Row = {}) => ({
+      starts_at: at(time).toISOString(),
+      ends_at: at(end).toISOString(),
+      status: 'scheduled',
+      kind: 'appointment',
+      ...extra,
+    })
+    const { db } = fakeDb({
+      hours: HOURS,
+      events: [taken('08:00', '09:00'), taken('08:00', '09:00'), taken('09:00', '10:00'), taken('10:00', '11:00', { kind: 'block' })],
+    })
+    const slots = await publicSlots(db, { ...calendar, capacity: 2 }, NOW)
+    // 08:00 is full, 09:00 has one spot, 10:00 is blocked.
+    expect(
+      slots?.filter((s) => s.dayKey === '2030-01-07').map((s) => [s.start.toISOString(), s.spotsLeft]),
+    ).toEqual([[at('09:00').toISOString(), 1]])
   })
 })
 
@@ -248,6 +284,11 @@ describe('bookPublic', () => {
   it('reports a slot taken between looking and booking', async () => {
     const { db } = fakeDb({ hours: HOURS, eventError: { code: '23P01' } })
     expect(await bookPublic(db, calendar, input, NOW)).toEqual({ status: 'unavailable' })
+  })
+
+  it('tells someone who already has that time on the agenda (092)', async () => {
+    const { db } = fakeDb({ hours: HOURS, eventError: { code: '23P01', details: 'same_contact' } })
+    expect(await bookPublic(db, { ...calendar, capacity: 3 }, input, NOW)).toEqual({ status: 'already' })
   })
 
   it('a number with several appointments coming up cannot add another', async () => {

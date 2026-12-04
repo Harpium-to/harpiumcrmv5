@@ -1,6 +1,6 @@
 # Plano: contexto do contato para quem atende
 
-Data: 3 de dezembro de 2026. Status: **Fases 1 e 2 aprovadas e prontas** no branch `feat/contexto-atendimento`, ainda fora do ar. Para ir ao ar: aplicar a migration 088 e fazer o merge. A Fase 3 fica para depois.
+Data: 3 de dezembro de 2026. Status: **Fases 1 e 2 no ar** desde 3 de dezembro de 2026 (PR #63, com a migration 088 aplicada antes do merge). A Fase 3 fica para depois.
 
 ## O problema
 

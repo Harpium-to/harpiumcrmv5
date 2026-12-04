@@ -250,3 +250,59 @@ describe('handleTemplateWebhookChange — unknown field', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('handleTemplateWebhookChange — category update (Custos)', () => {
+  it('moves the template, keeps where it was and tells the admins', async () => {
+    const writes: { table: string; action: string; payload: unknown }[] = []
+    const chain = (table: string, data: unknown) => {
+      const b: Record<string, unknown> = {}
+      const done = () => Promise.resolve({ data, error: null })
+      for (const m of ['select', 'eq', 'in']) b[m] = () => b
+      for (const m of ['update', 'insert']) {
+        b[m] = (payload: unknown) => {
+          writes.push({ table, action: m, payload })
+          return b
+        }
+      }
+      b.then = (ok: (v: unknown) => unknown) => done().then(ok)
+      return b
+    }
+    const supabase = {
+      from(table: string) {
+        if (table === 'message_templates') {
+          return chain(table, [{ id: 't1', account_id: 'A', name: 'lembrete', category: 'Utility' }])
+        }
+        if (table === 'account_members') return chain(table, [{ user_id: 'u1' }])
+        return chain(table, null)
+      },
+    } as unknown as SupabaseClient
+
+    await handleTemplateWebhookChange(
+      {
+        field: 'template_category_update',
+        value: {
+          message_template_id: 123,
+          message_template_name: 'lembrete',
+          previous_category: 'UTILITY',
+          new_category: 'MARKETING',
+        },
+      },
+      supabase,
+    )
+    expect(writes[0]).toEqual({ table: 'message_templates', action: 'update', payload: { category: 'Marketing' } })
+    expect(writes[1].payload).toMatchObject({ previous_category: 'Utility' })
+    expect(writes[2]).toMatchObject({ table: 'notifications', action: 'insert' })
+  })
+
+  it('ignores the advance notice of a change still to come', async () => {
+    const supabase = { from: vi.fn() } as unknown as SupabaseClient
+    await handleTemplateWebhookChange(
+      {
+        field: 'template_category_update',
+        value: { message_template_id: 1, new_category: 'MARKETING', correct_category: 'UTILITY', category_update_timestamp: 1 },
+      },
+      supabase,
+    )
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})

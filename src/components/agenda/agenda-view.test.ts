@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { AgendaCalendar, AgendaEvent } from '@/types';
 
 import { printRows } from './agenda-print';
-import { clashOf, defaultStart, gridRange, writeOf } from './agenda-view';
+import { clashOf, defaultStart, gridRange, moveConflict, writeOf } from './agenda-view';
 import { dayItems } from './day-list';
 import { splitContactEvents } from './contact-appointments';
 import { cleanSearchTerm, contactLine } from './contact-picker';
-import { eventLabel, eventTime, placeEvents, type GridColumn } from './time-grid';
+import { spotsText } from './public-booking';
+import { eventLabel, eventTime, placeEvents, placeSpots, type GridColumn } from './time-grid';
 
 const SP = 'America/Sao_Paulo';
 const MONDAY = '2030-01-07';
@@ -286,6 +287,45 @@ describe('splitContactEvents', () => {
   });
 });
 
+describe('spots on the grid and the public link (092)', () => {
+  const trio = { ...calendar, capacity: 3 };
+  const column = { calendars: [trio], zone: SP, dayKey: MONDAY };
+  const range: [number, number] = [8 * 60, 18 * 60];
+  const PX = 60;
+  const one = (id: string, from: string, to: string, extra: Partial<AgendaEvent> = {}) =>
+    event(`${MONDAY}T${from}`, `${MONDAY}T${to}`, { id, ...extra });
+
+  it('a lane per spot: one student of three takes a third', () => {
+    const placed = placeEvents(column, [one('a', '09:00', '10:00'), one('b', '09:00', '10:00')], range, PX);
+    expect(placed.map((p) => [p.lane, p.lanes])).toEqual([
+      [0, 3],
+      [1, 3],
+    ]);
+    // A one-spot agenda: still the whole width for one.
+    expect(placeEvents({ ...column, calendars: [calendar] }, [one('a', '09:00', '10:00')], range, PX)[0].lanes).toBe(1);
+  });
+
+  it('"2 de 3", then "lotado"; cancelled ones free their spot', () => {
+    const two = [one('a', '09:00', '10:00'), one('b', '09:00', '10:00')];
+    expect(placeSpots(column, two, range, PX)).toEqual([
+      { key: 'spot-540', top: 60, used: 2, capacity: 3, full: false },
+    ]);
+    const three = [...two, one('c', '09:30', '10:00')];
+    expect(placeSpots(column, three, range, PX)[0]).toMatchObject({ used: 3, full: true });
+    const cancelled = [...two, one('c', '09:30', '10:00', { status: 'cancelled' })];
+    expect(placeSpots(column, cancelled, range, PX)[0]).toMatchObject({ used: 2, full: false });
+    // No badge on a one-spot agenda, or a column that mixes agendas.
+    expect(placeSpots({ ...column, calendars: [calendar] }, two, range, PX)).toEqual([]);
+    expect(placeSpots({ ...column, calendars: [trio, { ...trio, id: 'c2' }] }, two, range, PX)).toEqual([]);
+  });
+
+  it('the public link says how many places are left', () => {
+    expect(spotsText(undefined)).toBeNull();
+    expect(spotsText(2)).toBe('2 vagas');
+    expect(spotsText(1)).toBe('última vaga');
+  });
+});
+
 describe('moving by dragging', () => {
   const ana = event(`${MONDAY}T09:00`, `${MONDAY}T09:30`, { id: 'ana', contact_id: 'k1', title: '73C' });
   const bia = event(`${MONDAY}T10:00`, `${MONDAY}T10:30`, { id: 'bia' });
@@ -303,6 +343,31 @@ describe('moving by dragging', () => {
     expect(clashOf([ana, bia], ana, { calendarId: 'c2', start: at('10:00'), end: at('10:30') })).toBeNull();
     const cancelled = { ...bia, status: 'cancelled' as const };
     expect(clashOf([ana, cancelled], ana, { calendarId: 'c1', start: at('10:00'), end: at('10:30') })).toBeNull();
+  });
+
+  it('on an agenda with several spots, fits beside others until they run out (092)', () => {
+    const caio = event(`${MONDAY}T10:00`, `${MONDAY}T10:30`, { id: 'caio', contact_id: 'k3' });
+    const move = { calendarId: 'c1', start: at('10:00'), end: at('10:30') };
+    // One spot: Bia is in the way, as before.
+    expect(moveConflict([ana, bia], ana, move)).toEqual({ reason: 'full', clash: bia });
+    // Two spots: Ana fits beside Bia…
+    expect(moveConflict([ana, bia], ana, move, 2)).toBeNull();
+    // …but not beside Bia and Caio.
+    expect(moveConflict([ana, bia, caio], ana, move, 2)).toEqual({ reason: 'no_spot' });
+    expect(moveConflict([ana, bia, caio], ana, move, 3)).toBeNull();
+  });
+
+  it('several spots: a block or the same client is still in the way (092)', () => {
+    const block = event(`${MONDAY}T10:00`, `${MONDAY}T11:00`, { id: 'blk', kind: 'block' });
+    const move = { calendarId: 'c1', start: at('10:00'), end: at('10:30') };
+    expect(moveConflict([ana, block], ana, move, 3)).toEqual({ reason: 'full', clash: block });
+    const anaAgain = event(`${MONDAY}T10:00`, `${MONDAY}T10:30`, { id: 'ana2', contact_id: 'k1' });
+    expect(moveConflict([ana, anaAgain], ana, move, 3)).toEqual({ reason: 'same_contact' });
+    // A block only goes on an empty time.
+    expect(moveConflict([block, bia], block, { calendarId: 'c1', start: at('09:00'), end: at('10:15') }, 3)).toEqual({
+      reason: 'full',
+      clash: bia,
+    });
   });
 
   it('writes back everything else as it was', () => {

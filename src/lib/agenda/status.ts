@@ -60,16 +60,27 @@ export const TIMEZONE_OPTIONS: { value: string; label: string }[] = [
 ]
 
 /**
+ * Why the agenda refused a time (23P01). 092 says which in `details`:
+ * every spot taken, or this client already there; before 092 (and on
+ * a one-spot agenda) it is simply taken.
+ */
+export function slotTakenMessage(details?: string | null): string {
+  if (details === 'same_contact') return 'Esse cliente já está marcado nesse horário.'
+  if (details === 'no_spot') return 'Esse horário já está lotado.'
+  return 'Esse horário já está ocupado nesta agenda.'
+}
+
+/**
  * A sentence for a failed write to the agenda. The codes are the ones
- * migration 067 raises; anything else gets the fallback.
+ * migrations 067 and 092 raise; anything else gets the fallback.
  */
 export function describeAgendaError(
-  error: { code?: string; message?: string } | null | undefined,
+  error: { code?: string; message?: string; details?: string | null } | null | undefined,
   fallback: string,
 ): string {
   switch (error?.code) {
     case '23P01':
-      return 'Esse horário já está ocupado nesta agenda.'
+      return slotTakenMessage(error.details)
     case '42501':
       return 'Você não tem permissão para fazer isso.'
     case '23503':

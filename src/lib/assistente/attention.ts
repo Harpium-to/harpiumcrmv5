@@ -7,7 +7,7 @@ import type { ToolContext } from './types'
 // ============================================================
 
 export interface AttentionItem {
-  kind: 'cartoes' | 'esperando' | 'automacoes' | 'aprovacoes' | 'passos'
+  kind: 'cartoes' | 'esperando' | 'automacoes' | 'aprovacoes' | 'passos' | 'sugestoes'
   count: number
   label: string
   /** What to ask Harpi when the person taps it. */
@@ -17,7 +17,7 @@ export interface AttentionItem {
 export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> {
   const dayAgo = new Date(ctx.now.getTime() - 86_400_000).toISOString()
   const head = { count: 'exact' as const, head: true }
-  const [cards, waiting, failing, approvals, setup] = await Promise.all([
+  const [cards, waiting, failing, approvals, setup, suggestions] = await Promise.all([
     ctx.db
       .from('assistant_actions')
       .select('id', head)
@@ -43,6 +43,12 @@ export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> 
       .eq('status', 'pending'),
     // Primeiros passos (Fase 5): never lets the badge fail with it.
     loadSetupFor(ctx).catch(() => null),
+    // Automations the CRM suggests (093); an error before it is none.
+    ctx.db
+      .from('automation_suggestions')
+      .select('id', head)
+      .eq('account_id', ctx.accountId)
+      .eq('status', 'new'),
   ])
 
   const items: AttentionItem[] = []
@@ -80,5 +86,16 @@ export async function loadAttention(ctx: ToolContext): Promise<AttentionItem[]> 
   }
   const steps = setupAttention(setup)
   if (steps) items.push(steps)
+  if (!suggestions.error && suggestions.count) {
+    items.push({
+      kind: 'sugestoes',
+      count: suggestions.count,
+      label:
+        suggestions.count === 1
+          ? '1 automação que o CRM sugere'
+          : `${suggestions.count} automações que o CRM sugere`,
+      prompt: 'Quais automações o CRM está sugerindo e por quê?',
+    })
+  }
   return items
 }

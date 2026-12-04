@@ -7,9 +7,13 @@ import {
   assignLanes,
   canDrag,
   cardLines,
+  columnRem,
+  COLUMN_REM,
   DEFAULT_HOUR_PX,
   dragSnap,
   snapMinute,
+  spotBadges,
+  spotLanes,
   startStep,
 } from '@/lib/agenda/layout';
 import { dayRanges, type HoursRow } from '@/lib/agenda/slots';
@@ -24,6 +28,8 @@ import {
 } from '@/lib/agenda/time';
 import { cn } from '@/lib/utils';
 import type { AgendaCalendar, AgendaEvent, GoogleBusyBlock } from '@/types';
+
+import { CalendarAvatar } from './calendar-avatar';
 
 /** An event shorter than this is still tall enough to read and click. */
 const MIN_EVENT_PX = 22;
@@ -50,6 +56,11 @@ export interface GridColumn {
   subtitle?: string;
   /** A dot of this colour beside the title: whose column it is. */
   color?: string;
+  /**
+   * The team's day: whose column it is, shown with their picture (091)
+   * or initials, in place of the dot.
+   */
+  person?: Pick<AgendaCalendar, 'name' | 'color' | 'avatar_url'>;
   isToday: boolean;
 }
 
@@ -122,6 +133,15 @@ export function eventTime(
   return `${formatTime(start, zone)} – ${formatTime(end, zone)}`;
 }
 
+/**
+ * The spots of a column (092): those of its agenda when it shows one,
+ * 1 when it mixes several (a week of the whole team), where the lanes
+ * just follow what overlaps.
+ */
+export function columnCapacity(column: Pick<GridColumn, 'calendars'>): number {
+  return column.calendars.length === 1 ? Math.max(1, column.calendars[0].capacity ?? 1) : 1;
+}
+
 export interface Placed {
   event: AgendaEvent;
   top: number;
@@ -149,7 +169,7 @@ export function placeEvents(
   const dayEnd = zonedToUtc(addDays(column.dayKey, 1), 0, column.zone).getTime();
   const [from, until] = range;
 
-  const inside: { event: AgendaEvent; start: number; end: number }[] = [];
+  const inside: { event: AgendaEvent; start: number; end: number; full: boolean }[] = [];
   for (const event of events) {
     if (!ids.has(event.calendar_id)) continue;
     const start = new Date(event.starts_at).getTime();
@@ -164,10 +184,13 @@ export function placeEvents(
       event,
       start: startMinute,
       end: Math.max(endMinute, startMinute + MIN_EVENT_PX / perMinute),
+      full: event.kind === 'block',
     });
   }
 
-  return assignLanes(inside).map(({ item, lane, lanes }) => {
+  // An agenda with several spots keeps a lane per spot (092): one
+  // student of three takes a third, the free spots show as free space.
+  return assignLanes(inside, spotLanes(columnCapacity(column))).map(({ item, lane, lanes }) => {
     const realEnd = Math.min(
       until,
       (Math.min(new Date(item.event.ends_at).getTime(), dayEnd) - dayStart) / 60000,
@@ -180,6 +203,45 @@ export function placeEvents(
       lanes,
     };
   });
+}
+
+/**
+ * "2 de 3" / "lotado" over each busy stretch of an agenda with several
+ * spots (092), in pixels from the top of the grid. None for a one-spot
+ * agenda or a column that mixes agendas.
+ */
+export function placeSpots(
+  column: Pick<GridColumn, 'calendars' | 'zone' | 'dayKey'>,
+  events: AgendaEvent[],
+  range: [number, number],
+  hourPx: number = DEFAULT_HOUR_PX,
+): { key: string; top: number; used: number; capacity: number; full: boolean }[] {
+  const capacity = columnCapacity(column);
+  if (capacity <= 1) return [];
+  const perMinute = hourPx / 60;
+  const calendarId = column.calendars[0].id;
+  const dayStart = zonedToUtc(column.dayKey, 0, column.zone).getTime();
+  const dayEnd = zonedToUtc(addDays(column.dayKey, 1), 0, column.zone).getTime();
+  const [from, until] = range;
+  const items: { start: number; end: number; full: boolean }[] = [];
+  for (const event of events) {
+    // What holds a spot: the database's count (092) leaves out only the cancelled.
+    if (event.calendar_id !== calendarId || event.status === 'cancelled') continue;
+    const start = new Date(event.starts_at).getTime();
+    const end = new Date(event.ends_at).getTime();
+    if (end <= dayStart || start >= dayEnd) continue;
+    const startMinute = Math.max(from, (Math.max(start, dayStart) - dayStart) / 60000);
+    const endMinute = Math.min(until, (Math.min(end, dayEnd) - dayStart) / 60000);
+    if (endMinute <= startMinute) continue;
+    items.push({ start: startMinute, end: endMinute, full: event.kind === 'block' });
+  }
+  return spotBadges(items, capacity).map((badge) => ({
+    key: `spot-${badge.start}`,
+    top: (badge.start - from) * perMinute,
+    used: badge.used,
+    capacity,
+    full: badge.full,
+  }));
 }
 
 /**
@@ -445,15 +507,38 @@ export function TimeGrid({
 
   const ghost = drag;
 
+  // A column with several spots side by side is wider (092); the others
+  // share what is left. The header and the body use the same weights.
+  const widthOf = (column: GridColumn) => columnRem(columnCapacity(column));
+  const growOf = (column: GridColumn) => ({ flex: `${widthOf(column) / COLUMN_REM} 1 0%` });
+  const gridRem = 3.5 + columns.reduce((sum, column) => sum + widthOf(column), 0);
+
   return (
     <div className="surface overflow-hidden rounded-3xl">
       <div ref={scroller} className="overflow-auto overscroll-contain" style={{ maxHeight }}>
-        <div style={{ minWidth: `${3.5 + columns.length * 8.5}rem` }}>
+        <div style={{ minWidth: `${gridRem}rem` }}>
           {/* ---- Column headers: fixed while the hours scroll ---- */}
           <div className="sticky top-0 z-30 flex border-b border-foreground/10 bg-card">
             <div className="sticky left-0 z-10 w-14 shrink-0 bg-card" />
             {columns.map((column) => {
-              const heading = (
+              const heading = column.person ? (
+                <div className="flex min-w-0 items-center justify-center gap-2">
+                  <CalendarAvatar calendar={column.person} size="md" />
+                  <div className="min-w-0 text-left">
+                    <p
+                      className={cn(
+                        'truncate text-sm font-medium',
+                        column.isToday ? 'text-primary' : 'text-foreground',
+                      )}
+                    >
+                      {column.title}
+                    </p>
+                    {column.subtitle ? (
+                      <p className="truncate text-xs text-muted-foreground">{column.subtitle}</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
                 <>
                   <p
                     className={cn(
@@ -478,7 +563,8 @@ export function TimeGrid({
               return (
                 <div
                   key={column.key}
-                  className="min-w-0 flex-1 border-l border-foreground/10 text-center"
+                  className="min-w-0 border-l border-foreground/10 text-center"
+                  style={growOf(column)}
                 >
                   {onOpenColumn ? (
                     <button
@@ -526,10 +612,10 @@ export function TimeGrid({
                   }}
                   data-testid={`agenda-column-${column.key}`}
                   className={cn(
-                    'relative min-w-0 flex-1 border-l border-foreground/10 select-none',
+                    'relative min-w-0 border-l border-foreground/10 select-none',
                     canBook && 'cursor-pointer',
                   )}
-                  style={{ height: bodyHeight }}
+                  style={{ height: bodyHeight, ...growOf(column) }}
                   onPointerDown={(e) => {
                     if (!canBook || !onPickRange || e.button !== 0) return;
                     press(e, {
@@ -703,6 +789,24 @@ export function TimeGrid({
                       </button>
                     );
                   })}
+
+                  {/* Several spots (092): how many are taken at each busy
+                      stretch, on its top line at the right. */}
+                  {placeSpots(column, events, range, hourPx).map(({ key, top, used, capacity, full }) => (
+                    <span
+                      key={key}
+                      className={cn(
+                        'pointer-events-none absolute right-1 z-10 -translate-y-1/2 rounded-full border bg-card px-1.5 text-[10px] leading-[14px] font-medium whitespace-nowrap tabular-nums shadow-sm',
+                        full
+                          ? 'border-amber-400/50 text-amber-400'
+                          : 'border-foreground/15 text-muted-foreground',
+                      )}
+                      // Never under the names at the very top of the grid.
+                      style={{ top: Math.max(top, 8) }}
+                    >
+                      {full ? 'lotado' : `${used} de ${capacity}`}
+                    </span>
+                  ))}
 
                   {ghostHere ? (
                     <div

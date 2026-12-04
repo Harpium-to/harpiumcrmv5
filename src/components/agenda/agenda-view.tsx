@@ -41,12 +41,13 @@ import { describeSeries } from '@/lib/agenda/recurrence';
 import {
   busyOf,
   dayRanges,
+  peakWithin,
   visibleRange,
   type HoursRow,
   type Interval,
   type Slot,
 } from '@/lib/agenda/slots';
-import { describeAgendaError } from '@/lib/agenda/status';
+import { describeAgendaError, slotTakenMessage } from '@/lib/agenda/status';
 import type {
   AgendaStore,
   CalendarsResult,
@@ -81,13 +82,16 @@ import type {
 } from '@/types';
 
 import { AgendaPrint } from './agenda-print';
+import { CalendarAvatar } from './calendar-avatar';
 import { CalendarsDialog } from './calendars-dialog';
 import { DayList } from './day-list';
+import { AgendaTasks } from './agenda-tasks';
 import { EventDialog, type EventSeed, type SaveOutcome } from './event-dialog';
 import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
 import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
 import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
+import { useNovo } from '@/hooks/use-novo';
 
 /**
  * team  the day, one column per professional (the studio's sheet);
@@ -223,6 +227,18 @@ export function writeOf(event: AgendaEvent, patch: Partial<EventWrite> = {}): Ev
   };
 }
 
+/** The other events (not cancelled) a moved one would overlap in its agenda. */
+function inTheWay(events: AgendaEvent[], event: Pick<AgendaEvent, 'id'>, move: EventMove): AgendaEvent[] {
+  return events.filter(
+    (e) =>
+      e.id !== event.id &&
+      e.calendar_id === move.calendarId &&
+      e.status !== 'cancelled' &&
+      new Date(e.starts_at) < move.end &&
+      new Date(e.ends_at) > move.start,
+  );
+}
+
 /**
  * What a moved appointment would land on in its agenda: the first
  * other event (not cancelled) it would overlap, or null.
@@ -232,16 +248,39 @@ export function clashOf(
   event: Pick<AgendaEvent, 'id'>,
   move: EventMove,
 ): AgendaEvent | null {
-  return (
-    events.find(
-      (e) =>
-        e.id !== event.id &&
-        e.calendar_id === move.calendarId &&
-        e.status !== 'cancelled' &&
-        new Date(e.starts_at) < move.end &&
-        new Date(e.ends_at) > move.start,
-    ) ?? null
+  return inTheWay(events, event, move)[0] ?? null;
+}
+
+/** Why a drop does not fit: what is there, or the 092 reason. */
+export type MoveConflict =
+  | { reason: 'full'; clash: AgendaEvent }
+  | { reason: 'no_spot' | 'same_contact' };
+
+/**
+ * The database's rule (092), checked before asking it, so a drop on a
+ * taken time says why at once. One spot, or a block being moved:
+ * anything there is in the way. Several spots: a block there, the same
+ * client already there, or every spot taken at some moment of it.
+ */
+export function moveConflict(
+  events: AgendaEvent[],
+  event: Pick<AgendaEvent, 'id' | 'kind' | 'contact_id'>,
+  move: EventMove,
+  capacity = 1,
+): MoveConflict | null {
+  const others = inTheWay(events, event, move);
+  if (others.length === 0) return null;
+  if (capacity <= 1 || event.kind === 'block') return { reason: 'full', clash: others[0] };
+  const block = others.find((e) => e.kind === 'block');
+  if (block) return { reason: 'full', clash: block };
+  if (event.contact_id && others.some((e) => e.contact_id === event.contact_id)) {
+    return { reason: 'same_contact' };
+  }
+  const peak = peakWithin(
+    { start: move.start, end: move.end },
+    others.map((e) => ({ start: new Date(e.starts_at), end: new Date(e.ends_at) })),
   );
+  return peak >= capacity ? { reason: 'no_spot' } : null;
 }
 
 const firstNameOf = (event: AgendaEvent) =>
@@ -324,6 +363,8 @@ export function AgendaView({
   }, [data]);
   // Whether this server has 089 (known once the agendas were read).
   const teamAgenda = data?.status === 'ready' && store.supportsTeamAgenda();
+  const calendarPhoto = data?.status === 'ready' && store.supportsCalendarPhoto();
+  const calendarCapacity = data?.status === 'ready' && store.supportsCapacity();
 
   // The professionals on screen: the chips switch them off and on.
   const hidden = useMemo(() => parseIds(storedHidden), [storedHidden]);
@@ -541,6 +582,7 @@ export function AgendaView({
         title: c.name,
         subtitle: count === 0 ? 'Nada marcado' : count === 1 ? '1 agendamento' : `${count} agendamentos`,
         color: teamCalendars.length > 1 ? c.color : undefined,
+        person: c,
         isToday: anchor === dayKeyOf(now, c.timezone),
       };
     });
@@ -560,13 +602,16 @@ export function AgendaView({
         // Busy in Google (071): never offered as free.
         ...google
           .filter((b) => b.calendar_id === calendarId)
-          .map((b) => ({ start: new Date(b.starts_at), end: new Date(b.ends_at) })),
+          .map((b) => ({ start: new Date(b.starts_at), end: new Date(b.ends_at), full: true })),
       ];
     },
     [store],
   );
 
   // ---- What the buttons open ----
+
+  // "Novo › Horário na agenda" in the top bar (C4).
+  useNovo('horario', () => openNew('appointment'), canBook);
 
   function openNew(kind: 'appointment' | 'block') {
     const target = shownCalendars[0] ?? activeCalendars[0];
@@ -586,17 +631,12 @@ export function AgendaView({
   }
 
   /** A column of several professionals books with the first one free then. */
+  /** The column's first agenda with room at that time (a spot left, 092). */
   function freeCalendarIn(column: GridColumn, start: Date, end: Date): AgendaCalendar {
+    const newcomer = { id: '', kind: 'appointment' as const, contact_id: null };
     return (
       column.calendars.find(
-        (c) =>
-          !events.some(
-            (e) =>
-              e.calendar_id === c.id &&
-              e.status !== 'cancelled' &&
-              new Date(e.starts_at) < end &&
-              new Date(e.ends_at) > start,
-          ),
+        (c) => !moveConflict(events, newcomer, { calendarId: c.id, start, end }, c.capacity ?? 1),
       ) ?? column.calendars[0]
     );
   }
@@ -784,8 +824,13 @@ export function AgendaView({
   }
 
   function moveEvent(event: AgendaEvent, move: EventMove) {
-    const clash = clashOf(events, event, move);
-    if (clash) {
+    const conflict = moveConflict(events, event, move, calendarsById[move.calendarId]?.capacity ?? 1);
+    if (conflict && conflict.reason !== 'full') {
+      toast.error(slotTakenMessage(conflict.reason));
+      return;
+    }
+    if (conflict) {
+      const clash = conflict.clash;
       const owner = calendarsById[clash.calendar_id];
       const clashZone = owner?.timezone ?? zone;
       toast.error(
@@ -925,6 +970,8 @@ export function AgendaView({
       hoursByCalendar={hoursByCalendar}
       templates={templates}
       teamAgenda={teamAgenda}
+      calendarPhoto={calendarPhoto}
+      calendarCapacity={calendarCapacity}
       onSave={async (values, hours, id) => {
         const error = await store.saveCalendar(values, hours, id);
         // Reload even on failure: the agenda may exist without its hours.
@@ -1126,11 +1173,7 @@ export function AgendaView({
                   onDoubleClick={() => setShown([c.id])}
                   className={cn('chip flex items-center gap-1.5 px-3 py-1 text-xs', !on && 'opacity-60')}
                 >
-                  <span
-                    aria-hidden
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: on ? c.color : 'transparent', boxShadow: `inset 0 0 0 1.5px ${c.color}` }}
-                  />
+                  <CalendarAvatar calendar={c} size="sm" className={cn(!on && 'grayscale')} />
                   {c.name}
                 </button>
               );
@@ -1157,12 +1200,8 @@ export function AgendaView({
             ) : null}
           </div>
         ) : (
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <span
-              aria-hidden
-              className="size-2 rounded-full"
-              style={{ backgroundColor: activeCalendars[0].color }}
-            />
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <CalendarAvatar calendar={activeCalendars[0]} size="sm" />
             {activeCalendars[0].name}
           </p>
         )}
@@ -1242,6 +1281,11 @@ export function AgendaView({
             googleBusy={googleBusy}
           />
         )}
+
+        {/* Tasks due on these days (C1), beside the appointments. */}
+        <div data-print="hide">
+          <AgendaTasks firstDay={firstDay} dayCount={dayCount} />
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
           <p>

@@ -11,6 +11,7 @@ import { BASELINE_WEEKS, Ledger, median } from './deteccao'
 import type { DailyContext, RadarState } from './livro'
 import { formatValue } from './metricas'
 import { addDays, isoWeek, weekdayOf } from './tempo'
+import { isSuggestionKind, suggestionLine, type SuggestionKind } from '@/lib/automations/suggestion-catalog'
 
 // ============================================================
 // The weekly digest (Fase 4). The numbers are put together here, in
@@ -41,6 +42,8 @@ export interface DigestData {
   forecast: { low: number; high: number; expected: number; month: string } | null
   cooling: number
   stalled: number
+  /** Automations the CRM suggests (A4, 093), one sentence each. */
+  suggestions?: string[]
 }
 
 const LINES: { key: string; label: string; unit: DigestLine['unit'] }[] = [
@@ -147,6 +150,7 @@ export function digestForAi(d: DigestData): string {
     )
   }
   out.push(`LEADS ESPERANDO RESPOSTA: ${d.cooling}. NEGÓCIOS COM BOA CHANCE PARADOS: ${d.stalled}.`)
+  if (d.suggestions?.length) out.push(`AUTOMAÇÕES QUE O CRM SUGERE (na tela Automações): ${d.suggestions.join(' | ')}`)
   return out.join('\n')
 }
 
@@ -210,6 +214,7 @@ export function fallbackDigest(d: DigestData): string {
       `- Previsão do mês: entre ${formatValue('money', d.forecast.low)} e ${formatValue('money', d.forecast.high)}.`,
     )
   }
+  for (const s of (d.suggestions ?? []).slice(0, 2)) todo.push(`- O CRM sugere uma automação: ${s}`)
   if (todo.length > 0) parts.push('O que fazer:\n' + todo.join('\n'))
   return parts.join('\n\n')
 }
@@ -232,7 +237,7 @@ export async function resumoStep(ctx: DailyContext): Promise<Partial<RadarState>
   const from = addDays(end, -7 * (BASELINE_WEEKS + 1))
   const ledger = new Ledger(await loadLedger(admin, accountId, from, end))
 
-  const [alertsRes, coolingRes, panelDeals] = await Promise.all([
+  const [alertsRes, coolingRes, panelDeals, suggestionsRes] = await Promise.all([
     admin
       .from('radar_alerts')
       .select('title, tone')
@@ -249,6 +254,13 @@ export async function resumoStep(ctx: DailyContext): Promise<Partial<RadarState>
       .eq('account_id', accountId)
       .eq('status', 'open')
       .limit(5000),
+    // A4 (093): an error before it means none.
+    admin
+      .from('automation_suggestions')
+      .select('kind, amount, details')
+      .eq('account_id', accountId)
+      .eq('status', 'new')
+      .limit(2),
   ])
   const { forecastMonth } = await import('./chance')
   const deals = (panelDeals.data ?? []) as {
@@ -279,6 +291,13 @@ export async function resumoStep(ctx: DailyContext): Promise<Partial<RadarState>
     cooling: Array.isArray(coolingRes.data) ? coolingRes.data.length : 0,
     stalled: 0,
   })
+  data.suggestions = ((suggestionsRes.error ? [] : suggestionsRes.data ?? []) as {
+    kind: string
+    amount: number
+    details: Record<string, unknown> | null
+  }[])
+    .filter((r) => isSuggestionKind(r.kind))
+    .map((r) => suggestionLine(r.kind as SuggestionKind, Number(r.amount) || 0, r.details ?? {}))
 
   const pkg = digestForAi(data)
   let text = fallbackDigest(data)
@@ -294,7 +313,7 @@ export async function resumoStep(ctx: DailyContext): Promise<Partial<RadarState>
       void logAiUsage(admin, {
         accountId,
         conversationId: null,
-        mode: 'draft',
+        source: 'radar',
         provider: config.provider,
         model: config.model,
         usage: generated.usage,

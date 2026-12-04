@@ -9,7 +9,7 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
-import { AtSign, ChevronDown, Hand, Search, X } from "lucide-react";
+import { AtSign, ChevronDown, Clock, Hand, Pin, Search, X } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { initials as initialsOf, useMembers, useTeams } from "@/hooks/use-atendimento";
 import { useNow } from "@/hooks/use-now";
@@ -32,14 +32,41 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Situacao } from "@/lib/contexto/situacao";
+import { useConversationStates } from "@/hooks/use-conversation-states";
+import {
+  bySnooze,
+  countSnoozed,
+  isMarkedUnread,
+  isPinned,
+  isSnoozed,
+  pinnedFirst,
+  snoozeLabel,
+  type ConversationState,
+} from "@/lib/inbox/estado";
 
+import { inboxKey, neighbor } from "@/lib/inbox/atalhos";
+import {
+  CONVERSATION_FIRST_PAGE,
+  CONVERSATION_MAX,
+  conversationRange,
+  pageWasFull,
+} from "@/lib/inbox/paginas";
+
+import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
 
 interface ConversationListProps {
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
   conversations: Conversation[];
-  onConversationsLoaded: (conversations: Conversation[]) => void;
+  /**
+   * replace: the first page, on opening. append: an older page read in
+   * the background. refresh: the newest page read again (C8).
+   */
+  onConversationsLoaded: (
+    conversations: Conversation[],
+    mode?: "replace" | "append" | "refresh",
+  ) => void;
   /**
    * Increment to force the fetch effect below to refire. The parent
    * bumps this on realtime reconnect / tab visibility → visible so the
@@ -64,6 +91,12 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
   closed: "bg-muted-foreground",
 };
 
+const STATUS_TITLE: Record<ConversationStatus, string> = {
+  open: "Aberta",
+  pending: "Pendente",
+  closed: "Encerrada",
+};
+
 
 
 type InboxFilter =
@@ -73,7 +106,10 @@ type InboxFilter =
   | "waiting"
   | "mine"
   | "unassigned"
-  | "myteams";
+  | "myteams"
+  | "snoozed";
+
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram" };
 
 const FILTER_STORAGE_KEY = "harpium.inbox.filter";
 const TEAM_STORAGE_KEY = "harpium.inbox.team";
@@ -118,6 +154,8 @@ export function ConversationList({
 
   const { members } = useMembers();
   const { teams } = useTeams();
+  // My snoozes, pins and "não lida" (095).
+  const { states, available: statesAvailable } = useConversationStates();
   const userId = user?.id ?? null;
   const myTeamIds = useMemo(
     () =>
@@ -135,10 +173,11 @@ export function ConversationList({
     ...(myTeamIds.length > 0 ? [{ label: t("filterMyTeams"), value: "myteams" as const }] : []),
     { label: t("filterWaiting"), value: "waiting" },
     { label: t("filterUnread"), value: "unread" },
+    ...(statesAvailable ? [{ label: t("filterSnoozed"), value: "snoozed" as const }] : []),
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
-  ], [t, myTeamIds.length]);
+  ], [t, myTeamIds.length, statesAvailable]);
 
   const [search, setSearch] = useState("");
   // The last filter and setor each person used, remembered on this device.
@@ -168,12 +207,20 @@ export function ConversationList({
     writeStored(TEAM_STORAGE_KEY, next);
   }, []);
   const [loading, setLoading] = useState(true);
+  // The older conversations, coming in pages behind the first (C8).
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [capped, setCapped] = useState(false);
+  // The next page to read; null once every page came.
+  const nextPageRef = useRef<number | null>(null);
+  const loadedOnceRef = useRef(false);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
+  // WhatsApp / Instagram (C2) — offered only when both have conversations.
+  const [channelFilter, setChannelFilter] = useState<string | null>(null);
 
   // Keep the latest callback in a ref so the fetch effect below can
   // have a stable, empty-dep identity. Previously the fetch useCallback
@@ -195,12 +242,20 @@ export function ConversationList({
   useEffect(() => {
     const supabase = createClient();
     let cancelled = false;
-
-    (async () => {
-      const { data, error } = await supabase
+    const again = loadedOnceRef.current;
+    // Newest first; the id breaks ties so the pages never overlap.
+    const readPage = (index: number) => {
+      const [from, to] = conversationRange(index);
+      return supabase
         .from("conversations")
         .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false });
+        .order("last_message_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+    };
+
+    (async () => {
+      const { data, error } = await readPage(0);
 
       if (cancelled) return;
 
@@ -216,8 +271,39 @@ export function ConversationList({
         return;
       }
 
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
+      const first = normalizeConversations(data ?? []);
+      // Read again (connection back, tab back in view): what changed is
+      // on top, so the newest page is enough; the older ones stay.
+      onConversationsLoadedRef.current(first, again ? "refresh" : "replace");
+      loadedOnceRef.current = true;
       setLoading(false);
+      if (!again) nextPageRef.current = pageWasFull(first.length, CONVERSATION_FIRST_PAGE) ? 1 : null;
+
+      // The rest, page by page behind the first — or what a re-read
+      // interrupted. The filters work on them as they arrive.
+      let index = nextPageRef.current;
+      if (index === null) return;
+      setLoadingMore(true);
+      try {
+        while (index !== null && !cancelled) {
+          const [from, to] = conversationRange(index);
+          const { data: more, error: moreError } = await readPage(index);
+          if (cancelled) return;
+          if (moreError) {
+            console.error("Failed to fetch older conversations:", moreError.message);
+            return;
+          }
+          const rows = normalizeConversations(more ?? []);
+          if (rows.length > 0) onConversationsLoadedRef.current(rows, "append");
+          const full = pageWasFull(rows.length, to - from + 1);
+          const reachedMax = full && to + 1 >= CONVERSATION_MAX;
+          if (reachedMax) setCapped(true);
+          index = full && !reachedMax ? index + 1 : null;
+          nextPageRef.current = index;
+        }
+      } finally {
+        setLoadingMore(false);
+      }
     })();
 
     return () => {
@@ -254,6 +340,13 @@ export function ConversationList({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [conversations]);
 
+  const channels = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of conversations) set.add(c.channel ?? "whatsapp");
+    return Array.from(set).sort();
+  }, [conversations]);
+  const activeChannel = channelFilter && channels.includes(channelFilter) ? channelFilter : null;
+
   const tagsById = useMemo(() => {
     const m = new Map<string, Tag>();
     for (const t of tags) m.set(t.id, t);
@@ -266,7 +359,10 @@ export function ConversationList({
         case "all":
           return true;
         case "unread":
-          return c.unread_count > 0;
+          return c.unread_count > 0 || isMarkedUnread(states.get(c.id));
+        case "snoozed":
+          // Which are snoozed is decided below, with the clock.
+          return true;
         case "waiting":
           return !!c.needs_human_since;
         case "mine":
@@ -284,17 +380,25 @@ export function ConversationList({
           return c.status === f;
       }
     },
-    [userId, myTeamIds],
+    [userId, myTeamIds, states],
   );
 
   // How many each filter holds, for the counters next to them.
   const filterCounts = useMemo(() => {
     const counts: Partial<Record<InboxFilter, number>> = {};
+    const nowDate = new Date(now);
     for (const opt of ["mine", "unassigned", "myteams", "waiting"] as InboxFilter[]) {
-      counts[opt] = conversations.filter((c) => matchesFilter(c, opt)).length;
+      counts[opt] = conversations.filter(
+        (c) => matchesFilter(c, opt) && !isSnoozed(states.get(c.id), nowDate),
+      ).length;
     }
+    counts.snoozed = countSnoozed(
+      conversations.map((c) => c.id),
+      states,
+      nowDate,
+    );
     return counts;
-  }, [conversations, matchesFilter]);
+  }, [conversations, matchesFilter, states, now]);
 
   const filtered = useMemo(() => {
     let result = conversations.filter((c) => matchesFilter(c, filter));
@@ -302,6 +406,10 @@ export function ConversationList({
     // A setor picked in the "Setor" menu (and still existing).
     if (teamFilter && activeTeams.some((tm) => tm.id === teamFilter)) {
       result = result.filter((c) => c.team_id === teamFilter);
+    }
+
+    if (activeChannel) {
+      result = result.filter((c) => (c.channel ?? "whatsapp") === activeChannel);
     }
 
     // Contact-based filters (tags via OR logic, exact company match).
@@ -324,9 +432,42 @@ export function ConversationList({
       });
     }
 
-    // Someone has to answer these: always on top, longest wait first.
-    return waitingFirst(result);
-  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, search, selectedTagIds, selectedCompany]);
+    // Someone has to answer these: always on top, longest wait first —
+    // after the ones this person pinned. What they snoozed is out of
+    // sight until it comes back (or only it, under "Adiadas").
+    return pinnedFirst(
+      bySnooze(waitingFirst(result), states, new Date(now), filter === "snoozed"),
+      states,
+    );
+  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, activeChannel, search, selectedTagIds, selectedCompany, states, now]);
+
+  // J / K: the next and the previous conversation of the list as it is
+  // filtered (C2), outside the boxes.
+  const keyState = useRef({ filtered, activeConversationId, onSelect });
+  useEffect(() => {
+    keyState.current = { filtered, activeConversationId, onSelect };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = inboxKey(e, e.target as HTMLElement | null);
+      if (action !== "next" && action !== "prev") return;
+      const { filtered: list, activeConversationId: active, onSelect: select } = keyState.current;
+      const id = neighbor(
+        list.map((c) => c.id),
+        active,
+        action === "next" ? 1 : -1,
+      );
+      const conv = id ? list.find((c) => c.id === id) : null;
+      if (!conv) return;
+      e.preventDefault();
+      select(conv);
+      requestAnimationFrame(() =>
+        document.getElementById(`conversa-${conv.id}`)?.scrollIntoView({ block: "nearest" }),
+      );
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const memberName = useMemo(() => {
     const m = new Map<string, string>();
@@ -468,6 +609,37 @@ export function ConversationList({
                       <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tm.color }} />
                       <span className="truncate">{tm.name}</span>
                     </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {channels.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className={cn(
+                  "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
+                  activeChannel ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {activeChannel ? CHANNEL_LABEL[activeChannel] ?? activeChannel : t("channel")}
+                <ChevronDown className="h-3 w-3" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-44 border-border bg-popover">
+                <DropdownMenuItem
+                  onClick={() => setChannelFilter(null)}
+                  className={cn("text-sm", !activeChannel ? "text-primary" : "text-popover-foreground")}
+                >
+                  {t("allChannels")}
+                </DropdownMenuItem>
+                {channels.map((ch) => (
+                  <DropdownMenuItem
+                    key={ch}
+                    onClick={() => setChannelFilter(ch)}
+                    className={cn("text-sm", activeChannel === ch ? "text-primary" : "text-popover-foreground")}
+                  >
+                    {CHANNEL_LABEL[ch] ?? ch}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -658,8 +830,20 @@ export function ConversationList({
                 }
                 team={conv.team_id ? teamById.get(conv.team_id) ?? null : null}
                 situacao={situacoes?.[conv.id] ?? null}
+                state={states.get(conv.id)}
+                now={now}
+                withMenu={statesAvailable}
               />
             ))}
+            {loadingMore ? (
+              <p className="px-4 py-3 text-center text-xs text-muted-foreground">
+                Carregando conversas mais antigas…
+              </p>
+            ) : capped ? (
+              <p className="px-4 py-3 text-center text-xs text-muted-foreground">
+                As conversas mais antigas aparecem na busca geral (Ctrl+K).
+              </p>
+            ) : null}
           </div>
         )}
       </ScrollArea>
@@ -680,6 +864,11 @@ interface ConversationItemProps {
   team?: { name: string; color: string } | null;
   /** Who the person is (088): Cliente, Em negociação… */
   situacao?: Situacao | null;
+  /** This person's pin / "não lida" / snooze of it (095). */
+  state?: ConversationState;
+  now?: number;
+  /** The "…" menu (and right-click) to pin, mark unread, snooze. */
+  withMenu?: boolean;
 }
 
 export function ConversationItem({
@@ -692,8 +881,18 @@ export function ConversationItem({
   ownerName,
   team,
   situacao,
+  state,
+  now,
+  withMenu = false,
 }: ConversationItemProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const contact = conversation.contact;
+  const pinned = isPinned(state);
+  const markedUnread = isMarkedUnread(state);
+  const snoozedUntil =
+    now !== undefined && isSnoozed(state, new Date(now)) && state?.snoozed_until
+      ? new Date(state.snoozed_until)
+      : null;
   const displayName = contact?.name || contact?.phone || t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
 
@@ -718,6 +917,18 @@ export function ConversationItem({
         : t("waitingNobody");
 
   return (
+    <div
+      id={`conversa-${conversation.id}`}
+      className="group relative"
+      onContextMenu={
+        withMenu
+          ? (e) => {
+              e.preventDefault();
+              setMenuOpen(true);
+            }
+          : undefined
+      }
+    >
     <button
       onClick={handleClick}
       className={cn(
@@ -748,7 +959,15 @@ export function ConversationItem({
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground">
+            {pinned ? (
+              <Pin className="size-3 shrink-0 -rotate-45 text-primary" aria-label="Fixada" />
+            ) : null}
+            <span
+              className={cn(
+                "truncate text-sm text-foreground",
+                markedUnread ? "font-semibold" : "font-medium",
+              )}
+            >
               {displayName}
             </span>
             {/* Which door this thread uses. Only drawn for Instagram:
@@ -793,17 +1012,23 @@ export function ConversationItem({
                 {owner === currentUserId ? "eu" : initialsOf(ownerName)}
               </span>
             )}
-            {conversation.unread_count > 0 && (
+            {conversation.unread_count > 0 ? (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                 {conversation.unread_count}
               </span>
-            )}
+            ) : markedUnread ? (
+              <span
+                className="h-2.5 w-2.5 rounded-full bg-primary"
+                title="Marcada como não lida"
+                aria-label="Marcada como não lida"
+              />
+            ) : null}
             <span
               className={cn(
                 "h-2 w-2 rounded-full",
                 STATUS_COLORS[conversation.status]
               )}
-              title={conversation.status}
+              title={STATUS_TITLE[conversation.status] ?? conversation.status}
             />
           </div>
         </div>
@@ -820,7 +1045,25 @@ export function ConversationItem({
             </span>
           </span>
         )}
+        {snoozedUntil && now !== undefined ? (
+          <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <Clock className="h-3 w-3 shrink-0" />
+            <span className="truncate">Adiada {snoozeLabel(snoozedUntil, new Date(now))}</span>
+          </span>
+        ) : null}
       </div>
     </button>
+      {withMenu ? (
+        <ConversationStateMenu
+          conversationId={conversation.id}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          className={cn(
+            "absolute right-2 top-2 h-6 w-6 bg-card opacity-0 shadow-sm ring-1 ring-border transition-opacity",
+            "group-hover:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:pointer-events-none",
+          )}
+        />
+      ) : null}
+    </div>
   );
 }

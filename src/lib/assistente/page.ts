@@ -24,6 +24,7 @@ const SCREENS: [prefix: string, name: string][] = [
   ['/pipelines', 'Funis (negócios)'],
   ['/agenda', 'Agenda'],
   ['/relatorios', 'Relatórios'],
+  ['/radar', 'Radar (monitoramento)'],
   ['/agents', 'Agentes de IA'],
   ['/automations', 'Automações'],
   ['/flows', 'Fluxos'],

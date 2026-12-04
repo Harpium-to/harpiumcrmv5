@@ -2,9 +2,11 @@ import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { buildContactExport, EXPORT_COLUMNS, parseExportFilters } from '@/lib/contacts/export';
 import { csvResponse, slugForFilename, toCsv } from '@/lib/reports/csv';
 
-// GET /api/contacts/export?search=&tags=<id,id> — the Contacts screen's
-// list as a CSV (Fase 9): the same search and tag filter, every page,
-// with tags and the open deal's stage. Admins only: it hands out the
+// GET /api/contacts/export?search=&tags=<id,id>&source=&temperature=
+// &owner=&quiet=&ids=<id,id> — the Contacts screen's list as a CSV
+// (Fase 9; C6 added origin, temperature, who answers, silence and "only
+// the selection"): the same filters, every page, with tags and the
+// open deal's stage. Admins only: it hands out the
 // whole contact list at once. Read through the admin's own session, so
 // RLS keeps it to their CRM.
 export async function GET(request: Request) {

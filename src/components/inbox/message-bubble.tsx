@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { format } from "date-fns";
+import { AudioTranscript } from "./audio-transcript";
 import { ReplyQuote } from "./reply-quote";
 import { MessageReactions } from "./message-reactions";
 import { InteractivePreview } from "@/components/interactive/interactive-preview";
@@ -172,6 +173,7 @@ function MessageContent({ message, t }: { message: Message, t: ReturnType<typeof
           ) : (
             <MediaUnavailable label={t("audio")} t={t} />
           )}
+          <AudioTranscript message={message} />
         </div>
       );
 

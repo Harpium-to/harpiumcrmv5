@@ -14,7 +14,14 @@ import { AGENT_ROLES } from '@/lib/agents/roles'
 import { LINKS, clip, dateTime } from '../format'
 import { parseLocalDateTime } from '../time'
 import { nameMaps } from './leitura'
-import { describeSteps, describeTrigger, stepsSendToCustomer, type NameMaps, type StepLike } from './descrever'
+import {
+  describeRunOptions,
+  describeSteps,
+  describeTrigger,
+  stepsSendToCustomer,
+  type NameMaps,
+  type StepLike,
+} from './descrever'
 import { ToolError, type Prepared, type ToolContext, type ToolDef } from '../types'
 
 // ============================================================
@@ -41,6 +48,16 @@ export const TRIGGER_TYPES = [
   'tag_added',
   'interactive_reply',
   'manual',
+  // Migration 093 (docs/plano-crm-dia-a-dia.md, A2 and A5).
+  'customer_silent',
+  'deal_stage_entered',
+  'deal_stuck',
+  'deal_won',
+  'deal_lost',
+  'appointment_booked',
+  'appointment_no_show',
+  'conversation_closed',
+  'date_reached',
 ] as const
 
 export const STEP_TYPES = [
@@ -53,6 +70,9 @@ export const STEP_TYPES = [
   'assign_conversation',
   'update_contact_field',
   'create_deal',
+  'move_deal',
+  'create_task',
+  'notify_member',
   'wait',
   'condition',
   'send_webhook',
@@ -82,7 +102,7 @@ const TRIGGER_SCHEMA = {
 
 const MAX_STEPS = 30
 
-interface Draft {
+export interface Draft {
   triggerType: string
   triggerConfig: Row
   steps: BuilderStepInput[]
@@ -136,7 +156,7 @@ function fold(s: string): string {
  * every id against this CRM, and return the draft plus a list of tags
  * to create. Never writes.
  */
-async function buildDraft(
+export async function buildDraft(
   ctx: ToolContext,
   names: NameMaps,
   trigger: { tipo: string; config?: Row },
@@ -169,6 +189,55 @@ async function buildDraft(
   }
   if (trigger.tipo === 'keyword_match') {
     triggerConfig.match_type = triggerConfig.match_type === 'exact' ? 'exact' : 'contains'
+  }
+  if (trigger.tipo === 'customer_silent') {
+    // Tags by name, like the steps; never created here (a filter on a
+    // tag nobody has would never fire).
+    if (Array.isArray(triggerConfig.etiquetas)) {
+      const ids = Array.isArray(triggerConfig.tag_ids) ? [...(triggerConfig.tag_ids as string[])] : []
+      for (const name of triggerConfig.etiquetas as unknown[]) {
+        const id = tagByName.get(fold(String(name)))
+        if (!id) problems.push(`a etiqueta "${String(name)}" não existe`)
+        else if (!ids.includes(id)) ids.push(id)
+      }
+      triggerConfig.tag_ids = ids
+      delete triggerConfig.etiquetas
+    }
+    for (const id of (Array.isArray(triggerConfig.tag_ids) ? triggerConfig.tag_ids : []) as unknown[]) {
+      if (!names.tags.has(String(id))) problems.push('uma etiqueta do gatilho não é deste CRM')
+    }
+    for (const id of (Array.isArray(triggerConfig.stage_ids) ? triggerConfig.stage_ids : []) as unknown[]) {
+      if (!names.stages.has(String(id))) problems.push('uma etapa do gatilho não é deste CRM')
+    }
+    if (triggerConfig.only_open === undefined) triggerConfig.only_open = true
+  }
+  if (trigger.tipo === 'deal_stage_entered' || trigger.tipo === 'deal_stuck') {
+    if (!names.stages.has(String(triggerConfig.stage_id))) problems.push('a etapa do gatilho não é deste CRM')
+  }
+  if (
+    ['deal_stage_entered', 'deal_won', 'deal_lost'].includes(trigger.tipo) &&
+    triggerConfig.pipeline_id &&
+    !names.pipelines.has(String(triggerConfig.pipeline_id))
+  ) {
+    problems.push('o funil do gatilho não é deste CRM')
+  }
+  if ((trigger.tipo === 'appointment_booked' || trigger.tipo === 'appointment_no_show') && triggerConfig.calendar_id) {
+    const { data: cal } = await ctx.db
+      .from('calendars')
+      .select('id')
+      .eq('id', String(triggerConfig.calendar_id))
+      .eq('account_id', ctx.accountId)
+      .maybeSingle()
+    if (!cal) problems.push('a agenda do gatilho não é deste CRM')
+  }
+  if (trigger.tipo === 'date_reached' && triggerConfig.source === 'contact_field') {
+    const { data: field } = await ctx.db
+      .from('custom_fields')
+      .select('id')
+      .eq('id', String(triggerConfig.field_id ?? ''))
+      .eq('account_id', ctx.accountId)
+      .maybeSingle()
+    if (!field) problems.push('o campo de data do gatilho não é deste CRM')
   }
 
   const members = new Set<string>()
@@ -220,6 +289,32 @@ async function buildDraft(
       }
     }
     if (s.step_type === 'agent_handoff' && !c.role) c.role = 'sdr'
+    if (s.step_type === 'move_deal') {
+      const stageId = String(c.stage_id ?? '')
+      if (!names.stages.has(stageId)) problems.push('a etapa do passo "mover negócio" não é deste CRM')
+      else if (!c.pipeline_id) {
+        const pipeline = names.stagePipeline?.get(stageId)
+        if (pipeline) c.pipeline_id = pipeline
+      }
+      if (c.pipeline_id && !names.pipelines.has(String(c.pipeline_id))) {
+        problems.push('o funil do passo "mover negócio" não é deste CRM')
+      }
+    }
+    if (s.step_type === 'create_task') {
+      c.assignee = c.assignee === 'specific' ? 'specific' : 'conversation_owner'
+      if (c.assignee === 'specific' && !members.has(String(c.user_id))) {
+        problems.push('a pessoa da tarefa não é da equipe')
+      }
+    }
+    if (s.step_type === 'notify_member') {
+      c.target = c.target === 'specific' || c.target === 'admins' ? c.target : 'conversation_owner'
+      if (c.target === 'specific' && !members.has(String(c.user_id))) {
+        problems.push('a pessoa do aviso não é da equipe')
+      }
+    }
+    if (s.step_type === 'condition' && (c.subject === 'customer_replied' || c.subject === 'team_replied')) {
+      c.operand = c.operand === 'no' ? 'no' : 'yes'
+    }
   })
   if (problems.length) return { error: problems.join('; ') }
 
@@ -242,7 +337,7 @@ async function buildDraft(
 }
 
 /** Create the tags the draft needs and put their ids into the steps. */
-async function materializeTags(ctx: ToolContext, steps: BuilderStepInput[]): Promise<void> {
+export async function materializeTags(ctx: ToolContext, steps: BuilderStepInput[]): Promise<void> {
   const wanted = new Set<string>()
   walkSteps(steps, (s) => {
     if (s.step_config.__etiqueta_nova) wanted.add(String(s.step_config.__etiqueta_nova))
@@ -266,7 +361,7 @@ async function materializeTags(ctx: ToolContext, steps: BuilderStepInput[]): Pro
 }
 
 /** Names for the card, including the tags still to be created. */
-function namesWithNew(names: NameMaps, steps: BuilderStepInput[]): NameMaps {
+export function namesWithNew(names: NameMaps, steps: BuilderStepInput[]): NameMaps {
   const tags = new Map(names.tags)
   walkSteps(steps, (s) => {
     const n = s.step_config.__etiqueta_nova
@@ -278,7 +373,7 @@ function namesWithNew(names: NameMaps, steps: BuilderStepInput[]): NameMaps {
   return { ...names, tags }
 }
 
-function stripPreviewIds(steps: BuilderStepInput[]): void {
+export function stripPreviewIds(steps: BuilderStepInput[]): void {
   walkSteps(steps, (s) => {
     if (typeof s.step_config.tag_id === 'string' && s.step_config.tag_id.startsWith('nova:')) {
       delete s.step_config.tag_id
@@ -325,6 +420,7 @@ const criarAutomacao: ToolDef = {
     const lines = [
       describeTrigger(draft.triggerType, draft.triggerConfig, shown),
       ...describeSteps(draft.steps as StepLike[], shown),
+      ...describeRunOptions(draft.triggerType, draft.triggerConfig),
     ]
     stripPreviewIds(draft.steps)
     const badges = ['Nasce desligada']

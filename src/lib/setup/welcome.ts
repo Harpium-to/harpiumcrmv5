@@ -244,8 +244,16 @@ export function outOfOfficeAutomation(hours: BusinessHours | null): PresetAutoma
   }
 }
 
+/**
+ * The follow-up: the "Cliente sem responder" recipe (093). It writes
+ * only to a customer who went quiet after our message, stops when they
+ * answer and never silences the AI (it is not a reply to a message).
+ */
+/** What the follow-up preset was called before 093. */
+const OLD_FOLLOW_UP_NAME = 'Lembrete de retorno'
+
 export function followUpAutomation(): PresetAutomation {
-  const t = AUTOMATION_TEMPLATES.follow_up_reminder
+  const t = AUTOMATION_TEMPLATES.follow_up_3
   return {
     key: 'follow_up',
     name: t.name,
@@ -260,11 +268,12 @@ export function followUpAutomation(): PresetAutomation {
  * The person asked for the AI and for an automation that answers every
  * message: while that automation is on, the AI stays silent
  * (ai/auto-reply.ts). The greeting does not count — it answers only
- * the first message.
+ * the first message — and neither does the follow-up, which writes
+ * to customers who went quiet.
  */
 export function needsAiWarning(wants: readonly WelcomeWant[] | null): boolean {
   if (!wants) return false
-  return wants.includes('ia') && (wants.includes('out_of_office') || wants.includes('follow_up'))
+  return wants.includes('ia') && wants.includes('out_of_office')
 }
 
 /**
@@ -322,7 +331,9 @@ export function buildPreset(
   }
   if (wants.has('follow_up')) {
     const auto = followUpAutomation()
-    if (!named(auto.name)) extras.push(auto)
+    // The old preset's name counts too: a CRM that has it gets the
+    // swap offered on the Automações screen, not a second follow-up.
+    if (!named(auto.name) && !named(OLD_FOLLOW_UP_NAME)) extras.push(auto)
   }
 
   return {
