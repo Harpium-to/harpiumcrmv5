@@ -18,7 +18,8 @@ import { waitInfo } from "@/lib/inbox/handoff-wait";
 /**
  * Conversations the AI handed to the team that nobody has answered
  * yet (`needs_human_since`, migration 058), for every screen: the
- * floating alert, the menu badge and the browser tab title. The inbox
+ * floating alert, the menu badge and (through AvisosProvider) the
+ * browser tab title. The inbox
  * list reads the same column from its own data.
  *
  * One provider for the whole dashboard so there is a single realtime
@@ -205,12 +206,8 @@ export function WaitingConversationsProvider({ children }: { children: React.Rea
     return { items, lateCount, now };
   }, [map, now]);
 
-  // "(2) Harpium CRM" in the tab, so it shows from another tab too.
-  const count = value.items.length;
-  useEffect(() => {
-    const base = document.title.replace(/^\(\d+\) /, "");
-    document.title = count > 0 ? `(${count}) ${base}` : base;
-  }, [count, pathname, now]);
+  // The "(3)" in the tab title counts these together with the unread
+  // ones: see AvisosProvider (hooks/use-avisos.tsx).
 
   return <WaitingContext.Provider value={value}>{children}</WaitingContext.Provider>;
 }

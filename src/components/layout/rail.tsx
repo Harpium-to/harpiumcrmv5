@@ -16,7 +16,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmContext } from "@/hooks/use-crm-context";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
-import { useTotalUnread } from "@/hooks/use-total-unread";
+import { useTotalUnread } from "@/hooks/use-avisos";
 import { useWaitingConversations } from "@/hooks/use-waiting-conversations";
 
 interface RailProps {

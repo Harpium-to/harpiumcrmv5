@@ -11,6 +11,7 @@ import { SettingsOverview } from '@/components/settings/settings-overview';
 import { ProfileForm } from '@/components/settings/profile-form';
 import { SecurityPanel } from '@/components/settings/security-panel';
 import { AppearancePanel } from '@/components/settings/appearance-panel';
+import { AvisosPanel } from '@/components/settings/avisos-panel';
 import { WhatsAppPathSettings } from '@/components/settings/whatsapp-path';
 import { TemplateManager } from '@/components/settings/template-manager';
 import { QuickRepliesManager } from '@/components/settings/quick-replies-manager';
@@ -64,6 +65,7 @@ export default function SettingsPage() {
     profile: <ProfileForm />,
     security: <SecurityPanel />,
     appearance: <AppearancePanel />,
+    avisos: <AvisosPanel />,
     extensao: <ExtensionPanel />,
     whatsapp: <WhatsAppPathSettings />,
     templates: <TemplateManager />,

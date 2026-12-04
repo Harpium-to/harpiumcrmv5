@@ -1,4 +1,5 @@
 import {
+  BellRing,
   Bot,
   CalendarDays,
   Coins,
@@ -32,6 +33,7 @@ export const SETTINGS_SECTIONS = [
   'profile',
   'security',
   'appearance',
+  'avisos',
   'extensao',
   'whatsapp',
   'templates',
@@ -64,6 +66,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   profile: { id: 'profile', label: 'Seu perfil', icon: User, group: 'account' },
   security: { id: 'security', label: 'Login e segurança', icon: Shield, group: 'account' },
   appearance: { id: 'appearance', label: 'Aparência', icon: Palette, group: 'account' },
+  avisos: { id: 'avisos', label: 'Avisos', icon: BellRing, group: 'account' },
   extensao: { id: 'extensao', label: 'Extensão do Chrome', icon: Puzzle, group: 'account' },
   whatsapp: { id: 'whatsapp', label: 'WhatsApp', icon: PlugZap, group: 'workspace' },
   templates: { id: 'templates', label: 'Modelos', icon: FileText, group: 'workspace' },
