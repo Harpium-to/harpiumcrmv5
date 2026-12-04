@@ -17,6 +17,9 @@ export const MEDIA_MARK: Record<string, string> = {
 /** A voice message the CRM tried to turn into text and could not. */
 export const AUDIO_UNHEARD = '[áudio que não deu para ouvir]'
 
+/** What the transcription stores for an audio with no words in it. */
+export const NO_SPEECH = '(áudio sem fala)'
+
 /**
  * What the model is told about the marks — part of every prompt that
  * reads a conversation (lib/ai/defaults.ts).

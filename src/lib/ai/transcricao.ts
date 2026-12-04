@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { NO_SPEECH } from '@/lib/ai/media-marks'
 import { logAiUsage } from '@/lib/ai/usage'
 import type { AiUsage } from '@/lib/ai/types'
 import { downloadMedia, getMediaUrl } from '@/lib/whatsapp/meta-api'
@@ -16,6 +17,13 @@ export const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe'
 const OPENAI_TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions'
 /** OpenAI's limit per file. */
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
+/**
+ * How long OpenAI gets to answer. A WhatsApp voice note takes 2–6 s;
+ * on arrival the webhook waits for it inside its 60 s (plano IA áudio).
+ */
+export const TRANSCRIBE_TIMEOUT_MS = 20_000
+/** How long fetching the audio may take. */
+const DOWNLOAD_TIMEOUT_MS = 15_000
 
 export type TranscribeFailure =
   | 'not_found'
@@ -29,7 +37,7 @@ export type TranscribeFailure =
 export const FAILURE_TEXT: Record<TranscribeFailure, string> = {
   not_found: 'Mensagem não encontrada.',
   not_audio: 'Essa mensagem não é um áudio.',
-  no_key: 'Falta a chave da OpenAI do CRM (em Agentes › IA).',
+  no_key: 'Falta a chave da OpenAI do CRM (em Agentes › Ajustes).',
   no_media: 'Não consegui baixar o áudio.',
   too_big: 'O áudio passa de 25 MB.',
   provider: 'A OpenAI não conseguiu transcrever esse áudio.',
@@ -114,7 +122,24 @@ export async function loadOpenAiKey(db: SupabaseClient, accountId: string): Prom
   return null
 }
 
-async function loadAudio(
+/** `work`, or `fallback` when it takes longer than `ms`. Never rejects on time. */
+function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
+function loadAudio(
+  db: SupabaseClient,
+  accountId: string,
+  mediaUrl: string,
+): Promise<{ bytes: Uint8Array; mimeType: string } | TranscribeFailure> {
+  return withTimeout(fetchAudio(db, accountId, mediaUrl), DOWNLOAD_TIMEOUT_MS, 'no_media')
+}
+
+async function fetchAudio(
   db: SupabaseClient,
   accountId: string,
   mediaUrl: string,
@@ -150,9 +175,15 @@ async function loadAudio(
   }
 }
 
-async function callOpenAi(
+/**
+ * Audio bytes → text, with the CRM's OpenAI key. Null when OpenAI said
+ * no, failed, or took longer than `timeoutMs`. Never throws. Shared by
+ * a received audio and by speaking in Automações (Fase 4).
+ */
+export async function transcribeAudio(
   apiKey: string,
   audio: { bytes: Uint8Array; mimeType: string },
+  opts: { timeoutMs?: number } = {},
 ): Promise<{ text: string; usage: AiUsage | null } | null> {
   const form = new FormData()
   const mime = audio.mimeType.split(';')[0].trim() || 'audio/ogg'
@@ -160,16 +191,23 @@ async function callOpenAi(
   form.set('model', TRANSCRIBE_MODEL)
   form.set('language', 'pt')
   form.set('response_format', 'json')
-  const res = await fetch(OPENAI_TRANSCRIBE_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: form,
-  })
-  if (!res.ok) {
-    console.error(`[transcrição] OpenAI respondeu ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`)
+  try {
+    const res = await fetch(OPENAI_TRANSCRIBE_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? TRANSCRIBE_TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      console.error(`[transcrição] OpenAI respondeu ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`)
+      return null
+    }
+    return parseTranscription(await res.json().catch(() => null))
+  } catch (err) {
+    const late = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+    console.error(`[transcrição] ${late ? 'a OpenAI passou do tempo limite' : 'falha ao chamar a OpenAI'}:`, err instanceof Error ? err.message : err)
     return null
   }
-  return parseTranscription(await res.json().catch(() => null))
 }
 
 /**
@@ -218,7 +256,7 @@ export async function transcribeMessage(
   const audio = await loadAudio(db, input.accountId, msg.media_url)
   if (typeof audio === 'string') return fail(audio)
 
-  const result = await callOpenAi(apiKey, audio)
+  const result = await transcribeAudio(apiKey, audio)
   if (!result) return fail('provider')
 
   await logAiUsage(db, {
@@ -232,10 +270,26 @@ export async function transcribeMessage(
   const text = result.text.slice(0, 20000)
   const { error: upErr } = await db
     .from('messages')
-    .update({ transcript: text || '(áudio sem fala)', transcript_at: new Date().toISOString(), transcript_error: null })
+    .update({ transcript: text || NO_SPEECH, transcript_at: new Date().toISOString(), transcript_error: null })
     .eq('id', msg.id)
   if (upErr) return { ok: false, error: 'unavailable' }
-  return { ok: true, text: text || '(áudio sem fala)' }
+  return { ok: true, text: text || NO_SPEECH }
+}
+
+/**
+ * Take an audio for transcription: mark it "em transcrição" unless
+ * someone already did. Whoever gets true transcribes it; the webhook
+ * and the scheduler never both do. A database without 095: false.
+ */
+export async function claimTranscription(db: SupabaseClient, messageId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('messages')
+    .update({ transcript_at: new Date().toISOString() })
+    .eq('id', messageId)
+    .is('transcript_at', null)
+    .is('transcript', null)
+    .select('id')
+  return !error && Array.isArray(data) && data.length > 0
 }
 
 /** The scheduler's turn: the CRMs that turned it on. Never throws. */
@@ -244,6 +298,8 @@ export async function transcribePending(db: SupabaseClient, limit = 10): Promise
   if (error) return null
   let done = 0
   for (const row of (data ?? []) as { message_id: string; account_id: string }[]) {
+    // The webhook may have taken it since the list was read.
+    if (!(await claimTranscription(db, row.message_id).catch(() => false))) continue
     const r = await transcribeMessage(db, { accountId: row.account_id, messageId: row.message_id }).catch(() => null)
     if (r?.ok) done += 1
   }

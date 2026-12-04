@@ -35,6 +35,7 @@ function fakeAdmin(world: World) {
       const answer = () => {
         if (table === 'contacts' && op === 'insert') return { data: { id: 'ct-new' }, error: null }
         if (table === 'conversations' && op === 'insert') return { data: { id: 'conv-new' }, error: null }
+        if (table === 'messages' && op === 'insert') return { data: { id: 'msg-new' }, error: null }
         if (table === 'conversations' && wantsUnread) return { data: { unread_count: world.unread }, error: null }
         if (table === 'conversations') {
           return { data: world.conversationExists ? [{ id: 'conv-1' }] : [], error: null }
@@ -111,6 +112,7 @@ describe('ingestUazapiInbound', () => {
       contactCreated: false,
       isFirstInbound: false,
       contentType: 'text',
+      messageId: 'msg-new',
     })
     expect(messageRow(inserts)).toMatchObject({
       sender_type: 'customer',

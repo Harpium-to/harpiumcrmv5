@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatMessage } from './types'
 import { aiContextMessageLimit } from './defaults'
-import { AUDIO_UNHEARD, MEDIA_MARK } from './media-marks'
+import { AUDIO_UNHEARD, MEDIA_MARK, NO_SPEECH } from './media-marks'
 
 export { AUDIO_UNHEARD, MEDIA_MARK, MEDIA_MARKS_RULE, withoutMediaMark } from './media-marks'
 
@@ -46,6 +46,7 @@ export function messageText(
   if (mark) {
     if (row.content_type === 'audio') {
       const heard = row.transcript?.trim()
+      if (heard === NO_SPEECH) return AUDIO_UNHEARD
       if (heard) return `${mark} ${heard}`
       if (row.transcript_error) return AUDIO_UNHEARD
     }
