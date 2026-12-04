@@ -55,6 +55,7 @@ import { AiPendingReply } from "./ai-pending-reply";
 import { ContactTagChips } from "./contact-tag-chips";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
+import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -1077,6 +1078,14 @@ export function MessageThread({
               />
             </button>
           )}
+
+          {/* "Lembrar amanhã" (C1): a task for tomorrow at 9:00,
+              tied to this conversation. */}
+          <RemindTomorrowButton
+            contactId={contact.id}
+            contactName={contact.name ?? contact.phone ?? null}
+            conversationId={conversation.id}
+          />
 
           {/* Status dropdown */}
           <DropdownMenu>

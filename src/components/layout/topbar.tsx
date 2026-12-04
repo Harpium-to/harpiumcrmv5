@@ -8,7 +8,7 @@ import { LifeBuoy, LogOut, Menu, Puzzle, Settings as SettingsIcon, User, Wrench 
 
 import { useAuth } from "@/hooks/use-auth";
 import { useBrand } from "@/hooks/use-brand";
-import { activeNavItem, sectionsFor } from "@/lib/nav";
+import { activeNavItem, defaultSectionFor, sectionsFor } from "@/lib/nav";
 import { AgentPulseChip } from "@/components/agents/agent-pulse-chip";
 import { SetupChip } from "@/components/setup/setup-chip";
 import { ModeToggle } from "@/components/layout/mode-toggle";
@@ -109,7 +109,7 @@ export function TopBar({ onOpenNav }: TopBarProps) {
                   icon: s.icon,
                   href: `${current.href}?tab=${s.value}`,
                 }))}
-                fallbackValue={sections[0]!.value}
+                fallbackValue={defaultSectionFor(current.href, accountRole) ?? sections[0]!.value}
               />
             </Suspense>
           ) : (

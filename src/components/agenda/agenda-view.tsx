@@ -85,6 +85,7 @@ import { AgendaPrint } from './agenda-print';
 import { CalendarAvatar } from './calendar-avatar';
 import { CalendarsDialog } from './calendars-dialog';
 import { DayList } from './day-list';
+import { AgendaTasks } from './agenda-tasks';
 import { EventDialog, type EventSeed, type SaveOutcome } from './event-dialog';
 import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
@@ -1276,6 +1277,11 @@ export function AgendaView({
             googleBusy={googleBusy}
           />
         )}
+
+        {/* Tasks due on these days (C1), beside the appointments. */}
+        <div data-print="hide">
+          <AgendaTasks firstDay={firstDay} dayCount={dayCount} />
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
           <p>

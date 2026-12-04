@@ -184,6 +184,10 @@ export interface ContactTask {
   /** Who it is for — the person reminded when it comes due. */
   assigned_to: string | null;
   created_at: string;
+  /** The deal it moves forward (095). */
+  deal_id?: string | null;
+  /** The conversation it came from (095), e.g. "Lembrar amanhã". */
+  conversation_id?: string | null;
 }
 
 /**

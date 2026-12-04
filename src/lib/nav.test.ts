@@ -109,3 +109,15 @@ describe('sectionsFor', () => {
     expect(sectionsFor('/inbox', 'owner')).toBeUndefined()
   })
 })
+
+describe('defaultSectionFor', () => {
+  it('opens the Painel on the day for the team and on the numbers for owner and admin', async () => {
+    const { defaultSectionFor, sectionsFor } = await import('./nav')
+    expect(sectionsFor('/dashboard', 'agent')?.map((s) => s.value)).toEqual(['meu-dia', 'tarefas', 'overview'])
+    expect(defaultSectionFor('/dashboard', 'agent')).toBe('meu-dia')
+    expect(defaultSectionFor('/dashboard', 'viewer')).toBe('meu-dia')
+    expect(defaultSectionFor('/dashboard', 'owner')).toBe('overview')
+    expect(defaultSectionFor('/dashboard', 'admin')).toBe('overview')
+    expect(defaultSectionFor('/relatorios', 'owner')).toBe('overview')
+  })
+})

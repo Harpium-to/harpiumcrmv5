@@ -8,6 +8,7 @@ import {
   GitBranch,
   LifeBuoy,
   LayoutDashboard,
+  ListChecks,
   Magnet,
   MessageSquare,
   Plug,
@@ -17,6 +18,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sun,
   Users,
   Wallet,
   Workflow,
@@ -167,6 +169,18 @@ export function sectionsFor(
 }
 
 /**
+ * Which section a route opens on with no `?tab=`. The Painel opens on
+ * "Meu dia" for whoever attends or sells, and on the numbers for owner
+ * and admin, who mostly come to read them.
+ */
+export function defaultSectionFor(href: string, role: AccountRole | null): string | undefined {
+  if (href === "/dashboard") {
+    return role === "owner" || role === "admin" ? "overview" : "meu-dia";
+  }
+  return sectionsFor(href, role)?.[0]?.value;
+}
+
+/**
  * Sub-sections for the top bar's pill track, keyed by nav href.
  *
  * Only routes with a genuine internal split appear here. A route with
@@ -177,6 +191,13 @@ export function sectionsFor(
  * Labels index the `TopBar` namespace in messages/*.json.
  */
 export const NAV_SECTIONS: Record<string, NavSection[]> = {
+  // C1: the Painel opens on the person's day; the company's numbers are
+  // a tab away (and the default for owner and admin, see below).
+  "/dashboard": [
+    { value: "meu-dia", labelKey: "dashboardMyDay", icon: Sun },
+    { value: "tarefas", labelKey: "dashboardTasks", icon: ListChecks },
+    { value: "overview", labelKey: "dashboardOverview", icon: LayoutDashboard },
+  ],
   "/agents": [
     { value: "team", labelKey: "agentsTeam", icon: Bot },
     { value: "working", labelKey: "agentsWorking2", icon: Activity },

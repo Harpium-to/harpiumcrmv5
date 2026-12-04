@@ -87,7 +87,10 @@
     "notificationsEmpty": "Nenhuma notificação ainda",
     "notificationsSeeAll": "Ver todas",
     "notificationsUnread": "Não lida",
-    "menuHelp": "Ajuda"
+    "menuHelp": "Ajuda",
+    "dashboardMyDay": "Meu dia",
+    "dashboardTasks": "Tarefas",
+    "dashboardOverview": "Visão geral"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
