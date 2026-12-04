@@ -1,6 +1,8 @@
 # Plano: CRM mais simples no dia a dia, automações por conversa e aba de Custos
 
-Escrito em 3/12/2026. **Aprovado em 3/12/2026, inteiro, com as propostas das 11 decisões.** A implementação ainda não começou.
+Escrito em 3/12/2026. **Aprovado em 3/12/2026, inteiro, com as propostas das 11 decisões.**
+
+**Andamento:** lote A (A1 a A5) feito em 3/12/2026, na branch `feat/automacoes-faceis`, com a migration 093. Ainda não está no ar: falta aplicar a 093 (depois da 091 e da 092 do PR #66) e fazer o merge, com o seu OK. Lotes B e C não começaram.
 
 ## O que foi pedido
 
@@ -281,8 +283,7 @@ Ordem proposta: lote A (automações), depois lote B (custos), depois lote C com
 
 A 091 e a 092 (PR #66) ainda não estão em produção. As deste plano começam na 093, e cada uma entra com a sua fase:
 
-- **A2:** marca de "silêncio já tratado" por conversa, e opções de parada e de horário na automação.
-- **A4:** tabela de sugestões.
+- **A2 a A5 (feito, migration 093):** fila de eventos das automações, gatilhos que olham para trás (cliente sem responder, negócio parado, data chegando) com a marca de "já tratado", limite de mensagens por contato somando automações e agentes, tabela de sugestões e a varredura semanal, resultados de cada automação, aviso "automação" e a origem da etiqueta (`contact_tags.via`).
 - **B1 e B3:** colunas novas no registro de uso de IA (origem, agente, cache, valor), tabela de preços, cotação e orçamento.
 - **B2:** custo diário do WhatsApp por categoria e o registro de cobrança por mensagem.
 - **C1, C2, C5, C7:** tarefas ligadas a negócio e conversa; estado da conversa por pessoa (adiada, fixada, não lida) e notas internas; motivo de perda e data de entrada na etapa; texto do áudio.
