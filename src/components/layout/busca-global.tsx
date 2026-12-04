@@ -50,11 +50,16 @@ export function BuscaGlobal({ className }: { className?: string }) {
         onClick={() => setOpen(true)}
         aria-label="Buscar"
         title={`Buscar contato, negócio, tarefa ou tela (${mod} K)`}
-        className={cn("chip h-10 px-3 text-sm", className)}
+        // Looks like a field (sunk, square-ish), not like a section
+        // pill: the bar's tabs sit right beside it.
+        className={cn(
+          "inline-flex h-10 items-center gap-2 rounded-xl bg-foreground/[0.05] px-3 text-sm text-muted-foreground ring-1 ring-foreground/10 transition-colors ring-inset hover:bg-foreground/[0.08] hover:text-foreground 2xl:w-44",
+          className,
+        )}
       >
-        <Search className="size-4" />
-        <span className="hidden text-muted-foreground xl:inline">Buscar</span>
-        <kbd className="hidden rounded border border-border px-1 text-[10px] text-muted-foreground xl:inline">
+        <Search className="size-4 shrink-0" />
+        <span className="hidden flex-1 text-left 2xl:inline">Buscar…</span>
+        <kbd className="hidden rounded border border-border bg-background/60 px-1 text-[10px] text-muted-foreground xl:inline">
           {mod} K
         </kbd>
       </button>

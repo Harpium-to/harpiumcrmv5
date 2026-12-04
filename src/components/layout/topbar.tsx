@@ -33,6 +33,9 @@ interface TopBarProps {
   onOpenNav?: () => void;
 }
 
+/** A hairline between the bar's kinds of thing (see TopBar). */
+const DIVIDER = "hidden h-6 w-px shrink-0 bg-foreground/10 sm:block";
+
 /**
  * The floating top bar: brand on the left, the current screen's
  * sections in the middle, live status and the account on the right.
@@ -42,6 +45,13 @@ interface TopBarProps {
  * backdrop reading as one continuous plane instead of three boxed-off
  * regions. Nothing here scrolls away: it is `sticky`, so the sections
  * and the agent pulse stay reachable from the bottom of a long list.
+ *
+ * Three kinds of thing share the bar, and each looks like its kind:
+ *   - this screen: a badge in its part's hue (the rail's groups,
+ *     `data-grupo`) and its sections in the same hue;
+ *   - what works anywhere: the search field and "Novo", then the
+ *     agents and the tools as chips;
+ *   - status: bell, help, theme — plain icons, after a divider.
  */
 export function TopBar({ onOpenNav }: TopBarProps) {
   const t = useTranslations("Sidebar");
@@ -94,8 +104,19 @@ export function TopBar({ onOpenNav }: TopBarProps) {
           </span>
         </Link>
 
-        {/* ---- Centre: this screen's sections, or its name ---- */}
-        <div className="flex min-w-0 flex-1 justify-center">
+        {/* ---- Centre: this screen — its badge, then its sections or its name ---- */}
+        <div
+          data-grupo={current?.group}
+          className="flex min-w-0 flex-1 items-center justify-center gap-2"
+        >
+          {current ? (
+            <span
+              title={t(current.labelKey)}
+              className="grupo-suave grupo-texto grupo-borda flex size-9 shrink-0 items-center justify-center rounded-full"
+            >
+              <current.icon className="size-4" aria-hidden />
+            </span>
+          ) : null}
           {sections && current ? (
             <Suspense
               fallback={
@@ -105,6 +126,7 @@ export function TopBar({ onOpenNav }: TopBarProps) {
               }
             >
               <SectionTrack
+                className="trilha-grupo"
                 items={sections.map((s) => ({
                   value: s.value,
                   label: tb(s.labelKey),
@@ -125,6 +147,7 @@ export function TopBar({ onOpenNav }: TopBarProps) {
         {/* Tighter on a phone: with the bell here too, the screen's
             name needs the room. */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <span aria-hidden className={DIVIDER} />
           {/* First steps, while the CRM is still being set up (083).
               On a phone the Painel's card does this job. */}
           <SetupChip className="hidden sm:inline-flex" />
@@ -141,11 +164,15 @@ export function TopBar({ onOpenNav }: TopBarProps) {
             href="/ferramentas"
             aria-label={t("tools")}
             data-active={pathname === "/ferramentas" || pathname.startsWith("/ferramentas/")}
-            className="chip hidden h-10 px-3.5 text-sm sm:inline-flex"
+            title={t("tools")}
+            className="chip hidden h-10 px-3 text-sm sm:inline-flex"
           >
             <Wrench className="size-4" />
-            <span className="hidden xl:inline">{t("tools")}</span>
+            {/* Names from 1536px: below that the screen's sections need
+                the room (Agentes has seven), and the icons have titles. */}
+            <span className="hidden 2xl:inline">{t("tools")}</span>
           </Link>
+          <span aria-hidden className={DIVIDER} />
           <NotificationsBell />
           <PageHelp />
           <ModeToggle />

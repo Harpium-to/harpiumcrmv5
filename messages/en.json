@@ -1001,6 +1001,7 @@
       "recipesTitle": "Ready-made recipes",
       "recipesHint": "They come with the right logic: they stop when the customer replies and wait for business hours.",
       "startersTitle": "To get started",
+      "yoursTitle": "Your automations",
       "oldFollowUp": "This is the old \"Lembrete de retorno\": it sends the message after EVERY incoming message, even when the conversation went on.",
       "oldFollowUpSwap": "Swap for the new follow-up",
       "oldFollowUpSwapped": "Done: the new follow-up was created and the old one switched off.",

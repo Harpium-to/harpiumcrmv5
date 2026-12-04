@@ -1001,6 +1001,7 @@
       "recipesTitle": "Receitas prontas",
       "recipesHint": "Já vêm com a lógica certa: param quando o cliente responde e esperam o horário de atendimento.",
       "startersTitle": "Para começar",
+      "yoursTitle": "Suas automações",
       "oldFollowUp": "Este é o \"Lembrete de retorno\" antigo: ele manda a mensagem depois de TODA mensagem recebida, mesmo que a conversa tenha continuado.",
       "oldFollowUpSwap": "Trocar pelo follow-up novo",
       "oldFollowUpSwapped": "Pronto: o follow-up novo foi criado e o antigo foi desligado.",
