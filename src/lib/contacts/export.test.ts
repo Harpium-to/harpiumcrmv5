@@ -15,6 +15,18 @@ describe('parseExportFilters', () => {
     });
   });
 
+  it('takes the new filters (095) and a selection', () => {
+    const id = '11111111-2222-3333-4444-555555555555';
+    expect(
+      parseExportFilters(
+        new URL(`https://crm/api/contacts/export?source=&temperature=hot&owner=${id}&quiet=30&ids=${id},x,${id}`),
+      ),
+    ).toEqual({ search: null, tagIds: [], source: '', temperature: 'hot', owner: id, quietDays: 30, ids: [id] });
+    expect(
+      parseExportFilters(new URL('https://crm/api/contacts/export?temperature=boiling&owner=eu&quiet=0')),
+    ).toEqual({ search: null, tagIds: [] });
+  });
+
   it('is no filter at all when nothing is sent', () => {
     expect(parseExportFilters(new URL('https://crm/api/contacts/export'))).toEqual({
       search: null,

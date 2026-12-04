@@ -32,6 +32,22 @@
 --      snooze runs out (once per snooze).
 --  10. Realtime for conversation_user_state and contact_notes.
 --
+-- C6 — Contatos
+--  11. contact_segments: a filter of the Contacts screen saved with a
+--      name, shared by the CRM's team.
+--  12. filter_contacts(): the Contacts list filtered by origin,
+--      temperature, who answers the conversation, "sem conversa há X
+--      dias", tags and search — paged and counted in one query (like
+--      025). SECURITY INVOKER.
+--  13. contact_sources(): the origins in use, for the filter's list.
+--  14. find_duplicate_contacts(): groups of contacts that look like the
+--      same person (same email, same phone ending, same full name).
+--  15. merge_contacts(keep, drop): one contact absorbs the other —
+--      everything that points to the dropped one (found in the catalog,
+--      so tables added later are covered too) moves to the kept one;
+--      two conversations become one; empty fields are filled in; a note
+--      records what was merged.
+--
 -- Safe to apply before the code (nothing reads it yet) and idempotent.
 -- ============================================================
 
@@ -486,3 +502,364 @@ BEGIN
     END IF;
   END IF;
 END $$;
+
+-- ------------------------------------------------------------
+-- 11. Saved segments of the Contacts screen
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.contact_segments (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id  UUID NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 60),
+  -- {search, tagIds, source, temperature, owner, quietDays}: what the
+  -- screen's filters hold. "owner": "mine" means whoever opens it.
+  filters     JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(filters) = 'object'),
+  created_by  UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_segments_account_name
+  ON public.contact_segments (account_id, lower(btrim(name)));
+
+ALTER TABLE public.contact_segments ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS contact_segments_select ON public.contact_segments;
+DROP POLICY IF EXISTS contact_segments_insert ON public.contact_segments;
+DROP POLICY IF EXISTS contact_segments_update ON public.contact_segments;
+DROP POLICY IF EXISTS contact_segments_delete ON public.contact_segments;
+
+CREATE POLICY contact_segments_select ON public.contact_segments FOR SELECT
+  USING (is_account_member(account_id));
+CREATE POLICY contact_segments_insert ON public.contact_segments FOR INSERT
+  WITH CHECK (is_account_member(account_id, 'agent'));
+CREATE POLICY contact_segments_update ON public.contact_segments FOR UPDATE
+  USING (is_account_member(account_id, 'agent'))
+  WITH CHECK (is_account_member(account_id, 'agent'));
+CREATE POLICY contact_segments_delete ON public.contact_segments FOR DELETE
+  USING (is_account_member(account_id, 'agent'));
+
+COMMENT ON TABLE public.contact_segments IS
+  'A Contacts filter saved with a name (095), shared by the CRM''s team.';
+
+-- ------------------------------------------------------------
+-- 12. The Contacts list with every filter, paged and counted
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.filter_contacts(
+  p_search      TEXT    DEFAULT NULL,
+  p_tag_ids     UUID[]  DEFAULT NULL,
+  -- '' = contacts with no origin.
+  p_source      TEXT    DEFAULT NULL,
+  p_temperature TEXT    DEFAULT NULL,
+  -- NULL: anyone. 'none': nobody answers the conversation (or there is
+  -- none). Otherwise a user id.
+  p_owner       TEXT    DEFAULT NULL,
+  -- No message for at least this many days (counted from the contact's
+  -- creation when there never was a conversation).
+  p_quiet_days  INT     DEFAULT NULL,
+  p_limit       INT     DEFAULT 25,
+  p_offset      INT     DEFAULT 0
+)
+RETURNS TABLE (contact contacts, total_count BIGINT)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  WITH matched AS (
+    SELECT c.id, c.created_at
+    FROM contacts c
+    -- One conversation per (account, contact) — 036.
+    LEFT JOIN conversations cv
+      ON cv.contact_id = c.id AND cv.account_id = c.account_id
+    WHERE (
+        p_search IS NULL
+        OR c.name ILIKE '%' || p_search || '%'
+        OR c.phone ILIKE '%' || p_search || '%'
+        OR c.email ILIKE '%' || p_search || '%'
+      )
+      AND (
+        p_tag_ids IS NULL OR cardinality(p_tag_ids) = 0
+        OR EXISTS (
+          SELECT 1 FROM contact_tags ct
+           WHERE ct.contact_id = c.id AND ct.tag_id = ANY (p_tag_ids)
+        )
+      )
+      AND (
+        p_source IS NULL
+        OR (p_source = '' AND NULLIF(btrim(c.source), '') IS NULL)
+        OR c.source = p_source
+      )
+      AND (p_temperature IS NULL OR c.temperature = p_temperature)
+      AND (
+        p_owner IS NULL
+        OR (p_owner = 'none' AND cv.assigned_agent_id IS NULL)
+        OR cv.assigned_agent_id::text = p_owner
+      )
+      AND (
+        p_quiet_days IS NULL
+        OR COALESCE(cv.last_message_at, c.created_at)
+           < NOW() - make_interval(days => GREATEST(p_quiet_days, 0))
+      )
+  ),
+  page AS (
+    SELECT id, count(*) OVER () AS total_count
+    FROM matched
+    ORDER BY created_at DESC, id
+    LIMIT LEAST(GREATEST(p_limit, 1), 1000) OFFSET GREATEST(p_offset, 0)
+  )
+  SELECT c AS contact, page.total_count
+  FROM page
+  JOIN contacts c ON c.id = page.id
+  ORDER BY c.created_at DESC, c.id;
+$$;
+
+ALTER FUNCTION public.filter_contacts(TEXT, UUID[], TEXT, TEXT, TEXT, INT, INT, INT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.filter_contacts(TEXT, UUID[], TEXT, TEXT, TEXT, INT, INT, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.filter_contacts(TEXT, UUID[], TEXT, TEXT, TEXT, INT, INT, INT) TO authenticated;
+
+-- ------------------------------------------------------------
+-- 13. The origins in use, most common first
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.contact_sources()
+RETURNS TABLE (source TEXT, total BIGINT)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  SELECT btrim(c.source) AS source, count(*) AS total
+    FROM contacts c
+   WHERE NULLIF(btrim(c.source), '') IS NOT NULL
+   GROUP BY btrim(c.source)
+   ORDER BY count(*) DESC, btrim(c.source)
+   LIMIT 100;
+$$;
+
+ALTER FUNCTION public.contact_sources() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.contact_sources() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.contact_sources() TO authenticated;
+
+-- ------------------------------------------------------------
+-- 14. Contacts that look like the same person
+--
+-- The phone is already unique per CRM (022), so a duplicate is the
+-- same number written another way (with or without 55, with or without
+-- the 9) — the last 8 digits match — or the same email, or the same
+-- full name (two words at least). The person decides; nothing merges
+-- by itself.
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.find_duplicate_contacts(p_limit INT DEFAULT 50)
+RETURNS TABLE (reason TEXT, contact_ids UUID[])
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  WITH base AS (
+    SELECT c.id, c.created_at,
+           NULLIF(lower(btrim(c.email)), '') AS email_key,
+           CASE WHEN length(c.phone_normalized) BETWEEN 10 AND 13
+                THEN right(c.phone_normalized, 8) END AS phone_key,
+           CASE WHEN btrim(c.name) ~ '\S+\s+\S+'
+                THEN lower(regexp_replace(btrim(c.name), '\s+', ' ', 'g')) END AS name_key
+      FROM contacts c
+  ),
+  groups AS (
+    SELECT 'phone' AS reason, array_agg(id ORDER BY created_at, id) AS ids, max(created_at) AS newest
+      FROM base WHERE phone_key IS NOT NULL GROUP BY phone_key HAVING count(*) > 1
+    UNION ALL
+    SELECT 'email', array_agg(id ORDER BY created_at, id), max(created_at)
+      FROM base WHERE email_key IS NOT NULL GROUP BY email_key HAVING count(*) > 1
+    UNION ALL
+    SELECT 'name', array_agg(id ORDER BY created_at, id), max(created_at)
+      FROM base WHERE name_key IS NOT NULL GROUP BY name_key HAVING count(*) > 1
+  ),
+  -- The same set found twice (same phone and same name) shows once,
+  -- under the strongest reason.
+  ranked AS (
+    SELECT reason, ids, newest,
+           row_number() OVER (
+             PARTITION BY ids
+             ORDER BY CASE reason WHEN 'phone' THEN 0 WHEN 'email' THEN 1 ELSE 2 END
+           ) AS rn
+      FROM groups
+     WHERE cardinality(ids) <= 10
+  )
+  SELECT reason, ids
+    FROM ranked
+   WHERE rn = 1
+   ORDER BY newest DESC
+   LIMIT LEAST(GREATEST(p_limit, 1), 200);
+$$;
+
+ALTER FUNCTION public.find_duplicate_contacts(INT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.find_duplicate_contacts(INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.find_duplicate_contacts(INT) TO authenticated;
+
+-- ------------------------------------------------------------
+-- 15. Merge two contacts
+-- ------------------------------------------------------------
+
+-- Every row that points to p_table's row p_drop (through a one-column
+-- foreign key, found in the catalog) is moved to p_keep. A row that
+-- would break a unique rule — the kept one already has that tag, that
+-- field value, that person's pin — is left behind, so the foreign
+-- key's own ON DELETE decides (gone with the dropped row, or NULL);
+-- with no ON DELETE action it is deleted, the kept one's copy wins.
+CREATE OR REPLACE FUNCTION public.merge_repoint_references(
+  p_table REGCLASS,
+  p_keep  UUID,
+  p_drop  UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  fk     RECORD;
+  v_ctid TID;
+  v_rows TID[];
+BEGIN
+  FOR fk IN
+    SELECT con.conrelid::regclass AS tbl, att.attname AS col, con.confdeltype AS on_delete
+      FROM pg_constraint con
+      JOIN pg_attribute att
+        ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+     WHERE con.contype = 'f'
+       AND con.confrelid = p_table
+       AND cardinality(con.conkey) = 1
+  LOOP
+    BEGIN
+      EXECUTE format('UPDATE %s SET %I = $1 WHERE %I = $2', fk.tbl, fk.col, fk.col)
+        USING p_keep, p_drop;
+    EXCEPTION WHEN unique_violation THEN
+      -- One row at a time, to keep what can move.
+      EXECUTE format('SELECT array_agg(ctid) FROM %s WHERE %I = $1', fk.tbl, fk.col)
+        INTO v_rows USING p_drop;
+      FOREACH v_ctid IN ARRAY COALESCE(v_rows, '{}'::tid[]) LOOP
+        BEGIN
+          EXECUTE format('UPDATE %s SET %I = $1 WHERE ctid = $2', fk.tbl, fk.col)
+            USING p_keep, v_ctid;
+        EXCEPTION WHEN unique_violation THEN
+          IF fk.on_delete IN ('a', 'r') THEN
+            EXECUTE format('DELETE FROM %s WHERE ctid = $1', fk.tbl) USING v_ctid;
+          END IF;
+        END;
+      END LOOP;
+    END;
+  END LOOP;
+END;
+$$;
+
+ALTER FUNCTION public.merge_repoint_references(REGCLASS, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.merge_repoint_references(REGCLASS, UUID, UUID) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.merge_contacts(p_keep UUID, p_drop UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_keep       contacts%ROWTYPE;
+  v_drop       contacts%ROWTYPE;
+  v_conv_keep  conversations%ROWTYPE;
+  v_conv_drop  conversations%ROWTYPE;
+  v_merged_conv BOOLEAN := false;
+  v_last       RECORD;
+  v_uid        UUID := auth.uid();
+  v_rank       JSONB := '{"cold":0,"warm":1,"hot":2}'::jsonb;
+  v_note       TEXT;
+BEGIN
+  IF p_keep IS NULL OR p_drop IS NULL OR p_keep = p_drop THEN
+    RAISE EXCEPTION 'Escolha dois contatos diferentes.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Locked in a fixed order, so two merges of the same pair wait.
+  PERFORM 1 FROM contacts WHERE id IN (p_keep, p_drop) ORDER BY id FOR UPDATE;
+  SELECT * INTO v_keep FROM contacts WHERE id = p_keep;
+  SELECT * INTO v_drop FROM contacts WHERE id = p_drop;
+
+  IF v_keep.id IS NULL OR v_drop.id IS NULL OR v_keep.account_id IS DISTINCT FROM v_drop.account_id
+     OR NOT is_account_member(v_keep.account_id, 'agent') THEN
+    RAISE EXCEPTION 'Contato não encontrado.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Two conversations become one: the dropped one's messages, notes,
+  -- tasks… move into the kept one, which keeps its own status and who
+  -- answers it.
+  SELECT * INTO v_conv_keep FROM conversations
+   WHERE account_id = v_keep.account_id AND contact_id = p_keep;
+  SELECT * INTO v_conv_drop FROM conversations
+   WHERE account_id = v_keep.account_id AND contact_id = p_drop;
+
+  IF v_conv_keep.id IS NOT NULL AND v_conv_drop.id IS NOT NULL THEN
+    PERFORM merge_repoint_references('public.conversations'::regclass, v_conv_keep.id, v_conv_drop.id);
+
+    SELECT content_text, created_at INTO v_last
+      FROM messages WHERE conversation_id = v_conv_keep.id
+     ORDER BY created_at DESC LIMIT 1;
+
+    UPDATE conversations
+       SET unread_count      = COALESCE(v_conv_keep.unread_count, 0) + COALESCE(v_conv_drop.unread_count, 0),
+           last_message_text = COALESCE(v_last.content_text, last_message_text),
+           last_message_at   = GREATEST(last_message_at, v_conv_drop.last_message_at, v_last.created_at)
+     WHERE id = v_conv_keep.id;
+
+    DELETE FROM conversations WHERE id = v_conv_drop.id;
+    v_merged_conv := true;
+  END IF;
+
+  -- Everything else that points to the dropped contact.
+  PERFORM merge_repoint_references('public.contacts'::regclass, p_keep, p_drop);
+
+  DELETE FROM contacts WHERE id = p_drop;
+
+  -- The kept contact's empty fields take the dropped one's (after the
+  -- delete: the Instagram id is unique per CRM).
+  UPDATE contacts SET
+    name           = COALESCE(NULLIF(btrim(name), ''), v_drop.name),
+    email          = COALESCE(NULLIF(btrim(email), ''), v_drop.email),
+    company        = COALESCE(NULLIF(btrim(company), ''), v_drop.company),
+    city           = COALESCE(NULLIF(btrim(city), ''), v_drop.city),
+    instagram      = COALESCE(NULLIF(btrim(instagram), ''), v_drop.instagram),
+    instagram_id   = COALESCE(instagram_id, v_drop.instagram_id),
+    job_title      = COALESCE(NULLIF(btrim(job_title), ''), v_drop.job_title),
+    segment        = COALESCE(NULLIF(btrim(segment), ''), v_drop.segment),
+    website        = COALESCE(NULLIF(btrim(website), ''), v_drop.website),
+    source         = COALESCE(NULLIF(btrim(source), ''), v_drop.source),
+    avatar_url     = COALESCE(NULLIF(btrim(avatar_url), ''), v_drop.avatar_url),
+    owner_agent_id = COALESCE(owner_agent_id, v_drop.owner_agent_id),
+    potential      = GREATEST(potential, v_drop.potential),
+    -- The warmer of the two.
+    temperature    = CASE
+                       WHEN COALESCE((v_rank ->> v_drop.temperature)::int, -1)
+                            > COALESCE((v_rank ->> temperature)::int, -1)
+                       THEN v_drop.temperature ELSE temperature END,
+    -- Whoever asked not to receive messages still doesn't.
+    opted_out_at   = COALESCE(opted_out_at, v_drop.opted_out_at),
+    created_at     = LEAST(created_at, v_drop.created_at)
+  WHERE id = p_keep;
+
+  -- What was merged stays written on the contact.
+  IF v_uid IS NOT NULL THEN
+    v_note := 'Contato juntado com este: '
+      || COALESCE(NULLIF(btrim(v_drop.name), ''), 'sem nome')
+      || ' · ' || v_drop.phone
+      || COALESCE(' · ' || NULLIF(btrim(v_drop.email), ''), '');
+    INSERT INTO contact_notes (contact_id, user_id, account_id, note_text)
+    VALUES (p_keep, v_uid, v_keep.account_id, v_note);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'kept', p_keep,
+    'removed', p_drop,
+    'merged_conversation', v_merged_conv
+  );
+END;
+$$;
+
+ALTER FUNCTION public.merge_contacts(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.merge_contacts(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merge_contacts(UUID, UUID) TO authenticated;

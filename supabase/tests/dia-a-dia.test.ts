@@ -268,4 +268,185 @@ describe('095 — dia a dia', () => {
       { user_id: U.alice, actor_user_id: U.bob, conversation_id: convQuiet, body: 'Alice, ela pediu desconto' },
     ])
   })
+
+  // ---------------------------------------------------------------
+  // C6 — Contatos
+  // ---------------------------------------------------------------
+
+  const contactIn = async (name: string, phone: string, extra: { email?: string; source?: string } = {}) =>
+    (
+      await sql<{ id: string }>(
+        w.db,
+        `INSERT INTO contacts (user_id, account_id, phone, name, email, source)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [U.alice, w.A, phone, name, extra.email ?? null, extra.source ?? null],
+      )
+    )[0].id
+
+  it('filters the contacts by origin, temperature, who answers and silence — inside the CRM', async () => {
+    const quiz = await contactIn('Lia Quiz', '5511900000021', { source: 'Quiz planejados' })
+    await sql(w.db, `UPDATE contacts SET temperature = 'hot' WHERE id = $1`, [quiz])
+    await sql(w.db, `UPDATE conversations SET last_message_at = now() - interval '40 days' WHERE id = $1`, [convQuiet])
+    await sql(w.db, `UPDATE conversations SET last_message_at = now() WHERE id IN ($1, $2)`, [convAnswered, convRecent])
+
+    const names = async (user: string, args: string) =>
+      (
+        await asUser<{ name: string }>(
+          w.db,
+          user,
+          `SELECT (contact).name AS name FROM filter_contacts(${args}) ORDER BY 1`,
+        )
+      ).map((r) => r.name)
+
+    expect(await names(U.bob, `p_source => 'Quiz planejados'`)).toEqual(['Lia Quiz'])
+    expect(await names(U.bob, `p_temperature => 'hot'`)).toEqual(['Lia Quiz'])
+    expect(await names(U.bob, `p_owner => '${U.bob}'`)).toEqual(['Ana', 'Bia', 'Caio'])
+    // Nobody answers: no conversation, or one with nobody on it.
+    expect(await names(U.bob, `p_owner => 'none'`)).not.toContain('Ana')
+    expect(await names(U.bob, `p_owner => 'none'`)).toContain('Lia Quiz')
+    // 30 days quiet: Ana's last message was 40 days ago; Lia was just created.
+    expect(await names(U.bob, `p_quiet_days => 30, p_owner => '${U.bob}'`)).toEqual(['Ana'])
+    expect(await names(U.bob, `p_quiet_days => 30, p_source => 'Quiz planejados'`)).toEqual([])
+    // Another CRM's member sees none of it.
+    expect(await names(U.dave, `p_owner => '${U.bob}'`)).toEqual([])
+
+    const total = await asUser<{ total_count: number }>(
+      w.db,
+      U.carol,
+      `SELECT total_count FROM filter_contacts(p_owner => $1, p_limit => 1)`,
+      [U.bob],
+    )
+    expect(total).toEqual([{ total_count: 3 }])
+
+    const sources = await asUser<{ source: string; total: number }>(w.db, U.carol, `SELECT * FROM contact_sources()`)
+    expect(sources).toEqual([{ source: 'Quiz planejados', total: 1 }])
+  })
+
+  it('saves a segment for the team; a viewer or another CRM cannot write one', async () => {
+    const save = (user: string, name: string) =>
+      asUser(
+        w.db,
+        user,
+        `INSERT INTO contact_segments (account_id, name, filters) VALUES ($1, $2, '{"temperature":"hot"}') RETURNING id`,
+        [w.A, name],
+      )
+    expect(await save(U.bob, 'Quentes')).toHaveLength(1)
+    expect(await errorCode(save(U.bob, ' quentes '))).toBe('23505')
+    expect(await errorCode(save(U.carol, 'Da Carol'))).toBe('42501')
+    expect(await errorCode(save(U.dave, 'Do Dave'))).toBe('42501')
+    const seen = async (user: string) =>
+      (await asUser<{ name: string }>(w.db, user, `SELECT name FROM contact_segments`)).map((r) => r.name)
+    expect(await seen(U.carol)).toEqual(['Quentes'])
+    expect(await seen(U.dave)).toEqual([])
+  })
+
+  it('finds the same person written twice — phone with or without 55, email, full name', async () => {
+    await contactIn('Rui Lima', '11987650001')
+    await contactIn('Rui Lima', '5511987650001')
+    await contactIn('Teo', '5511900000031', { email: 'teo@x.com' })
+    await contactIn('Teodoro', '5511900000032', { email: ' TEO@x.com' })
+    const groups = await asUser<{ reason: string; n: number }>(
+      w.db,
+      U.bob,
+      `SELECT reason, cardinality(contact_ids) AS n FROM find_duplicate_contacts() ORDER BY reason`,
+    )
+    // Rui's pair shows once (phone), not again for the name.
+    expect(groups).toEqual([
+      { reason: 'email', n: 2 },
+      { reason: 'phone', n: 2 },
+    ])
+    expect(await asUser(w.db, U.dave, `SELECT * FROM find_duplicate_contacts()`)).toEqual([])
+  })
+
+  it('merges two contacts: one conversation, every tag, task and deal, nothing lost', async () => {
+    const keep = await contactIn('Gil', '5511900000041')
+    const drop = await contactIn('Gil Souza', '5511900000042', { email: 'gil@x.com' })
+    const convKeep = await conversation(U.bob, keep)
+    const convDrop = await conversation(null, drop)
+    await message(convKeep, 'customer', 5, 'Oi, sou o Gil')
+    await message(convDrop, 'customer', 1, 'Oi de novo, outro número')
+    await sql(w.db, `UPDATE conversations SET unread_count = 2 WHERE id = $1`, [convKeep])
+    await sql(w.db, `UPDATE conversations SET unread_count = 1 WHERE id = $1`, [convDrop])
+
+    const tag = async (name: string) =>
+      (
+        await sql<{ id: string }>(
+          w.db,
+          `INSERT INTO tags (user_id, account_id, name) VALUES ($1, $2, $3) RETURNING id`,
+          [U.alice, w.A, name],
+        )
+      )[0].id
+    const vip = await tag('VIP')
+    const novo = await tag('Novo')
+    await sql(w.db, `INSERT INTO contact_tags (contact_id, tag_id) VALUES ($1, $3), ($2, $3), ($2, $4)`, [
+      keep,
+      drop,
+      vip,
+      novo,
+    ])
+    await sql(
+      w.db,
+      `INSERT INTO contact_tasks (account_id, contact_id, title, conversation_id) VALUES ($1, $2, 'Retornar', $3)`,
+      [w.A, drop, convDrop],
+    )
+    // Bob pinned both conversations: his pin of the kept one stays.
+    await asUser(
+      w.db,
+      U.bob,
+      `INSERT INTO conversation_user_state (conversation_id, user_id, pinned_at) VALUES ($1, auth.uid(), now()), ($2, auth.uid(), now())`,
+      [convKeep, convDrop],
+    )
+
+    // A viewer, or someone from another CRM, cannot.
+    const merge = (user: string) =>
+      asUser<{ r: { ok: boolean; merged_conversation: boolean } }>(
+        w.db,
+        user,
+        `SELECT merge_contacts($1, $2) AS r`,
+        [keep, drop],
+      )
+    expect(await errorCode(merge(U.carol))).toBe('42501')
+    expect(await errorCode(merge(U.dave))).toBe('42501')
+    expect(await errorCode(asUser(w.db, U.bob, `SELECT merge_contacts($1, $1)`, [keep]))).toBe('22023')
+
+    const [{ r }] = await merge(U.bob)
+    expect(r).toMatchObject({ ok: true, merged_conversation: true })
+
+    const one = <T>(q: string, params: unknown[] = []) => sql<T>(w.db, q, params)
+    expect(await one(`SELECT 1 FROM contacts WHERE id = $1`, [drop])).toEqual([])
+    expect(await one(`SELECT 1 FROM conversations WHERE id = $1`, [convDrop])).toEqual([])
+    const [c] = await one<{ name: string; email: string }>(`SELECT name, email FROM contacts WHERE id = $1`, [keep])
+    expect(c).toEqual({ name: 'Gil', email: 'gil@x.com' })
+    const msgs = await one<{ content_text: string }>(
+      `SELECT content_text FROM messages WHERE conversation_id = $1 ORDER BY created_at`,
+      [convKeep],
+    )
+    expect(msgs.map((m) => m.content_text)).toEqual(['Oi, sou o Gil', 'Oi de novo, outro número'])
+    const [conv] = await one<{ unread_count: number; assigned_agent_id: string; last_message_text: string }>(
+      `SELECT unread_count, assigned_agent_id, last_message_text FROM conversations WHERE id = $1`,
+      [convKeep],
+    )
+    expect(conv).toEqual({ unread_count: 3, assigned_agent_id: U.bob, last_message_text: 'Oi de novo, outro número' })
+    const tags = await one<{ name: string }>(
+      `SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = $1 ORDER BY 1`,
+      [keep],
+    )
+    expect(tags.map((t) => t.name)).toEqual(['Novo', 'VIP'])
+    const tasks = await one<{ contact_id: string; conversation_id: string }>(
+      `SELECT contact_id, conversation_id FROM contact_tasks WHERE title = 'Retornar'`,
+    )
+    expect(tasks).toEqual([{ contact_id: keep, conversation_id: convKeep }])
+    const pins = await one<{ conversation_id: string }>(
+      `SELECT conversation_id FROM conversation_user_state WHERE user_id = $1 AND conversation_id IN ($2, $3)`,
+      [U.bob, convKeep, convDrop],
+    )
+    expect(pins).toEqual([{ conversation_id: convKeep }])
+    const notes = await one<{ note_text: string; user_id: string }>(
+      `SELECT note_text, user_id FROM contact_notes WHERE contact_id = $1`,
+      [keep],
+    )
+    expect(notes).toEqual([
+      { note_text: 'Contato juntado com este: Gil Souza · 5511900000042 · gil@x.com', user_id: U.bob },
+    ])
+  })
 })

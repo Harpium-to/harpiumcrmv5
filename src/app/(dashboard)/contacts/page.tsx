@@ -52,7 +52,11 @@ import {
   SlidersHorizontal,
   Filter,
   X,
+  MessageCircle,
+  Merge,
+  CopyCheck,
 } from 'lucide-react';
+import Link from 'next/link';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { useNovo } from '@/hooks/use-novo';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
@@ -63,6 +67,24 @@ import { GatedButton } from '@/components/ui/gated-button';
 import { useTranslations } from 'next-intl';
 import { HelpTip } from '@/components/help/help-tip';
 import { SequenceBulkButton } from '@/components/automations/sequence-menu';
+import { ContactFiltersButton } from '@/components/contacts/contact-filters';
+import { ContactSegments } from '@/components/contacts/contact-segments';
+import { BulkTagButton } from '@/components/contacts/bulk-tag-button';
+import { MergeContactsDialog } from '@/components/contacts/merge-contacts-dialog';
+import { useAuth } from '@/hooks/use-auth';
+import { useMembers } from '@/hooks/use-atendimento';
+import { mentionName } from '@/lib/inbox/notas';
+import {
+  clearFilter,
+  exportQuery,
+  filterArgs,
+  filterChips,
+  usesNewFilters,
+  type ContactFilters,
+} from '@/lib/contacts/filtros';
+
+type ExtraFilters = Pick<ContactFilters, 'source' | 'temperature' | 'owner' | 'quietDays'>;
+const NO_EXTRA: ExtraFilters = { source: null, temperature: null, owner: null, quietDays: null };
 
 const PAGE_SIZE = 25;
 
@@ -83,6 +105,17 @@ export default function ContactsPage() {
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  // Origin, temperature, who answers, silence (C6, migration 095).
+  const [extra, setExtra] = useState<ExtraFilters>(NO_EXTRA);
+  const { user } = useAuth();
+  const myUserId = user?.id ?? null;
+  const { members } = useMembers();
+  // The page's contacts → their conversation, for "Abrir conversa".
+  const [convByContact, setConvByContact] = useState<Record<string, string>>({});
+  // "Duplicados" looks for look-alikes; "Juntar" merges the selection
+  // as it was when clicked (the list reloads under the dialog).
+  const [mergeMode, setMergeMode] = useState<'dupes' | 'selected' | null>(null);
+  const [mergeIds, setMergeIds] = useState<string[]>([]);
 
   // Modals
   const [formOpen, setFormOpen] = useState(false);
@@ -143,7 +176,27 @@ export default function ContactsPage() {
     let contactRows: Contact[];
     let count: number;
 
-    if (selectedTagIds.length > 0) {
+    if (usesNewFilters({ search, tagIds: selectedTagIds, ...extra })) {
+      // Origin, temperature, who answers, silence — with tags and
+      // search too — in one query (filter_contacts, 095).
+      const { data, error } = await supabase.rpc(
+        'filter_contacts',
+        filterArgs({ search, tagIds: selectedTagIds, ...extra }, myUserId, { limit: PAGE_SIZE, offset: from }),
+      );
+      if (seq !== fetchSeq.current) return;
+      if (error) {
+        toast.error(
+          error.code === 'PGRST202'
+            ? 'Esses filtros ainda não estão disponíveis neste CRM.'
+            : t('toastFailedLoad'),
+        );
+        setLoading(false);
+        return;
+      }
+      const rows = (data ?? []) as { contact: Contact; total_count: number }[];
+      contactRows = rows.map((r) => r.contact);
+      count = rows.length > 0 ? Number(rows[0].total_count) : 0;
+    } else if (selectedTagIds.length > 0) {
       // Tag filter active — resolve it server-side (join + distinct +
       // windowed total count + pagination) so a tag covering many
       // contacts can't silently truncate the result or overflow an IN
@@ -194,13 +247,16 @@ export default function ContactsPage() {
       return;
     }
 
-    // Fetch tags for these contacts
+    // Fetch tags (and conversations) for these contacts
     const contactIds = contactRows.map((c) => c.id);
-    const { data: contactTags } = await supabase
-      .from('contact_tags')
-      .select('contact_id, tag_id')
-      .in('contact_id', contactIds);
+    const [{ data: contactTags }, { data: convs }] = await Promise.all([
+      supabase.from('contact_tags').select('contact_id, tag_id').in('contact_id', contactIds),
+      supabase.from('conversations').select('id, contact_id').in('contact_id', contactIds),
+    ]);
     if (seq !== fetchSeq.current) return; // superseded by a newer fetch
+    const convMap: Record<string, string> = {};
+    for (const c of (convs ?? []) as { id: string; contact_id: string }[]) convMap[c.contact_id] = c.id;
+    setConvByContact(convMap);
 
     const tagsByContact: Record<string, string[]> = {};
     contactTags?.forEach((ct) => {
@@ -217,7 +273,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap, t]);
+  }, [supabase, page, search, selectedTagIds, extra, myUserId, tagsMap, t]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -335,7 +391,24 @@ export default function ContactsPage() {
   const allTags = Object.values(tagsMap).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
-  const hasActiveFilters = search.trim().length > 0 || selectedTagIds.length > 0;
+  // Built here, after the data hooks (the compiler keeps fetchContacts
+  // memoized only so).
+  const filters: ContactFilters = { search, tagIds: selectedTagIds, ...extra };
+  const hasActiveFilters =
+    search.trim().length > 0 || selectedTagIds.length > 0 || usesNewFilters(filters);
+  const chips = filterChips(filters, {
+    member: (id) => {
+      const m = members.find((x) => x.user_id === id);
+      return m ? mentionName(m) : undefined;
+    },
+  });
+
+  function applyFilters(next: ContactFilters) {
+    setSearch(next.search);
+    setSelectedTagIds(next.tagIds.filter((id) => tagsMap[id]));
+    setExtra({ source: next.source, temperature: next.temperature, owner: next.owner, quietDays: next.quietDays });
+    setPage(0);
+  }
 
   function toggleTagFilter(tagId: string) {
     setSelectedTagIds((prev) =>
@@ -376,10 +449,7 @@ export default function ContactsPage() {
           {canEditSettings && (
             // The list as shown: the same search and tag filter, every page.
             <a
-              href={`/api/contacts/export?${new URLSearchParams({
-                ...(search.trim() ? { search: search.trim() } : {}),
-                ...(selectedTagIds.length ? { tags: selectedTagIds.join(',') } : {}),
-              }).toString()}`}
+              href={`/api/contacts/export?${exportQuery(filters, myUserId)}`}
               download
               className={cn(
                 buttonVariants({ variant: 'outline' }),
@@ -389,6 +459,17 @@ export default function ContactsPage() {
               <Download className="size-4" />
               Exportar CSV
             </a>
+          )}
+          {canEdit && (
+            <Button
+              variant="outline"
+              onClick={() => setMergeMode('dupes')}
+              className="border-border text-muted-foreground hover:bg-muted"
+              title="Achar contatos que parecem a mesma pessoa e juntar"
+            >
+              <CopyCheck className="size-4" />
+              Duplicados
+            </Button>
           )}
           <GatedButton
             variant="outline"
@@ -490,7 +571,41 @@ export default function ContactsPage() {
               )}
             </PopoverContent>
           </Popover>
+
+          <ContactFiltersButton
+            value={extra}
+            onChange={(next) => {
+              setExtra(next);
+              setPage(0);
+            }}
+          />
+          <ContactSegments filters={filters} onApply={applyFilters} canEdit={canEdit} />
         </div>
+
+        {/* Origin / temperature / owner / silence chips */}
+        {chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {chips.map((c) => (
+              <span
+                key={c.key}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+              >
+                {c.label}
+                <button
+                  onClick={() => {
+                    const next = clearFilter(filters, c.key);
+                    setExtra({ source: next.source, temperature: next.temperature, owner: next.owner, quietDays: next.quietDays });
+                    setPage(0);
+                  }}
+                  aria-label={`Remover filtro ${c.label}`}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* Active tag-filter chips */}
         {selectedTagIds.length > 0 && (
@@ -543,7 +658,37 @@ export default function ContactsPage() {
             >
               {t('clearSelection')}
             </Button>
+            <BulkTagButton
+              contactIds={[...selected]}
+              tags={allTags}
+              canAct={canEdit}
+              onDone={fetchContacts}
+            />
             <SequenceBulkButton contactIds={[...selected]} canAct={canEdit} />
+            {canEditSettings && (
+              <a
+                href={`/api/contacts/export?${exportQuery(filters, myUserId, [...selected])}`}
+                download
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                <Download className="size-4" />
+                Exportar
+              </a>
+            )}
+            {canEdit && selected.size >= 2 && selected.size <= 10 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMergeIds([...selected]);
+                  setMergeMode('selected');
+                }}
+                className="h-8 border-border"
+              >
+                <Merge className="size-4" />
+                Juntar
+              </Button>
+            )}
             <GatedButton
               variant="destructive"
               size="sm"
@@ -632,7 +777,20 @@ export default function ContactsPage() {
                     />
                   </TableCell>
                   <TableCell className="text-foreground font-medium">
-                    {contact.name || <span className="text-muted-foreground italic">{t('unnamed')}</span>}
+                    <span className="inline-flex items-center gap-1.5">
+                      {contact.name || <span className="text-muted-foreground italic">{t('unnamed')}</span>}
+                      {convByContact[contact.id] && (
+                        <Link
+                          href={`/inbox?c=${convByContact[contact.id]}`}
+                          onClick={(e) => e.stopPropagation()}
+                          title="Abrir conversa"
+                          aria-label={`Abrir a conversa com ${contact.name || contact.phone}`}
+                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary"
+                        >
+                          <MessageCircle className="size-3.5" />
+                        </Link>
+                      )}
+                    </span>
                   </TableCell>
                   <TableCell className="text-muted-foreground font-mono text-xs">
                     {contact.phone}
@@ -693,6 +851,16 @@ export default function ContactsPage() {
                         align="end"
                         className="bg-popover border-border"
                       >
+                        {convByContact[contact.id] && (
+                          <DropdownMenuItem
+                            render={<Link href={`/inbox?c=${convByContact[contact.id]}`} />}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-popover-foreground focus:bg-muted focus:text-foreground"
+                          >
+                            <MessageCircle className="size-4" />
+                            Abrir conversa
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           onClick={(e) => {
                             e.stopPropagation();
@@ -782,6 +950,17 @@ export default function ContactsPage() {
         onOpenChange={setDetailOpen}
         contactId={detailContactId}
         onUpdated={fetchContacts}
+      />
+
+      {/* Juntar duplicados / a seleção (C6) */}
+      <MergeContactsDialog
+        open={mergeMode !== null}
+        onOpenChange={(o) => !o && setMergeMode(null)}
+        selectedIds={mergeMode === 'selected' ? mergeIds : undefined}
+        onMerged={() => {
+          setSelected(new Set());
+          fetchContacts();
+        }}
       />
 
       {/* Import Modal */}
