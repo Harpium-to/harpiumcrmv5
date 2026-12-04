@@ -61,6 +61,7 @@ import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { useTranslations } from 'next-intl';
 import { HelpTip } from '@/components/help/help-tip';
+import { SequenceBulkButton } from '@/components/automations/sequence-menu';
 
 const PAGE_SIZE = 25;
 
@@ -539,6 +540,7 @@ export default function ContactsPage() {
             >
               {t('clearSelection')}
             </Button>
+            <SequenceBulkButton contactIds={[...selected]} canAct={canEdit} />
             <GatedButton
               variant="destructive"
               size="sm"

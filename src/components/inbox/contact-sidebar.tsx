@@ -25,6 +25,7 @@ import { ptBR } from "date-fns/locale";
 import { useTranslations } from "next-intl";
 import { useCan } from "@/hooks/use-can";
 import { NewDealButton } from "@/components/inbox/new-deal-button";
+import { SequencePanel } from "@/components/automations/sequence-menu";
 import { ContactAppointments } from "@/components/agenda/contact-appointments";
 import { ContactFieldsSummary } from "@/components/contacts/contact-fields-summary";
 import { ContactDetailView } from "@/components/contacts/contact-detail-view";
@@ -285,6 +286,9 @@ export function ContactSidebar({
 
           {/* Custom fields: what a lead answered and what the team typed. */}
           <ContactFieldsSummary contactId={contact.id} className="mt-4 border-t border-border pt-4" />
+
+          {/* Sequences (A2.6): start one here, "Parar" while it runs. */}
+          <SequencePanel contactId={contact.id} canAct={canCreateDeals} className="mt-4 border-t border-border pt-4" />
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />
