@@ -44,6 +44,8 @@ import {
   type ConversationState,
 } from "@/lib/inbox/estado";
 
+import { inboxKey, neighbor } from "@/lib/inbox/atalhos";
+
 import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
 
@@ -359,6 +361,34 @@ export function ConversationList({
       states,
     );
   }, [conversations, filter, matchesFilter, teamFilter, activeTeams, search, selectedTagIds, selectedCompany, states, now]);
+
+  // J / K: the next and the previous conversation of the list as it is
+  // filtered (C2), outside the boxes.
+  const keyState = useRef({ filtered, activeConversationId, onSelect });
+  useEffect(() => {
+    keyState.current = { filtered, activeConversationId, onSelect };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = inboxKey(e, e.target as HTMLElement | null);
+      if (action !== "next" && action !== "prev") return;
+      const { filtered: list, activeConversationId: active, onSelect: select } = keyState.current;
+      const id = neighbor(
+        list.map((c) => c.id),
+        active,
+        action === "next" ? 1 : -1,
+      );
+      const conv = id ? list.find((c) => c.id === id) : null;
+      if (!conv) return;
+      e.preventDefault();
+      select(conv);
+      requestAnimationFrame(() =>
+        document.getElementById(`conversa-${conv.id}`)?.scrollIntoView({ block: "nearest" }),
+      );
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const memberName = useMemo(() => {
     const m = new Map<string, string>();
@@ -769,6 +799,7 @@ export function ConversationItem({
 
   return (
     <div
+      id={`conversa-${conversation.id}`}
       className="group relative"
       onContextMenu={
         withMenu

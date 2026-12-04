@@ -65,6 +65,8 @@ import {
   noteSegments,
   NOTES_CHANGED_EVENT,
 } from "@/lib/inbox/notas";
+import { inboxKey, OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
+import { useCan } from "@/hooks/use-can";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -1042,6 +1044,41 @@ export function MessageThread({
       toast.error(`Não consegui pegar: ${err instanceof Error ? err.message : "erro"}`);
     }
   }, [conversation, onAssignChange]);
+
+  // P pega, E encerra, N abre a nota interna (C2) — outside the boxes.
+  const canAct = useCan("send-messages");
+  const keyActions = useRef({ handleClaim, handleStatusChange, conversation, userId: user?.id, canAct });
+  useEffect(() => {
+    keyActions.current = { handleClaim, handleStatusChange, conversation, userId: user?.id, canAct };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = inboxKey(e, e.target as HTMLElement | null);
+      const { handleClaim: claim, handleStatusChange: setStatus, conversation: conv, userId, canAct: can } =
+        keyActions.current;
+      if (!action || !conv || !can) return;
+      if (action === "take") {
+        e.preventDefault();
+        if (conv.assigned_agent_id === userId) toast.message("Esta conversa já é sua.");
+        else if (conv.assigned_agent_id) toast.message("Ela é de outra pessoa: use Transferir.");
+        else void claim();
+      } else if (action === "close") {
+        e.preventDefault();
+        if (conv.status === "closed") return;
+        const before = conv.status;
+        void setStatus("closed").then(() =>
+          toast.success("Conversa encerrada", {
+            action: { label: "Desfazer", onClick: () => void setStatus(before) },
+          }),
+        );
+      } else if (action === "note") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(OPEN_NOTE_EVENT));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Empty state — same WhatsApp-style doodle background as the active
   // thread below, so swapping between empty/selected doesn't change the

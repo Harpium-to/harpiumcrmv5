@@ -65,6 +65,7 @@ import { ConversationShortcuts, SlashQuickReplies } from "./conversation-shortcu
 import { VoiceLevel } from "./voice-level";
 import { ScheduleMessageDialog } from "./schedule-message-dialog";
 import { NoteComposer } from "./note-composer";
+import { OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -178,8 +179,15 @@ export function MessageComposer({
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
   // "Agendar envio" (C2): what is in the box, at a set time.
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  // "Nota interna" (C2): the box writes to the team instead.
+  // "Nota interna" (C2): the box writes to the team instead. N, outside
+  // the boxes, opens it too (lib/inbox/atalhos.ts).
   const [noteMode, setNoteMode] = useState(false);
+  useEffect(() => {
+    if (!onSaveNote) return;
+    const open = () => setNoteMode(true);
+    window.addEventListener(OPEN_NOTE_EVENT, open);
+    return () => window.removeEventListener(OPEN_NOTE_EVENT, open);
+  }, [onSaveNote]);
   // "/" at the start of the box searches the quick replies (as in
   // WhatsApp Business); Esc closes the list for this "/…".
   const [slashClosed, setSlashClosed] = useState(false);
