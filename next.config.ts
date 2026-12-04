@@ -82,6 +82,20 @@ const QUIZ_HEADERS = SECURITY_HEADERS.filter((h) => h.key !== "X-Frame-Options")
 );
 
 const nextConfig: NextConfig = {
+  experimental: {
+    /**
+     * Every production build starts cold.
+     *
+     * Since Next 16.3 `next build` keeps Turbopack's work in
+     * `.next/cache/turbopack`, and Netlify restores `.next/cache`
+     * between deploys. On 2026-12-04 (PR #70) that warm cache shipped
+     * the previous deploy's CSS: the new rules in globals.css (area
+     * colors) were in the source but not in the built stylesheet, live
+     * and in a local build alike; a build from an empty `.next` had
+     * them. A slower build beats a deploy that silently drops styles.
+     */
+    turbopackFileSystemCacheForBuild: false,
+  },
   /**
    * Cache-Control policy.
    *
