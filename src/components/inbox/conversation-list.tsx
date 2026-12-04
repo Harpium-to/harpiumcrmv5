@@ -9,7 +9,7 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
-import { AtSign, ChevronDown, Hand, Search, X } from "lucide-react";
+import { AtSign, ChevronDown, Clock, Hand, Pin, Search, X } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { initials as initialsOf, useMembers, useTeams } from "@/hooks/use-atendimento";
 import { useNow } from "@/hooks/use-now";
@@ -32,7 +32,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Situacao } from "@/lib/contexto/situacao";
+import { useConversationStates } from "@/hooks/use-conversation-states";
+import {
+  bySnooze,
+  countSnoozed,
+  isMarkedUnread,
+  isPinned,
+  isSnoozed,
+  pinnedFirst,
+  snoozeLabel,
+  type ConversationState,
+} from "@/lib/inbox/estado";
 
+import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
 
 interface ConversationListProps {
@@ -73,7 +85,8 @@ type InboxFilter =
   | "waiting"
   | "mine"
   | "unassigned"
-  | "myteams";
+  | "myteams"
+  | "snoozed";
 
 const FILTER_STORAGE_KEY = "harpium.inbox.filter";
 const TEAM_STORAGE_KEY = "harpium.inbox.team";
@@ -118,6 +131,8 @@ export function ConversationList({
 
   const { members } = useMembers();
   const { teams } = useTeams();
+  // My snoozes, pins and "não lida" (095).
+  const { states, available: statesAvailable } = useConversationStates();
   const userId = user?.id ?? null;
   const myTeamIds = useMemo(
     () =>
@@ -135,10 +150,11 @@ export function ConversationList({
     ...(myTeamIds.length > 0 ? [{ label: t("filterMyTeams"), value: "myteams" as const }] : []),
     { label: t("filterWaiting"), value: "waiting" },
     { label: t("filterUnread"), value: "unread" },
+    ...(statesAvailable ? [{ label: t("filterSnoozed"), value: "snoozed" as const }] : []),
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
-  ], [t, myTeamIds.length]);
+  ], [t, myTeamIds.length, statesAvailable]);
 
   const [search, setSearch] = useState("");
   // The last filter and setor each person used, remembered on this device.
@@ -266,7 +282,10 @@ export function ConversationList({
         case "all":
           return true;
         case "unread":
-          return c.unread_count > 0;
+          return c.unread_count > 0 || isMarkedUnread(states.get(c.id));
+        case "snoozed":
+          // Which are snoozed is decided below, with the clock.
+          return true;
         case "waiting":
           return !!c.needs_human_since;
         case "mine":
@@ -284,17 +303,25 @@ export function ConversationList({
           return c.status === f;
       }
     },
-    [userId, myTeamIds],
+    [userId, myTeamIds, states],
   );
 
   // How many each filter holds, for the counters next to them.
   const filterCounts = useMemo(() => {
     const counts: Partial<Record<InboxFilter, number>> = {};
+    const nowDate = new Date(now);
     for (const opt of ["mine", "unassigned", "myteams", "waiting"] as InboxFilter[]) {
-      counts[opt] = conversations.filter((c) => matchesFilter(c, opt)).length;
+      counts[opt] = conversations.filter(
+        (c) => matchesFilter(c, opt) && !isSnoozed(states.get(c.id), nowDate),
+      ).length;
     }
+    counts.snoozed = countSnoozed(
+      conversations.map((c) => c.id),
+      states,
+      nowDate,
+    );
     return counts;
-  }, [conversations, matchesFilter]);
+  }, [conversations, matchesFilter, states, now]);
 
   const filtered = useMemo(() => {
     let result = conversations.filter((c) => matchesFilter(c, filter));
@@ -324,9 +351,14 @@ export function ConversationList({
       });
     }
 
-    // Someone has to answer these: always on top, longest wait first.
-    return waitingFirst(result);
-  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, search, selectedTagIds, selectedCompany]);
+    // Someone has to answer these: always on top, longest wait first —
+    // after the ones this person pinned. What they snoozed is out of
+    // sight until it comes back (or only it, under "Adiadas").
+    return pinnedFirst(
+      bySnooze(waitingFirst(result), states, new Date(now), filter === "snoozed"),
+      states,
+    );
+  }, [conversations, filter, matchesFilter, teamFilter, activeTeams, search, selectedTagIds, selectedCompany, states, now]);
 
   const memberName = useMemo(() => {
     const m = new Map<string, string>();
@@ -658,6 +690,9 @@ export function ConversationList({
                 }
                 team={conv.team_id ? teamById.get(conv.team_id) ?? null : null}
                 situacao={situacoes?.[conv.id] ?? null}
+                state={states.get(conv.id)}
+                now={now}
+                withMenu={statesAvailable}
               />
             ))}
           </div>
@@ -680,6 +715,11 @@ interface ConversationItemProps {
   team?: { name: string; color: string } | null;
   /** Who the person is (088): Cliente, Em negociação… */
   situacao?: Situacao | null;
+  /** This person's pin / "não lida" / snooze of it (095). */
+  state?: ConversationState;
+  now?: number;
+  /** The "…" menu (and right-click) to pin, mark unread, snooze. */
+  withMenu?: boolean;
 }
 
 export function ConversationItem({
@@ -692,8 +732,18 @@ export function ConversationItem({
   ownerName,
   team,
   situacao,
+  state,
+  now,
+  withMenu = false,
 }: ConversationItemProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const contact = conversation.contact;
+  const pinned = isPinned(state);
+  const markedUnread = isMarkedUnread(state);
+  const snoozedUntil =
+    now !== undefined && isSnoozed(state, new Date(now)) && state?.snoozed_until
+      ? new Date(state.snoozed_until)
+      : null;
   const displayName = contact?.name || contact?.phone || t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
 
@@ -718,6 +768,17 @@ export function ConversationItem({
         : t("waitingNobody");
 
   return (
+    <div
+      className="group relative"
+      onContextMenu={
+        withMenu
+          ? (e) => {
+              e.preventDefault();
+              setMenuOpen(true);
+            }
+          : undefined
+      }
+    >
     <button
       onClick={handleClick}
       className={cn(
@@ -748,7 +809,15 @@ export function ConversationItem({
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground">
+            {pinned ? (
+              <Pin className="size-3 shrink-0 -rotate-45 text-primary" aria-label="Fixada" />
+            ) : null}
+            <span
+              className={cn(
+                "truncate text-sm text-foreground",
+                markedUnread ? "font-semibold" : "font-medium",
+              )}
+            >
               {displayName}
             </span>
             {/* Which door this thread uses. Only drawn for Instagram:
@@ -793,11 +862,17 @@ export function ConversationItem({
                 {owner === currentUserId ? "eu" : initialsOf(ownerName)}
               </span>
             )}
-            {conversation.unread_count > 0 && (
+            {conversation.unread_count > 0 ? (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                 {conversation.unread_count}
               </span>
-            )}
+            ) : markedUnread ? (
+              <span
+                className="h-2.5 w-2.5 rounded-full bg-primary"
+                title="Marcada como não lida"
+                aria-label="Marcada como não lida"
+              />
+            ) : null}
             <span
               className={cn(
                 "h-2 w-2 rounded-full",
@@ -820,7 +895,25 @@ export function ConversationItem({
             </span>
           </span>
         )}
+        {snoozedUntil && now !== undefined ? (
+          <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <Clock className="h-3 w-3 shrink-0" />
+            <span className="truncate">Adiada {snoozeLabel(snoozedUntil, new Date(now))}</span>
+          </span>
+        ) : null}
       </div>
     </button>
+      {withMenu ? (
+        <ConversationStateMenu
+          conversationId={conversation.id}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          className={cn(
+            "absolute right-2 top-2 h-6 w-6 bg-card opacity-0 shadow-sm ring-1 ring-border transition-opacity",
+            "group-hover:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:pointer-events-none",
+          )}
+        />
+      ) : null}
+    </div>
   );
 }

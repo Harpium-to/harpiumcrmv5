@@ -3,7 +3,8 @@
 //
 // Tasks tied to a deal or a conversation of their own CRM only; the
 // follow-ups Meu dia suggests; how long a deal may sit in a stage and
-// why it was lost.
+// why it was lost; each person's snooze/pin/unread of a conversation;
+// a note that names a colleague.
 // ============================================================
 
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -160,5 +161,111 @@ describe('095 — dia a dia', () => {
     )
     await sql(w.db, `UPDATE deals SET status = 'lost', lost_reason = 'Preço' WHERE id = $1`, [dealD])
     expect(await errorCode(sql(w.db, `UPDATE deals SET lost_reason = '  ' WHERE id = $1`, [dealD]))).toBe('23514')
+  })
+
+  it("keeps each person's snooze, pin and unread mark to themselves, in the conversation's own CRM", async () => {
+    // The CRM comes from the conversation, whatever the client sends.
+    await asUser(
+      w.db,
+      U.bob,
+      `INSERT INTO conversation_user_state (conversation_id, user_id, account_id, pinned_at)
+       VALUES ($1, auth.uid(), $2, now())`,
+      [convQuiet, w.D],
+    )
+    const [mine] = await asUser<{ account_id: string }>(
+      w.db,
+      U.bob,
+      `SELECT account_id FROM conversation_user_state WHERE conversation_id = $1`,
+      [convQuiet],
+    )
+    expect(mine.account_id).toBe(w.A)
+    // Alice does not see Bob's; she cannot write one for him.
+    expect(await asUser(w.db, U.alice, `SELECT 1 FROM conversation_user_state`)).toEqual([])
+    expect(
+      await errorCode(
+        asUser(
+          w.db,
+          U.alice,
+          `INSERT INTO conversation_user_state (conversation_id, user_id, account_id) VALUES ($1, $2, $3)`,
+          [convAnswered, U.bob, w.A],
+        ),
+      ),
+    ).toBe('42501')
+    // Dave, of another CRM, cannot mark A's conversations.
+    expect(
+      await errorCode(
+        asUser(
+          w.db,
+          U.dave,
+          `INSERT INTO conversation_user_state (conversation_id, user_id, account_id) VALUES ($1, auth.uid(), $2)`,
+          [convQuiet, w.D],
+        ),
+      ),
+    ).toBe('42501')
+  })
+
+  it('ends a snooze when the customer writes, and tells the person once when it runs out', async () => {
+    const snooze = (conv: string, interval: string) =>
+      asUser(
+        w.db,
+        U.bob,
+        `INSERT INTO conversation_user_state (conversation_id, user_id, account_id, snoozed_until)
+         VALUES ($1, auth.uid(), $2, now() + $3::interval)
+         ON CONFLICT (conversation_id, user_id) DO UPDATE SET snoozed_until = EXCLUDED.snoozed_until`,
+        [conv, w.A, interval],
+      )
+    const snoozedUntil = async (conv: string) =>
+      (
+        await sql<{ snoozed_until: string | null }>(
+          w.db,
+          `SELECT snoozed_until FROM conversation_user_state WHERE conversation_id = $1 AND user_id = $2`,
+          [conv, U.bob],
+        )
+      )[0]?.snoozed_until ?? null
+
+    await snooze(convAnswered, '1 day')
+    expect(await snoozedUntil(convAnswered)).not.toBeNull()
+    await message(convAnswered, 'agent', 0, 'Te respondo amanhã')
+    expect(await snoozedUntil(convAnswered)).not.toBeNull()
+    await message(convAnswered, 'customer', 0, 'Oi de novo')
+    expect(await snoozedUntil(convAnswered)).toBeNull()
+
+    // Ran out an hour ago: one notification for Bob, then nothing.
+    await snooze(convQuiet, '-1 hour')
+    const emit = async () =>
+      (await sql<{ n: number }>(w.db, `SELECT emit_snooze_returns() AS n`))[0].n
+    expect(await emit()).toBe(1)
+    expect(await emit()).toBe(0)
+    const sent = await sql<{ user_id: string; type: string; conversation_id: string }>(
+      w.db,
+      `SELECT user_id, type, conversation_id FROM notifications WHERE type = 'snooze_ended'`,
+    )
+    expect(sent).toEqual([{ user_id: U.bob, type: 'snooze_ended', conversation_id: convQuiet }])
+    // Snoozed again: it may tell again.
+    await snooze(convQuiet, '-1 minute')
+    expect(await emit()).toBe(1)
+
+    const [grants] = await sql<{ authenticated: boolean }>(
+      w.db,
+      `SELECT has_function_privilege('authenticated', 'emit_snooze_returns(integer)', 'EXECUTE') AS authenticated`,
+    )
+    expect(grants.authenticated).toBe(false)
+  })
+
+  it('notifies the colleagues a note names — on the team, never the author', async () => {
+    await asUser(
+      w.db,
+      U.bob,
+      `INSERT INTO contact_notes (account_id, contact_id, user_id, note_text, mentions)
+       VALUES ($1, $2, auth.uid(), 'Alice, ela pediu desconto', ARRAY[$3, $4, $5]::uuid[])`,
+      [w.A, ana, U.alice, U.bob, U.dave],
+    )
+    const sent = await sql<{ user_id: string; actor_user_id: string; conversation_id: string | null; body: string }>(
+      w.db,
+      `SELECT user_id, actor_user_id, conversation_id, body FROM notifications WHERE type = 'mention'`,
+    )
+    expect(sent).toEqual([
+      { user_id: U.alice, actor_user_id: U.bob, conversation_id: convQuiet, body: 'Alice, ela pediu desconto' },
+    ])
   })
 })

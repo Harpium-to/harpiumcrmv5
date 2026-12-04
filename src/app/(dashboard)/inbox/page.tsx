@@ -29,6 +29,7 @@ import {
   type StartedConversationInfo,
 } from "@/components/inbox/new-conversation-dialog";
 import { InboxEmptyState } from "@/components/inbox/inbox-empty-state";
+import { ConversationStatesProvider } from "@/hooks/use-conversation-states";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -658,6 +659,7 @@ export default function InboxPage() {
   const hasActiveConv = !!activeConversation;
 
   return (
+    <ConversationStatesProvider activeId={activeConversation?.id ?? null}>
     <div className="-m-4 flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden sm:-m-6">
       {/* WhatsApp connection banner — in the flex column, not absolute,
           so it pushes the panels down instead of overlapping them. */}
@@ -759,5 +761,6 @@ export default function InboxPage() {
         )}
       </div>
     </div>
+    </ConversationStatesProvider>
   );
 }

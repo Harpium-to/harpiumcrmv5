@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
 import { emitTaskReminders } from '@/lib/tasks/reminders'
+import { emitSnoozeReturns } from '@/lib/inbox/adiadas'
 import { processScheduledMessages } from '@/lib/scheduled/messages'
 import { processCalendarNotifications } from '@/lib/agenda/messages'
 import { extendCalendarSeries } from '@/lib/agenda/series'
@@ -86,6 +87,8 @@ export async function GET(request: Request) {
   const startedAt = Date.now()
   const admin = supabaseAdmin()
   const task_reminders = await emitTaskReminders(admin)
+  // Conversations someone snoozed whose time came (095).
+  const snooze_returns = await emitSnoozeReturns(admin)
   const scheduled_messages = await processScheduledMessages(admin)
   const agenda_messages = await processCalendarNotifications(admin)
   // Repeating appointments (089) keep their next 12 weeks on the agenda.
@@ -171,5 +174,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, custos, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, radar, custos, agentes, routines })
 }

@@ -170,6 +170,8 @@ export interface ContactNote {
   user_id: string;
   note_text: string;
   created_at: string;
+  /** Colleagues named with @ (095); each got a notification. */
+  mentions?: string[];
 }
 
 /** A to-do about a contact, for a person (migration 060). */
@@ -436,7 +438,11 @@ export type NotificationType =
   | 'automacao'
   /** Custos: the month's budget at 80% / 100%, or Meta moved a template
    *  to another category (094). */
-  | 'custos';
+  | 'custos'
+  /** A conversation this person snoozed came back (095). */
+  | 'snooze_ended'
+  /** A colleague named this person in an internal note (095). */
+  | 'mention';
 
 export interface Notification {
   id: string;

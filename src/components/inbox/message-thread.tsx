@@ -56,6 +56,7 @@ import { ContactTagChips } from "./contact-tag-chips";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
+import { ConversationStateMenu } from "@/components/inbox/conversation-state-menu";
 import { useMembers, useTeams } from "@/hooks/use-atendimento";
 import { describeTransfer, type TransferEvent } from "@/lib/atendimento/historico";
 import { buildReplyPreview } from "./reply-quote";
@@ -1086,6 +1087,9 @@ export function MessageThread({
             contactName={contact.name ?? contact.phone ?? null}
             conversationId={conversation.id}
           />
+
+          {/* Fixar, marcar como não lida, adiar (C2) — only for me. */}
+          <ConversationStateMenu conversationId={conversation.id} />
 
           {/* Status dropdown */}
           <DropdownMenu>

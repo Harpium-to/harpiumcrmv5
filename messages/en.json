@@ -170,6 +170,7 @@
       "searchPlaceholder": "Search conversations...",
       "filterAll": "All",
       "filterUnread": "Unread",
+      "filterSnoozed": "Snoozed",
       "filterOpen": "Open",
       "filterPending": "Pending",
       "filterClosed": "Closed",
