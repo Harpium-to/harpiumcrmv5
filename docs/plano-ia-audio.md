@@ -1,6 +1,12 @@
 # Plano: a IA entende e responde áudio
 
-Pedido de 2026-12-04. Status: **aguardando aprovação**. Nada foi feito ainda.
+Pedido de 2026-12-04. Status: **aprovado em 2026-12-04 com as recomendações (a); Fases 1 a 4 prontas, fora do ar.**
+
+O que ficou decidido na implementação:
+
+- Decisão 2: a frase "não consegui ouvir seu áudio, pode escrever?" é escrita pela própria IA, no tom e na língua do agente, a partir de uma regra no prompt. Não precisou da migration 096.
+- Um áudio sem fala ("(áudio sem fala)") conta como áudio que não deu para ouvir.
+- Nos CRMs sem chave da OpenAI (os que usam o Claude), a IA passa a pedir para a pessoa escrever quando chega um áudio, em vez de ficar calada.
 
 ## O que foi pedido
 
