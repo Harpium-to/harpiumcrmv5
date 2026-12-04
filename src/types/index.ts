@@ -604,6 +604,8 @@ export interface PipelineStage {
   position: number;
   color: string;
   created_at: string;
+  /** Days a deal may sit here before it reads as stuck (095); null: 7. */
+  stale_after_days?: number | null;
 }
 
 export type DealStatus = 'open' | 'won' | 'lost';
@@ -635,6 +637,10 @@ export interface Deal {
   win_probability?: number | null;
   /** 'historico': enough closed deals to trust it; 'fraca': not yet. */
   win_probability_basis?: 'historico' | 'fraca' | null;
+  /** When it entered its current stage (093). */
+  stage_changed_at?: string | null;
+  /** Why it was lost (095), asked when it is marked lost. */
+  lost_reason?: string | null;
 }
 
 export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';

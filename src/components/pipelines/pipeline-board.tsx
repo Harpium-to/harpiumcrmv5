@@ -21,6 +21,9 @@ import { Plus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency } from "@/lib/currency";
 import { useTranslations } from "next-intl";
+import { useNow } from "@/hooks/use-now";
+import type { FunilExtras } from "@/hooks/use-funil-extras";
+import { openTotal, stageAge } from "@/lib/funil/cartao";
 
 interface PipelineBoardProps {
   stages: PipelineStage[];
@@ -28,6 +31,8 @@ interface PipelineBoardProps {
   onDealMoved: (dealId: string, newStageId: string) => void;
   onAddDeal: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
+  /** Conversation, next task and tags per deal (C5). */
+  extras?: FunilExtras;
 }
 
 export function PipelineBoard({
@@ -36,8 +41,11 @@ export function PipelineBoard({
   onDealMoved,
   onAddDeal,
   onEditDeal,
+  extras,
 }: PipelineBoardProps) {
   const { defaultCurrency } = useAuth();
+  // "há N dias" ticks over without a reload.
+  const nowMs = useNow(10 * 60_000);
   const [activeDealId, setActiveDealId] = useState<string | null>(null);
 
   const sortedStages = useMemo(
@@ -106,10 +114,8 @@ export function PipelineBoard({
       <div className="pipeline-scroll flex snap-x snap-mandatory gap-3 overflow-x-auto pb-4 lg:snap-none">
         {sortedStages.map((stage) => {
           const stageDeals = dealsByStage.get(stage.id) ?? [];
-          const totalValue = stageDeals.reduce(
-            (s, d) => s + Number(d.value || 0),
-            0,
-          );
+          // What can still close: won and lost deals stay out (C5).
+          const totalValue = openTotal(stageDeals);
           return (
             <StageColumn
               key={stage.id}
@@ -119,6 +125,8 @@ export function PipelineBoard({
               currency={defaultCurrency}
               onAddDeal={onAddDeal}
               onEditDeal={onEditDeal}
+              extras={extras}
+              nowMs={nowMs}
             />
           );
         })}
@@ -139,6 +147,11 @@ export function PipelineBoard({
               }
               onEdit={() => {}}
               isOverlay
+              age={stageAge(
+                activeDeal,
+                sortedStages.find((s) => s.id === activeDeal.stage_id) ?? null,
+                new Date(nowMs),
+              )}
             />
           </div>
         ) : null}
@@ -193,6 +206,8 @@ function StageColumn({
   currency,
   onAddDeal,
   onEditDeal,
+  extras,
+  nowMs,
 }: {
   stage: PipelineStage;
   deals: Deal[];
@@ -200,7 +215,10 @@ function StageColumn({
   currency: string;
   onAddDeal: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
+  extras?: FunilExtras;
+  nowMs: number;
 }) {
+  const staleCount = deals.filter((d) => stageAge(d, stage, new Date(nowMs))?.stale).length;
   const t = useTranslations("Pipelines.board");
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
@@ -225,8 +243,13 @@ function StageColumn({
           {deals.length}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {formatCurrency(totalValue, currency)}
+      <p className="text-xs text-muted-foreground" title="Soma dos negócios em aberto (ganhos e perdidos ficam de fora)">
+        {formatCurrency(totalValue, currency)} em aberto
+        {staleCount > 0 ? (
+          <span className="ml-1.5 text-red-600 dark:text-red-400" title={`Parados há mais de ${stage.stale_after_days ?? 7} dias`}>
+            · {staleCount} parado{staleCount > 1 ? "s" : ""}
+          </span>
+        ) : null}
       </p>
 
       <div
@@ -248,6 +271,11 @@ function StageColumn({
               deal={deal}
               stage={stage}
               onEdit={onEditDeal}
+              age={stageAge(deal, stage, new Date(nowMs))}
+              nextTask={extras?.nextTask.get(deal.id) ?? null}
+              conversationId={
+                deal.conversation_id ?? (deal.contact_id ? extras?.convByContact.get(deal.contact_id) : null) ?? null
+              }
             />
           ))
         )}
@@ -270,10 +298,16 @@ function DraggableDealCard({
   deal,
   stage,
   onEdit,
+  age,
+  nextTask,
+  conversationId,
 }: {
   deal: Deal;
   stage: PipelineStage;
   onEdit: (deal: Deal) => void;
+  age: ReturnType<typeof stageAge>;
+  nextTask: { title: string; due_at: string | null } | null;
+  conversationId: string | null;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: deal.id,
@@ -286,7 +320,14 @@ function DraggableDealCard({
       {...attributes}
       style={{ opacity: isDragging ? 0.3 : 1, touchAction: "none" }}
     >
-      <DealCard deal={deal} stage={stage} onEdit={onEdit} />
+      <DealCard
+        deal={deal}
+        stage={stage}
+        onEdit={onEdit}
+        age={age}
+        nextTask={nextTask}
+        conversationId={conversationId}
+      />
     </div>
   );
 }
