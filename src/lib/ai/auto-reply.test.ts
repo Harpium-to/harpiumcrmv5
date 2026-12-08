@@ -1301,3 +1301,87 @@ describe('dispatchInboundToAiReply — the agent searches the web (Fase 4)', () 
     expect(h.generateReply.mock.calls[0][0].systemPrompt).not.toMatch(/web_search/)
   })
 })
+
+// The CRM's system connectors (Fase 5), as the auto-reply sees them.
+const con = vi.hoisted(() => ({
+  conectores: [] as unknown[],
+  criarPedido: vi.fn(),
+  dispararPedido: vi.fn(),
+}))
+vi.mock('@/lib/conectores/pedidos', () => ({
+  conectoresParaIa: vi.fn(async () => con.conectores),
+  criarPedido: con.criarPedido,
+  dispararPedido: con.dispararPedido,
+}))
+
+describe('dispatchInboundToAiReply — the agent looks things up in a system (Fase 5)', () => {
+  const agenda = {
+    id: 'con-1',
+    slug: 'agenda_clinica',
+    nome: 'Agenda da clínica',
+    descricao: 'Horários livres.',
+    campos: [{ nome: 'data', descricao: 'dia' }],
+  }
+
+  beforeEach(() => {
+    con.conectores = [agenda]
+    con.criarPedido.mockReset().mockResolvedValue('pedido-1')
+    con.dispararPedido.mockReset().mockResolvedValue(true)
+  })
+
+  it('sends the holding message, then queues and starts the lookup', async () => {
+    h.state.agents = [agentRow({ tools: ['sistemas'] })]
+    h.generateReply.mockResolvedValue({
+      text: 'Só um instante, vou verificar.\n[[CONSULTAR agenda_clinica {"data":"10/12"}]]',
+      handoff: false,
+    })
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.generateReply.mock.calls[0][0].systemPrompt).toContain('agenda_clinica: Agenda da clínica.')
+    const sent = JSON.stringify(h.engineSendText.mock.calls)
+    expect(sent).toContain('Só um instante, vou verificar.')
+    expect(sent).not.toContain('CONSULTAR')
+    expect(con.criarPedido).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conectorId: 'con-1', conversationId: 'conv-1', entrada: { data: '10/12' } }),
+    )
+    expect(con.dispararPedido).toHaveBeenCalledWith('pedido-1', 'consultar')
+  })
+
+  it('a bare marker still tells the customer to wait', async () => {
+    h.state.agents = [agentRow({ tools: ['sistemas'] })]
+    h.generateReply.mockResolvedValue({ text: '[[CONSULTAR agenda_clinica {"data":"hoje"}]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(JSON.stringify(h.engineSendText.mock.calls)).toContain('Só um instante, vou verificar.')
+    expect(h.state.updatePayload).toBeNull()
+  })
+
+  it('is not offered without the tool, and a stray marker is just removed', async () => {
+    h.state.agents = [agentRow({ tools: [] })]
+    h.generateReply.mockResolvedValue({ text: 'Temos sim.\n[[CONSULTAR agenda_clinica {}]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply.mock.calls[0][0].systemPrompt).not.toContain('[[CONSULTAR')
+    expect(JSON.stringify(h.engineSendText.mock.calls)).not.toContain('CONSULTAR')
+    expect(con.criarPedido).not.toHaveBeenCalled()
+  })
+
+  it('answers from a finished lookup, which is the last turn, and offers no new one', async () => {
+    h.state.agents = [agentRow({ tools: ['sistemas'] })]
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'user', content: 'tem horário dia 10?' },
+      { role: 'assistant', content: 'Só um instante, vou verificar.' },
+    ])
+    h.generateReply.mockResolvedValue({ text: 'Tem sim, às 14h e às 16h.', handoff: false })
+    await dispatchInboundToAiReply({
+      ...ARGS,
+      consulta: { conector: 'Agenda da clínica', ok: true, texto: 'livres:\n- 14h\n- 16h', erro: null },
+    })
+    const call = h.generateReply.mock.calls[0][0]
+    const last = call.messages[call.messages.length - 1]
+    expect(last.role).toBe('user')
+    expect(last.content).toContain('- 16h')
+    expect(call.systemPrompt).not.toContain('[[CONSULTAR')
+    expect(JSON.stringify(h.engineSendText.mock.calls)).toContain('Tem sim, às 14h e às 16h.')
+    expect(con.criarPedido).not.toHaveBeenCalled()
+  })
+})

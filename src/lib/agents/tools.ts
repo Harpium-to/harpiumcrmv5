@@ -78,6 +78,15 @@ export const AGENT_TOOLS: ToolMeta[] = [
     descriptionKey: 'toolWebDesc',
     icon: 'Globe',
   },
+  // Fase 5: read-only lookups in the client's own systems through a
+  // cloud browser (lib/conectores). Only the connectors the CRM's owner
+  // authorised and an admin turned on (Configurações → Sistemas).
+  {
+    id: 'sistemas',
+    labelKey: 'toolSistemas',
+    descriptionKey: 'toolSistemasDesc',
+    icon: 'Database',
+  },
 ]
 
 export const TOOL_IDS = AGENT_TOOLS.map((t) => t.id)

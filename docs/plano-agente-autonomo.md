@@ -193,6 +193,19 @@ Serviço de navegador na nuvem, pago por uso. Grande. Migration **103**.
   - dados de pacientes são dados sensíveis pela LGPD: o cliente precisa autorizar, por escrito, que o agente consulte o sistema dele.
 - **Navegação livre, como o OpenClaw:** fica para os agentes de bastidor (pesquisador, prospector), em tarefas que podem levar minutos. Nunca na conversa ao vivo com o cliente.
 - **Piloto:** um sistema de um cliente real (decisão 5). Só depois de funcionar nele vira uma tela para a agência criar conectores sozinha.
+- **Como ficou (construído):**
+  - migration **103**: conectores, registro de acessos e pedidos de consulta. Só o servidor lê; a senha nunca sai do banco;
+  - **Configurações › Sistemas** (administradores):
+    - a agência monta o conector: domínio, campos e passos em JSON, e o login (guardado com criptografia, nunca mostrado de novo);
+    - o **dono do CRM** autoriza por escrito, na própria conta (texto da LGPD, nome completo, data). A agência não autoriza por ele;
+    - um administrador liga e desliga; o botão **Testar** roda a consulta e mostra o que leu;
+    - a lista de acessos mostra cada consulta: quando, qual conector, se foi o agente ou um teste, e se deu certo;
+  - os passos são fixos: abrir, preencher, clicar, esperar, ler, ler tabela e "se existir" (para pular o login quando a sessão salva ainda vale). O agente só preenche os campos; nunca escolhe onde clicar;
+  - travas, valham o que valerem os passos: o navegador não sai do domínio do conector e bloqueia PUT, PATCH e DELETE. Usuário e senha só entram nos passos de preencher e nunca aparecem num erro;
+  - no agente: o recurso novo **"Consultar sistemas"**. O agente escreve "Só um instante, vou verificar" (sai na hora, com "digitando…"), a consulta roda e ele responde com o resultado. Se a consulta falha, ele diz que a equipe vai confirmar;
+  - **mudança em relação ao plano:** a consulta roda numa rota própria do CRM, com 60 segundos (35 para a consulta), e a resposta em outra chamada, não numa função de fundo da Netlify. As funções de fundo não têm documentação clara junto com o Next na Netlify, e isso arriscava o deploy. Se a consulta ou a resposta não começar, o agendador tenta de novo; depois de 30 minutos, desiste sem responder;
+  - Browserbase guarda a sessão de cada conector (um "contexto" por conector), então o login só é feito quando expira;
+  - **falta você:** criar a conta no Browserbase (cartão da Harpium) e pôr `BROWSERBASE_API_KEY` e `BROWSERBASE_PROJECT_ID` no Netlify; depois escolher o cliente e o sistema do piloto. Até lá, a tela avisa que o navegador não está configurado e nenhum agente consulta nada.
 
 ### Fase 6 — Conexão própria pelo Baileys
 

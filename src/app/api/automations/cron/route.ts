@@ -23,6 +23,7 @@ import { claimReply } from '@/lib/ai/auto-reply'
 import { processAutomationEvents, processLookBackTriggers } from '@/lib/automations/scheduler'
 import { scanSuggestions } from '@/lib/automations/suggestions'
 import { processarFotosNoturnas } from '@/lib/fotos/noturno'
+import { processarPedidosParados } from '@/lib/conectores/executar'
 
 // Harpi's routines call the AI from here (one model call per step), so
 // this tick may take longer than the bookkeeping above.
@@ -112,6 +113,11 @@ export async function GET(request: Request) {
   const quiz_visits = await sweepQuizVisits(admin)
   // AI replies whose own call was cut short while they waited (090).
   const ai_replies = await sweepPendingReplies(admin, claimReply)
+  // System lookups an agent asked for whose own call never came or
+  // never answered (103): start or answer them, each in its own call.
+  const conectores = await processarPedidosParados(admin, {
+    origin: resolvePublicOrigin(request, 'automations cron'),
+  })
   // Received audio as text, in CRMs that turned it on (095).
   const transcriptions = await transcribePending(admin).catch((err) => {
     console.error('[cron] transcriptions failed:', err)
@@ -199,5 +205,5 @@ export async function GET(request: Request) {
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
   const fotos = await processarFotosNoturnas(admin, { deadline: startedAt + FOTOS_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, sem_resposta, radar, custos, agentes, routines, fotos })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, sem_resposta, radar, custos, agentes, routines, fotos, conectores })
 }
