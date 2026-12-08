@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { getUazapiAvatar, type UazapiServer } from '@/lib/uazapi/api'
+import { fontesDeFoto, perguntarFoto, type FonteFoto } from '@/lib/fotos/fontes'
+import type { UazapiServer } from '@/lib/uazapi/api'
 import { baseMime } from '@/lib/uazapi/media'
 
 // ============================================================
@@ -24,7 +25,9 @@ import { baseMime } from '@/lib/uazapi/media'
 //               when the person removes or hides theirs, cleared
 //
 // The official API (Meta) never hands out the customer's picture: those
-// contacts keep their letter unless the CRM also has UAZAPI connected.
+// contacts are asked through the CRM's "só fotos" reader or, last, the
+// agency's lookup number (102, src/lib/fotos/fontes.ts). With none of
+// them they keep their letter.
 // ============================================================
 
 const BUCKET = 'chat-media'
@@ -108,6 +111,13 @@ interface ContactAvatarRow {
   avatar_checked_at: string | null
 }
 
+/** One connection, or the CRM's sources in order (src/lib/fotos/fontes.ts). */
+export type AvatarSource = UazapiServer | FonteFoto[]
+
+function asFontes(source: AvatarSource): FonteFoto[] {
+  return Array.isArray(source) ? source : [{ kind: 'uazapi', srv: source }]
+}
+
 async function removeObject(admin: SupabaseClient, path: string | null) {
   if (!path) return
   const { error } = await admin.storage.from(BUCKET).remove([path])
@@ -121,7 +131,7 @@ async function removeObject(admin: SupabaseClient, path: string | null) {
 export async function refreshContactAvatar(
   admin: SupabaseClient,
   accountId: string,
-  srv: UazapiServer,
+  source: AvatarSource,
   contactId: string,
   now: number = Date.now(),
 ): Promise<AvatarResult> {
@@ -158,7 +168,7 @@ export async function refreshContactAvatar(
     }
 
     try {
-      const link = await getUazapiAvatar(srv, number)
+      const link = await perguntarFoto(admin, asFontes(source), number)
       if (!link) {
         if (current) {
           await admin.from('contacts').update({ avatar_url: null }).eq('id', row.id)
@@ -219,7 +229,7 @@ export async function refreshContactAvatar(
 export async function refreshContactAvatars(
   admin: SupabaseClient,
   accountId: string,
-  srv: UazapiServer,
+  source: AvatarSource,
   contactIds: string[],
   now: number = Date.now(),
 ): Promise<Map<string, string>> {
@@ -227,10 +237,40 @@ export async function refreshContactAvatars(
   const found = new Map<string, string>()
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
-      const r = await refreshContactAvatar(admin, accountId, srv, id, now)
+      const r = await refreshContactAvatar(admin, accountId, source, id, now)
       if (r.outcome === 'updated' && r.avatarUrl) found.set(id, r.avatarUrl)
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker))
   return found
+}
+
+/**
+ * After a message arrives on the official API: the contact's picture,
+ * when it is due, through whatever this CRM can ask (src/lib/fotos).
+ * Cheap when it is not due — one read. Never throws.
+ */
+export async function refreshAvatarAfterInbound(
+  admin: SupabaseClient,
+  accountId: string,
+  contactId: string,
+  now: number = Date.now(),
+): Promise<void> {
+  try {
+    const { data } = await admin
+      .from('contacts')
+      .select('avatar_url, avatar_checked_at')
+      .eq('id', contactId)
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (!data) return
+    const row = data as { avatar_url: string | null; avatar_checked_at: string | null }
+    if (row.avatar_url && !ownAvatarPath(row.avatar_url, accountId)) return
+    if (!avatarCheckDue(row.avatar_checked_at, now)) return
+    const fontes = await fontesDeFoto(admin, accountId)
+    if (fontes.length === 0) return
+    await refreshContactAvatar(admin, accountId, fontes, contactId, now)
+  } catch (err) {
+    console.warn('[contact avatar] after inbound:', err instanceof Error ? err.message : err)
+  }
 }

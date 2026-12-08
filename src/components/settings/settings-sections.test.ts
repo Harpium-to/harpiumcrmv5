@@ -21,7 +21,7 @@ describe('settings by role (C8)', () => {
   it('gives an admin every section, the AI shortcut included', () => {
     expect(visibleSections('admin')).toContain('ia')
     expect(visibleSections('owner')).toEqual(visibleSections('admin'))
-    expect(visibleSections('admin')).toHaveLength(19)
+    expect(visibleSections('admin')).toHaveLength(20)
   })
 
   it("hides the CRM's sections when the role is unknown", () => {

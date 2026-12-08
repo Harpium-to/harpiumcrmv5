@@ -5,6 +5,7 @@ import Script from "next/script";
 import { CheckCircle2, CircleAlert, Loader2, MessageCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { LeitorFotosPanel } from "@/components/fotos/leitor-panel";
 import { ModeOption } from "@/components/settings/whatsapp-connect";
 import type { ConnectionMode } from "@/lib/whatsapp/connect";
 import {
@@ -159,7 +160,11 @@ export function ConnectWhatsAppByLink({
               ? `${step.name ? `${step.name} já está ligado. ` : ""}Pode continuar usando o WhatsApp Business no celular: as conversas aparecem também no CRM, e as antigas chegam aos poucos.`
               : `${step.name ? `${step.name} já está ligado. ` : ""}As mensagens desse número agora chegam no CRM.`}
         </p>
-        <p className="text-xs text-muted-foreground">Pode fechar esta página.</p>
+        {step.coexistence && !step.attention ? (
+          <FotosStep token={token} />
+        ) : (
+          <p className="text-xs text-muted-foreground">Pode fechar esta página.</p>
+        )}
       </>
     );
   }
@@ -255,6 +260,41 @@ export function ConnectWhatsAppByLink({
       <p className="text-xs text-muted-foreground">
         Leva uns 3 minutos. Tenha em mãos o celular do número para receber o código.
       </p>
+    </>
+  );
+}
+
+/** The optional photos step, right after connecting (Fase 2b). */
+function FotosStep({ token }: { token: string }) {
+  return (
+    <div className="mt-2 w-full space-y-2">
+      <p className="text-sm font-medium text-foreground">Mais um passo, opcional</p>
+      <LeitorFotosPanel
+        endpoint={`/api/conectar-whatsapp/${encodeURIComponent(token)}/fotos`}
+        canManage
+        allowDisconnect={false}
+        description="Para o CRM mostrar a foto de perfil de cada cliente. Leva 1 minuto."
+      />
+      <p className="text-xs text-muted-foreground">Se preferir, pode fechar esta página.</p>
+    </div>
+  );
+}
+
+/**
+ * The link was already used to connect the WhatsApp (up to a day ago):
+ * it still opens the photos step, nothing else.
+ */
+export function FotosByLink({ token, crmName }: { token: string; crmName: string }) {
+  return (
+    <>
+      <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <CheckCircle2 className="size-5" />
+      </span>
+      <h1 className="text-lg font-semibold">O WhatsApp já está ligado ao CRM {crmName}</h1>
+      <p className="text-sm text-muted-foreground">
+        Falta só um passo opcional: mostrar a foto de perfil de cada cliente no CRM.
+      </p>
+      <FotosStep token={token} />
     </>
   );
 }

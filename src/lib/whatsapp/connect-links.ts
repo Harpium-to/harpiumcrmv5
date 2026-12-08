@@ -200,3 +200,49 @@ export async function releaseConnectLink(admin: SupabaseClient, linkId: string):
     .eq('id', linkId)
   if (error) console.error('[connect link] release failed:', error)
 }
+
+/** After the connection, the link still opens the optional photos step this long. */
+export const CONNECT_LINK_FOTOS_HOURS = 24
+
+export interface FotosConnectLink extends UsableConnectLink {
+  /** The WhatsApp step was already done through this link. */
+  used: boolean
+}
+
+/**
+ * The link a token opens for the "só fotos" step (Fase 2b): while it is
+ * usable, and for a day after it connected the WhatsApp, so the person
+ * can link the photos right after — or come back to it. Cancelled and
+ * expired links read as null, like findUsableConnectLink.
+ */
+export async function findFotosConnectLink(
+  admin: SupabaseClient,
+  token: string,
+  now: Date = new Date(),
+): Promise<FotosConnectLink | null> {
+  if (!CONNECT_TOKEN.test(token)) return null
+  const { data, error } = await admin
+    .from('whatsapp_connect_links')
+    .select('id, account_id, created_by, used_at, accounts(name)')
+    .eq('token_hash', hashConnectToken(token))
+    .is('revoked_at', null)
+    .gt('expires_at', now.toISOString())
+    .maybeSingle()
+  if (error) {
+    if (isMissingTable(error)) return null
+    throw error
+  }
+  if (!data) return null
+  const usedAt = data.used_at ? Date.parse(data.used_at as string) : null
+  if (usedAt !== null && now.getTime() - usedAt > CONNECT_LINK_FOTOS_HOURS * 3_600_000) return null
+  const account = (Array.isArray(data.accounts) ? data.accounts[0] : data.accounts) as
+    | { name?: string | null }
+    | null
+  return {
+    id: data.id as string,
+    accountId: data.account_id as string,
+    createdBy: (data.created_by as string | null) ?? null,
+    crmName: account?.name?.trim() || 'CRM',
+    used: usedAt !== null,
+  }
+}

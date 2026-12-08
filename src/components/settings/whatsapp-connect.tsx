@@ -35,6 +35,7 @@ import type { ConnectionMode } from '@/lib/whatsapp/connect';
 import { CONNECT_CRM_PARAM, readConnectIntent } from '@/lib/agencia/connect-link';
 import { useAuth } from '@/hooks/use-auth';
 import { ConnectLinkPanel } from '@/components/whatsapp/connect-link-panel';
+import { LeitorFotosPanel } from '@/components/fotos/leitor-panel';
 
 // ============================================================
 // Settings › WhatsApp, with Embedded Signup.
@@ -667,6 +668,9 @@ function WhatsAppConnectCard({
             onRetry={retrySync}
           />
         )}
+
+        {/* Fase 2b: the contacts' pictures through a "só fotos" device. */}
+        {live && coexistence && <LeitorFotosPanel endpoint="/api/fotos/leitor" canManage={canManage} />}
 
         {state.connected && !live && canManage && !coexistence && (
           <div className="space-y-2 rounded-lg border border-amber-600/30 bg-amber-950/20 p-3">

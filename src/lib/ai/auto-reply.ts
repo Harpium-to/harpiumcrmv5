@@ -17,6 +17,16 @@ import {
 import { describeReplyFailure } from './reply-failure'
 import { logAiUsage } from './usage'
 import { buildWebTools, webPrompt, withSources, WEB_TOOL_ID } from './web-tools'
+import {
+  AGUARDE_PADRAO,
+  CONECTORES_TOOL_ID,
+  conectoresPrompt,
+  consultaParaMensagem,
+  parseConsultaMarker,
+  type ConectorParaIa,
+  type ConsultaFeita,
+} from '@/lib/conectores/marcador'
+import { conectoresParaIa, criarPedido, dispararPedido } from '@/lib/conectores/pedidos'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { loadActiveAgents } from '@/lib/agents/store'
@@ -92,6 +102,13 @@ interface DispatchArgs {
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
   configOwnerUserId: string
+  /**
+   * A system lookup this agent asked for on its previous turn, now
+   * done (Fase 5, lib/conectores/executar.ts): the agent answers from
+   * it. No new inbound came; the transcript ends on the holding
+   * message, and the result goes in as a system note.
+   */
+  consulta?: ConsultaFeita
 }
 
 /**
@@ -758,8 +775,17 @@ async function runAutoReply(
       const webSites = agent?.sitesPesquisa ?? []
       const webOn = !!agent && agent.tools.includes(WEB_TOOL_ID) && config.provider === 'anthropic'
 
+      // "Consultar sistemas" (Fase 5): the CRM's authorised, read-only
+      // lookups. Not offered on the turn that answers from one, so a
+      // lookup never chains into another.
+      const conectores: ConectorParaIa[] =
+        agent && !args.consulta && agent.tools.includes(CONECTORES_TOOL_ID)
+          ? await conectoresParaIa(db, accountId)
+          : []
+
       const capabilities = [
         webOn ? webPrompt(webSites) : null,
+        conectores.length > 0 ? conectoresPrompt(conectores) : null,
         scheduling
           ? agendaPrompt(scheduling.agenda, { needsApproval: scheduling.needsApproval })
           : null,
@@ -789,7 +815,8 @@ async function runAutoReply(
       const generated = await generateReply({
         config: callConfig,
         systemPrompt,
-        messages,
+        // A lookup's result is the last turn, marked as the system's.
+        messages: args.consulta ? [...messages, consultaParaMensagem(args.consulta)] : messages,
         serverTools: webOn ? buildWebTools(callConfig.model, webSites) : undefined,
       })
       const { handoff, usage } = generated
@@ -816,8 +843,21 @@ async function runAutoReply(
       // this agent may book.
       const parsedBooking = parseBookingMarker(decisao.text)
       const { booking } = parsedBooking
+      // A lookup marker never reaches the customer either. With one, the
+      // reply is the holding message and the lookup follows the send.
+      const parsedConsulta = parseConsultaMarker(
+        parsedBooking.text,
+        conectores.map((c) => c.slug),
+      )
+      const pedido = parsedConsulta.consulta
+        ? {
+            conector: conectores.find((c) => c.slug === parsedConsulta.consulta!.slug)!,
+            entrada: parsedConsulta.consulta.entrada,
+          }
+        : null
+      const replyText = pedido ? parsedConsulta.text || AGUARDE_PADRAO : parsedConsulta.text
       // An answer built on a web search says where it came from.
-      const text = withSources(parsedBooking.text, generated.sources)
+      const text = withSources(replyText, generated.sources)
 
       /**
        * Act on the agent's request to book, and return what the
@@ -891,7 +931,7 @@ async function runAutoReply(
         usage,
       })
 
-      if (!handoff && !booking && ficaQuieto({ ...decisao, text })) {
+      if (!handoff && !booking && !pedido && ficaQuieto({ ...decisao, text })) {
         // Nothing to answer: no message, no handoff, no reply spent.
         await closePendingReply(db, pendingId, 'dropped', { reason: 'nada_a_responder' })
         const outcome = await ficarQuieto(decisao.encerrar)
@@ -941,7 +981,9 @@ async function runAutoReply(
       // newer message or the scheduler can never race the send — and
       // dropped if a person stepped in while it waited.
       if (pendingId) {
-        const waitSeconds = booking ? 0 : delivery.delaySeconds
+        // A booking (the slot can go) and a lookup's holding message
+        // (the customer is waiting on it) go out now.
+        const waitSeconds = booking || pedido ? 0 : delivery.delaySeconds
         if (waitSeconds > 0) {
           const held = await holdPendingReply(
             db,
@@ -1035,8 +1077,22 @@ async function runAutoReply(
         typing,
       })
       await closePendingReply(db, pendingId, 'sent', { parts })
-      if (decisao.encerrar) await encerrar()
-      if (decisao.retomar) await agendarRetomada(decisao.retomar)
+      if (pedido && agent) {
+        // The holding message is out: queue the lookup and start it in
+        // its own call. The scheduler starts it if this call fails.
+        const pedidoId = await criarPedido(db, {
+          accountId,
+          conectorId: pedido.conector.id,
+          conversationId,
+          contactId,
+          agentId: agent.id,
+          senderUserId: configOwnerUserId,
+          entrada: pedido.entrada,
+        })
+        if (pedidoId) await dispararPedido(pedidoId, 'consultar')
+      }
+      if (decisao.encerrar && !pedido) await encerrar()
+      if (decisao.retomar && !pedido) await agendarRetomada(decisao.retomar)
 
       if (agent) {
         // Stamp the thread so the next inbound stays with this agent,

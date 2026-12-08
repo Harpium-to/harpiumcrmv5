@@ -111,6 +111,14 @@ Sem servidor novo (usa a UAZAPI que já temos). Média. Migration **102** (peque
   - ritmo baixo: só contatos que escreveram, uma vez por semana cada, nunca uma varredura. É o que a comunidade recomenda para o número não ser restringido.
 - **O que continua com letra:** quem esconde a foto ("Ninguém", ou "Meus contatos" sem ter o número salvo). Nem o próprio WhatsApp mostra essas.
 - **Risco, para você decidir (decisão 2):** conectar um aparelho não oficial ao número da API oficial é permitido pela Meta para aparelhos comuns, mas a Meta não fala de ferramentas como a UAZAPI. Se o WhatsApp restringir o número por isso, a restrição pega o número todo, inclusive a API oficial. O modo "só fotos" reduz muito o risco (nenhuma mensagem sai, poucas consultas), mas não zera.
+- **Como ficou (construído, 2b e 2c):**
+  - migration **102**: tabela `foto_leitores` (um leitor por CRM e um número da agência), `foto_agencia_reservar` (limite diário do número da agência, padrão 300, `FOTOS_AGENCIA_LIMITE_DIA`) e `contatos_para_foto` (quem escreveu e não foi consultado na semana);
+  - Configurações › WhatsApp, com a API oficial em coexistência: cartão "Fotos dos contatos", com QR code ou **código de 8 dígitos**. O mesmo passo aparece no link `/conectar-whatsapp` logo depois de conectar, e o link ainda abre só esse passo por 24 h;
+  - o webhook do leitor só recebe eventos de conexão; uma mensagem que chegue é descartada;
+  - a foto também é buscada quando chega mensagem pela API oficial (uma leitura quando não está na hora);
+  - Agência › Plataforma (super admin): "Número de consulta de fotos" — conectar o chip reserva, **testar com 30 contatos** (só a contagem é guardada; quando algum CRM tem UAZAPI, ele serve de referência) e ligar como último recurso. Começa desligado;
+  - rotina noturna (1h–6h de São Paulo) dentro do cron das automações: até 4 CRMs por rodada, 5 contatos cada;
+  - os leitores novos vão para a UAZAPI da Harpium; com `FOTOS_SERVIDOR=conecta`, vão para o Harpium Conecta (Fase 6).
 
 ### Fase 3 — Conversa limpa e animações fluidas
 
@@ -131,6 +139,12 @@ Sem migration. Média. Só tela.
   - quem pediu "menos movimento" no computador não vê animação.
   - Sem biblioteca nova: CSS e o `tw-animate-css`, que já está no projeto.
 - Depois da conversa, o mesmo padrão vai para Funil, Agenda e Contatos, numa segunda leva (decisão 4).
+- **Como ficou (construído, segunda leva — Funil, Agenda e Contatos):**
+  - **Funil:** os seis números e "Por que perdemos" viram uma linha ("12 negócios · R$ 45.000 · 3 ganhos no mês"), que abre ao clicar. No cartão, o tempo na etapa e o responsável aparecem ao passar o mouse, a não ser que o negócio esteja parado (aí ficam sempre, em vermelho). O botão da conversa também. Trocar de funil faz o quadro aparecer suave;
+  - **Agenda:** "Tarefas do dia" vira uma linha com o número, que abre ao clicar. As instruções longas ficam em "Como usar". Trocar de dia ou de visão faz a grade aparecer suave;
+  - **Contatos:** o botão da conversa e o menu "⋯" de cada linha aparecem ao passar o mouse. Uma página nova da lista aparece suave, e cada aba da ficha também;
+  - cada escolha de abrir ou fechar fica guardada por pessoa, neste navegador. Em tela de toque, o que seria "ao passar o mouse" fica sempre visível;
+  - quem pediu "menos movimento" no computador não vê as animações, como na conversa.
 
 ### Fase 4 — O agente pesquisa na web
 
@@ -185,6 +199,19 @@ Serviço de navegador na nuvem, pago por uso. Grande. Migration **103**.
   - dados de pacientes são dados sensíveis pela LGPD: o cliente precisa autorizar, por escrito, que o agente consulte o sistema dele.
 - **Navegação livre, como o OpenClaw:** fica para os agentes de bastidor (pesquisador, prospector), em tarefas que podem levar minutos. Nunca na conversa ao vivo com o cliente.
 - **Piloto:** um sistema de um cliente real (decisão 5). Só depois de funcionar nele vira uma tela para a agência criar conectores sozinha.
+- **Como ficou (construído):**
+  - migration **103**: conectores, registro de acessos e pedidos de consulta. Só o servidor lê; a senha nunca sai do banco;
+  - **Configurações › Sistemas** (administradores):
+    - a agência monta o conector: domínio, campos e passos em JSON, e o login (guardado com criptografia, nunca mostrado de novo);
+    - o **dono do CRM** autoriza por escrito, na própria conta (texto da LGPD, nome completo, data). A agência não autoriza por ele;
+    - um administrador liga e desliga; o botão **Testar** roda a consulta e mostra o que leu;
+    - a lista de acessos mostra cada consulta: quando, qual conector, se foi o agente ou um teste, e se deu certo;
+  - os passos são fixos: abrir, preencher, clicar, esperar, ler, ler tabela e "se existir" (para pular o login quando a sessão salva ainda vale). O agente só preenche os campos; nunca escolhe onde clicar;
+  - travas, valham o que valerem os passos: o navegador não sai do domínio do conector e bloqueia PUT, PATCH e DELETE. Usuário e senha só entram nos passos de preencher e nunca aparecem num erro;
+  - no agente: o recurso novo **"Consultar sistemas"**. O agente escreve "Só um instante, vou verificar" (sai na hora, com "digitando…"), a consulta roda e ele responde com o resultado. Se a consulta falha, ele diz que a equipe vai confirmar;
+  - **mudança em relação ao plano:** a consulta roda numa rota própria do CRM, com 60 segundos (35 para a consulta), e a resposta em outra chamada, não numa função de fundo da Netlify. As funções de fundo não têm documentação clara junto com o Next na Netlify, e isso arriscava o deploy. Se a consulta ou a resposta não começar, o agendador tenta de novo; depois de 30 minutos, desiste sem responder;
+  - Browserbase guarda a sessão de cada conector (um "contexto" por conector), então o login só é feito quando expira;
+  - **falta você:** criar a conta no Browserbase (cartão da Harpium) e pôr `BROWSERBASE_API_KEY` e `BROWSERBASE_PROJECT_ID` no Netlify; depois escolher o cliente e o sistema do piloto. Até lá, a tela avisa que o navegador não está configurado e nenhum agente consulta nada.
 
 ### Fase 6 — Conexão própria pelo Baileys
 
@@ -204,6 +231,14 @@ Servidor novo, sempre ligado. Grande. Migration **104**.
   - nós cuidamos do servidor: quedas, atualizações e mudanças do WhatsApp (o Baileys solta versões quase todo dia);
   - o risco de bloqueio é o mesmo da UAZAPI: é uma conexão não oficial;
   - **o Baileys não puxa mais fotos que a UAZAPI.** A regra do token de confiança vale para os dois. Ele resolve custo e controle, não a foto.
+- **Como ficou (construído):**
+  - pasta `conecta/`: serviço Node com Baileys 7.1.1 (versão fixa), Dockerfile com ffmpeg e `railway.json` com uma réplica só. O passo a passo está em `conecta/README.md`;
+  - fala o mesmo contrato HTTP da UAZAPI. O CRM usa o mesmo adaptador: basta `CONECTA_BASE_URL` e `CONECTA_ADMIN_TOKEN` no Netlify;
+  - migration **104**: sessões, chaves e mensagens dos últimos 7 dias no Supabase, cifradas pelo próprio Conecta (`CONECTA_CHAVE`);
+  - em Configurações › WhatsApp (não oficial), com o Conecta configurado, o administrador escolhe o servidor antes do primeiro QR. A conexão por **código de 8 dígitos** passou a existir também para a UAZAPI;
+  - com `FOTOS_SERVIDOR=conecta`, os leitores de fotos (2b) e o número da agência (2c) vão para o Conecta;
+  - diferenças da UAZAPI: não importa o histórico antigo, e botões e listas vão como texto numerado (a resposta "1" volta como o botão tocado);
+  - **falta você:** criar o serviço no Railway (conta e cartão da Harpium) e pôr as variáveis. Até lá, nada muda no CRM.
 
 ## Decisões para você
 

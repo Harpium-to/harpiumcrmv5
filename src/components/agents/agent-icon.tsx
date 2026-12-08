@@ -1,4 +1,5 @@
 import {
+  Database,
   Globe,
   BookOpen,
   Bot,
@@ -39,6 +40,7 @@ import { AGENT_TOOLS } from "@/lib/agents/tools";
  * and flags the latter. A property read is unambiguous.
  */
 const BY_NAME: Record<string, LucideIcon> = {
+  Database,
   Globe,
   BookOpen,
   Briefcase,
