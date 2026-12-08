@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
-import { CheckCircle2, History, Loader2, LogOut, QrCode, Smartphone } from 'lucide-react';
+import { CheckCircle2, Hash, History, Loader2, LogOut, QrCode, Smartphone } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 // ============================================================
 // Pairing a WhatsApp number by QR code (UAZAPI), D1.
@@ -26,6 +27,9 @@ interface StatusPayload {
   paircode: string | null;
   phone: string | null;
   profileName: string | null;
+  /** Harpium Conecta is set up (Fase 6): offered before the first QR. */
+  conectaDisponivel?: boolean;
+  servidor?: 'uazapi' | 'conecta';
 }
 
 const POLL_MS = 2500;
@@ -54,6 +58,9 @@ export function UazapiQrPanel({
   const [disconnecting, setDisconnecting] = useState(false);
   const [importing, setImporting] = useState<{ chats: number; messages: number } | null>(null);
   const [polling, setPolling] = useState(false);
+  const [servidor, setServidor] = useState<'uazapi' | 'conecta'>('uazapi');
+  const [useCode, setUseCode] = useState(false);
+  const [codePhone, setCodePhone] = useState('');
   const pollStartedAt = useRef<number>(0);
 
   const refreshStatus = useCallback(async () => {
@@ -96,12 +103,21 @@ export function UazapiQrPanel({
   }, [polling, refreshStatus, onChange, t]);
 
   const connect = async () => {
+    const digits = codePhone.replace(/\D/g, '');
+    if (useCode && (digits.length < 10 || digits.length > 15)) {
+      toast.error(t('codePhoneInvalid'));
+      return;
+    }
     setConnecting(true);
     try {
       const res = await fetch('/api/uazapi/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          ...(useCode ? { phone: digits } : {}),
+          // Only before the first QR, and only when Conecta is set up.
+          ...(choosingServer ? { servidor } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? '');
@@ -174,6 +190,7 @@ export function UazapiQrPanel({
 
   const connected = status?.connected === true;
   const busy = connecting || polling;
+  const choosingServer = Boolean(status && !status.configured && status.conectaDisponivel);
 
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-5">
@@ -229,11 +246,53 @@ export function UazapiQrPanel({
       </div>
 
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
+
+      {canManage && canConnect && !connected && !polling && (
+        <div className="space-y-3 border-t border-border pt-4">
+          {choosingServer && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-foreground">{t('serverLabel')}</p>
+              <div role="radiogroup" className="flex flex-wrap gap-2">
+                {(['uazapi', 'conecta'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={servidor === v}
+                    onClick={() => setServidor(v)}
+                    className={`chip ${servidor === v ? 'border-primary bg-primary/10 text-primary' : ''}`}
+                  >
+                    {v === 'uazapi' ? t('serverUazapi') : t('serverConecta')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input type="checkbox" checked={useCode} onChange={(e) => setUseCode(e.target.checked)} />
+            <Hash className="size-3.5" />
+            {t('codeOption')}
+          </label>
+          {useCode && (
+            <Input
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder={t('codePhonePlaceholder')}
+              value={codePhone}
+              onChange={(e) => setCodePhone(e.target.value)}
+              aria-label={t('codePhonePlaceholder')}
+              className="max-w-xs"
+            />
+          )}
+        </div>
+      )}
       {!canConnect && <p className="text-sm text-muted-foreground">{t('noServer')}</p>}
 
       {polling && !connected && (
         <div className="flex flex-col items-center gap-3 border-t border-border pt-4">
-          {status?.qrcode ? (
+          {useCode && status?.paircode ? (
+            <p className="font-mono text-2xl tracking-widest text-foreground">{status.paircode}</p>
+          ) : status?.qrcode ? (
             <Image
               src={status.qrcode}
               alt={t('title')}
@@ -249,7 +308,9 @@ export function UazapiQrPanel({
               <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>
           )}
-          <p className="text-center text-xs text-muted-foreground">{t('instructions')}</p>
+          <p className="text-center text-xs text-muted-foreground">
+            {status?.paircode && !status?.qrcode ? t('codeInstructions') : t('instructions')}
+          </p>
         </div>
       )}
 

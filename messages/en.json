@@ -2023,7 +2023,14 @@
         "importHistoryConfirm": "Copy into the CRM the 1:1 chats the phone already had (up to 90 days)? Contacts and messages keep their original dates. No automation, flow or AI agent runs, and nothing is marked unread. Safe to repeat without duplicates.",
         "importHistoryDone": "{chats} chats brought, {messages} messages and {contacts} new contacts.",
         "importHistoryNothing": "Nothing new to bring: the phone chats are already in the CRM.",
-        "importHistoryHint": "Old photos, videos and audio show as [photo], [video] or [audio], with the caption."
+        "importHistoryHint": "Old photos, videos and audio show as [photo], [video] or [audio], with the caption.",
+        "serverLabel": "Server",
+        "serverUazapi": "UAZAPI (default)",
+        "serverConecta": "Harpium Conecta (beta)",
+        "codeOption": "Connect with an 8-digit code instead of a QR",
+        "codePhonePlaceholder": "Number with country and area code",
+        "codePhoneInvalid": "Type the number with country and area code.",
+        "codeInstructions": "On the phone: WhatsApp › Settings › Linked devices › Link a device › Link with phone number, and type this code."
       }
     },
     "sections": {

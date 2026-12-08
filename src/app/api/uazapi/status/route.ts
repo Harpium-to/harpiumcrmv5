@@ -9,6 +9,7 @@ import {
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { getUazapiStatus } from '@/lib/uazapi/api'
+import { conectaServer } from '@/lib/fotos/servidor'
 
 // Live pairing state for the account's UAZAPI instance, including the QR
 // while it is connecting — the UI polls this after hitting /connect.
@@ -21,6 +22,9 @@ export async function GET() {
     const ctx = await getCurrentAccount()
 
     const admin = supabaseAdmin()
+    // Harpium Conecta (Fase 6): offered before the first QR when set up.
+    const conecta = conectaServer()
+    const servers = { conectaDisponivel: Boolean(conecta) }
     const { data: cfg } = await admin
       .from('uazapi_config')
       .select('base_url, instance_token')
@@ -36,6 +40,7 @@ export async function GET() {
         paircode: null,
         phone: null,
         profileName: null,
+        ...servers,
       })
     }
 
@@ -54,7 +59,12 @@ export async function GET() {
       })
       .eq('account_id', ctx.accountId)
 
-    return NextResponse.json({ configured: true, ...live })
+    return NextResponse.json({
+      configured: true,
+      ...live,
+      ...servers,
+      servidor: conecta && cfg.base_url.replace(/\/+$/, '') === conecta.baseUrl ? 'conecta' : 'uazapi',
+    })
   } catch (err) {
     // Auth failures must keep their own status — mapping them to 502
     // would tell the UI the gateway is down when the caller simply

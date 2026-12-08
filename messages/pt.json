@@ -2023,7 +2023,14 @@
         "importHistoryConfirm": "Trazer para o CRM as conversas individuais que o celular já tinha (até 90 dias)? Os contatos e as mensagens são copiados com a data original. Nenhuma automação, fluxo ou agente de IA é disparado, e nada fica como não lido. Pode repetir sem duplicar.",
         "importHistoryDone": "{chats} conversas trazidas, {messages} mensagens e {contacts} contatos novos.",
         "importHistoryNothing": "Nada novo para trazer: as conversas do celular já estão no CRM.",
-        "importHistoryHint": "As fotos, vídeos e áudios antigos aparecem como [foto], [vídeo] ou [áudio], com a legenda."
+        "importHistoryHint": "As fotos, vídeos e áudios antigos aparecem como [foto], [vídeo] ou [áudio], com a legenda.",
+        "serverLabel": "Servidor",
+        "serverUazapi": "UAZAPI (padrão)",
+        "serverConecta": "Harpium Conecta (beta)",
+        "codeOption": "Conectar com código de 8 dígitos, sem QR",
+        "codePhonePlaceholder": "Número com DDI e DDD, ex.: 55 11 91234-5678",
+        "codePhoneInvalid": "Digite o número com o código do país e o DDD.",
+        "codeInstructions": "No celular: WhatsApp › Configurações › Aparelhos conectados › Conectar aparelho › Conectar com número de telefone, e digite este código."
       }
     },
     "sections": {

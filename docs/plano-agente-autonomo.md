@@ -212,6 +212,14 @@ Servidor novo, sempre ligado. Grande. Migration **104**.
   - nós cuidamos do servidor: quedas, atualizações e mudanças do WhatsApp (o Baileys solta versões quase todo dia);
   - o risco de bloqueio é o mesmo da UAZAPI: é uma conexão não oficial;
   - **o Baileys não puxa mais fotos que a UAZAPI.** A regra do token de confiança vale para os dois. Ele resolve custo e controle, não a foto.
+- **Como ficou (construído):**
+  - pasta `conecta/`: serviço Node com Baileys 7.1.1 (versão fixa), Dockerfile com ffmpeg e `railway.json` com uma réplica só. O passo a passo está em `conecta/README.md`;
+  - fala o mesmo contrato HTTP da UAZAPI. O CRM usa o mesmo adaptador: basta `CONECTA_BASE_URL` e `CONECTA_ADMIN_TOKEN` no Netlify;
+  - migration **104**: sessões, chaves e mensagens dos últimos 7 dias no Supabase, cifradas pelo próprio Conecta (`CONECTA_CHAVE`);
+  - em Configurações › WhatsApp (não oficial), com o Conecta configurado, o administrador escolhe o servidor antes do primeiro QR. A conexão por **código de 8 dígitos** passou a existir também para a UAZAPI;
+  - com `FOTOS_SERVIDOR=conecta`, os leitores de fotos (2b) e o número da agência (2c) vão para o Conecta;
+  - diferenças da UAZAPI: não importa o histórico antigo, e botões e listas vão como texto numerado (a resposta "1" volta como o botão tocado);
+  - **falta você:** criar o serviço no Railway (conta e cartão da Harpium) e pôr as variáveis. Até lá, nada muda no CRM.
 
 ## Decisões para você
 
