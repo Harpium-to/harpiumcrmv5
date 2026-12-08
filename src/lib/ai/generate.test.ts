@@ -211,4 +211,100 @@ describe('generateReply — Anthropic', () => {
     expect(body.messages[0].role).toBe('user')
     expect(body.messages).toHaveLength(1)
   })
+  it('sends no tools unless asked', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okResponse({ content: [{ type: 'text', text: 'ok' }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await generateReply({
+      config: config({ provider: 'anthropic' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('tools')
+  })
+})
+
+describe('generateReply — Anthropic web search (Fase 4)', () => {
+  const tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: 3 }]
+
+  it('sends the tools, keeps the answer after the search, and counts the searches', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        stop_reason: 'end_turn',
+        content: [
+          { type: 'text', text: 'Vou procurar.' },
+          { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } },
+          { type: 'web_search_tool_result', tool_use_id: 's1', content: [] },
+          { type: 'text', text: 'Abrimos às 8h.', citations: [{ url: 'https://clinica.com.br/h' }] },
+        ],
+        usage: { input_tokens: 100, output_tokens: 20, server_tool_use: { web_search_requests: 2 } },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await generateReply({
+      config: config({ provider: 'anthropic', model: 'claude-opus-5-5' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Que horas abre?' }],
+      serverTools: tools,
+    })
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).tools).toEqual(tools)
+    expect(res.text).toBe('Abrimos às 8h.')
+    expect(res.sources).toEqual(['https://clinica.com.br/h'])
+    expect(res.usage).toMatchObject({ promptTokens: 100, completionTokens: 20, webSearches: 2 })
+  })
+
+  it('resumes a paused turn by sending the paused message back, and sums the usage', async () => {
+    const paused = [
+      { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } },
+    ]
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okResponse({
+          stop_reason: 'pause_turn',
+          content: paused,
+          usage: { input_tokens: 50, output_tokens: 5, server_tool_use: { web_search_requests: 1 } },
+        }),
+      )
+      .mockResolvedValueOnce(
+        okResponse({
+          stop_reason: 'end_turn',
+          content: [
+            { type: 'web_search_tool_result', tool_use_id: 's1', content: [] },
+            { type: 'text', text: 'Fica na Rua A.' },
+          ],
+          usage: { input_tokens: 60, output_tokens: 10 },
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await generateReply({
+      config: config({ provider: 'anthropic', model: 'claude-opus-5-5' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Onde fica?' }],
+      serverTools: tools,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(second.messages).toEqual([
+      { role: 'user', content: 'Onde fica?' },
+      { role: 'assistant', content: paused },
+    ])
+    expect(res.text).toBe('Fica na Rua A.')
+    expect(res.usage).toMatchObject({ promptTokens: 110, completionTokens: 15, webSearches: 1 })
+  })
+
+  it('never sends the tools to OpenAI', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okResponse({ choices: [{ message: { content: 'ok' } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await generateReply({
+      config: config({ provider: 'openai' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+      serverTools: tools,
+    })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('tools')
+  })
 })

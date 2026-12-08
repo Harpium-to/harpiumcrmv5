@@ -34,6 +34,7 @@ import { removeReplacedAvatar, removeUploadedAvatar } from "@/lib/storage/avatar
 import { useAuth } from "@/hooks/use-auth";
 import { AGENT_ROLES } from "@/lib/agents/roles";
 import { AGENT_TOOLS, AGENT_CHANNELS } from "@/lib/agents/tools";
+import { WEB_TOOL_ID } from "@/lib/ai/web-tools";
 import { AgentDecisaoFields, type AgentDecisao } from "./agent-decisao-fields";
 import { AUTONOMY_LEVELS } from "@/lib/agents/autonomy";
 import {
@@ -96,6 +97,8 @@ interface FormState {
   audienceTagIds: string[];
   /** "ok" / 👍 and "Retomar depois" (101). Sent only when changed. */
   decisao: AgentDecisao;
+  /** "Pesquisar só nestes sites" (101, Fase 4), one per line. */
+  sitesPesquisa: string;
 }
 
 const EMPTY: FormState = {
@@ -124,6 +127,7 @@ const EMPTY: FormState = {
   audienceMode: "todos",
   audienceTagIds: [],
   decisao: { nadaAResponder: "quieto", retomarHoras: null },
+  sitesPesquisa: "",
 };
 
 type Source = "factory" | "library" | "blank";
@@ -177,6 +181,7 @@ export function AgentForm({
   // 101's settings go only when touched, so a database without 101
   // still saves the agent (same reason as the handoff above).
   const [decisaoDirty, setDecisaoDirty] = useState(false);
+  const [sitesDirty, setSitesDirty] = useState(false);
   useEffect(() => {
     if (!open) return;
     setHandoffDirty(false);
@@ -208,6 +213,7 @@ export function AgentForm({
   useEffect(() => {
     if (!open) return;
     setDecisaoDirty(false);
+    setSitesDirty(false);
     setSection("basics");
     setSource(agent ? "blank" : "factory");
     setDescription("");
@@ -248,6 +254,7 @@ export function AgentForm({
               nadaAResponder: agent.nadaAResponder,
               retomarHoras: agent.retomarHoras,
             },
+            sitesPesquisa: agent.sitesPesquisa.join("\n"),
           }
         : EMPTY,
     );
@@ -462,6 +469,7 @@ export function AgentForm({
               retomar_horas: form.decisao.retomarHoras,
             }
           : {}),
+        ...(sitesDirty ? { sites_pesquisa: form.sitesPesquisa } : {}),
         ...(handoffDirty
           ? {
               handoff_mode: handoff.mode,
@@ -997,6 +1005,23 @@ export function AgentForm({
                   <p className="text-xs text-muted-foreground">
                     {t("formToolsHint")}
                   </p>
+                  {form.tools.includes(WEB_TOOL_ID) ? (
+                    <div className="motion-enter space-y-1.5 pt-1">
+                      <Label htmlFor="agent-web-sites">{t("formWebSites")}</Label>
+                      <Textarea
+                        id="agent-web-sites"
+                        rows={3}
+                        value={form.sitesPesquisa}
+                        placeholder={"clinica.com.br"}
+                        onChange={(e) => {
+                          const sitesPesquisa = e.target.value;
+                          setForm((f) => ({ ...f, sitesPesquisa }));
+                          setSitesDirty(true);
+                        }}
+                      />
+                      <p className="text-xs text-muted-foreground">{t("formWebSitesHint")}</p>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="space-y-3 rounded-2xl bg-foreground/5 p-4">

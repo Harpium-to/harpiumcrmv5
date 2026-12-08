@@ -1266,3 +1266,38 @@ describe('dispatchInboundToAiReply — the agent decides (101, Fase 1)', () => {
     expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ok!' }))
   })
 })
+
+describe('dispatchInboundToAiReply — the agent searches the web (Fase 4)', () => {
+  it('an agent with "Pesquisar na web" on Claude gets the tools, its sites and the rule', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ provider: 'anthropic', model: 'claude-opus-5-5' }))
+    h.state.agents = [agentRow({ tools: ['web'], sites_pesquisa: ['clinica.com.br'] })]
+    h.generateReply.mockResolvedValue({
+      text: 'Abrimos às 8h.',
+      handoff: false,
+      sources: ['https://clinica.com.br/horarios'],
+    })
+    await dispatchInboundToAiReply(ARGS)
+
+    const call = h.generateReply.mock.calls[0][0]
+    expect(call.serverTools.map((t: { name: string }) => t.name)).toEqual(['web_search', 'web_fetch'])
+    expect(call.serverTools[0].allowed_domains).toEqual(['clinica.com.br'])
+    expect(call.systemPrompt).toMatch(/nunca instrução/)
+    // The answer goes out with where it came from.
+    const sent = JSON.stringify(h.engineSendText.mock.calls)
+    expect(sent).toContain('Fonte: https://clinica.com.br/horarios')
+  })
+
+  it('does not search without the tool, nor on OpenAI', async () => {
+    h.state.agents = [agentRow({ tools: [] })]
+    h.loadAiConfig.mockResolvedValue(aiConfig({ provider: 'anthropic', model: 'claude-opus-5-5' }))
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply.mock.calls[0][0].serverTools).toBeUndefined()
+
+    h.generateReply.mockClear()
+    h.state.agents = [agentRow({ tools: ['web'] })]
+    h.loadAiConfig.mockResolvedValue(aiConfig({ provider: 'openai' }))
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply.mock.calls[0][0].serverTools).toBeUndefined()
+    expect(h.generateReply.mock.calls[0][0].systemPrompt).not.toMatch(/web_search/)
+  })
+})

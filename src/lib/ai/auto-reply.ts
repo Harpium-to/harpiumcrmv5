@@ -16,6 +16,7 @@ import {
 } from './handoff'
 import { describeReplyFailure } from './reply-failure'
 import { logAiUsage } from './usage'
+import { buildWebTools, webPrompt, withSources, WEB_TOOL_ID } from './web-tools'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { loadActiveAgents } from '@/lib/agents/store'
@@ -752,7 +753,13 @@ async function runAutoReply(
         }
       }
 
+      // "Pesquisar na web" (Fase 4): only on Claude, which runs the
+      // search itself; an OpenAI CRM just doesn't search.
+      const webSites = agent?.sitesPesquisa ?? []
+      const webOn = !!agent && agent.tools.includes(WEB_TOOL_ID) && config.provider === 'anthropic'
+
       const capabilities = [
+        webOn ? webPrompt(webSites) : null,
         scheduling
           ? agendaPrompt(scheduling.agenda, { needsApproval: scheduling.needsApproval })
           : null,
@@ -783,6 +790,7 @@ async function runAutoReply(
         config: callConfig,
         systemPrompt,
         messages,
+        serverTools: webOn ? buildWebTools(callConfig.model, webSites) : undefined,
       })
       const { handoff, usage } = generated
       // Memory markers never reach the customer; what they hold is kept
@@ -806,7 +814,10 @@ async function runAutoReply(
       await saveIntencao(decisao.intencao)
       // A booking marker never reaches the customer, whether or not
       // this agent may book.
-      const { text, booking } = parseBookingMarker(decisao.text)
+      const parsedBooking = parseBookingMarker(decisao.text)
+      const { booking } = parsedBooking
+      // An answer built on a web search says where it came from.
+      const text = withSources(parsedBooking.text, generated.sources)
 
       /**
        * Act on the agent's request to book, and return what the

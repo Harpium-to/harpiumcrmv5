@@ -69,6 +69,15 @@ export const AGENT_TOOLS: ToolMeta[] = [
     descriptionKey: 'toolKnowledgeDesc',
     icon: 'BookOpen',
   },
+  // Fase 4 (plano-agente-autonomo): Claude's web search and page
+  // reading while answering. Off until an agent is given it; only CRMs
+  // on Claude use it (lib/ai/web-tools.ts).
+  {
+    id: 'web',
+    labelKey: 'toolWeb',
+    descriptionKey: 'toolWebDesc',
+    icon: 'Globe',
+  },
 ]
 
 export const TOOL_IDS = AGENT_TOOLS.map((t) => t.id)

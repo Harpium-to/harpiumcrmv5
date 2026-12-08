@@ -145,6 +145,11 @@ Sem servidor novo. Pequena a média. A lista de sites fica na migration **101**,
 - O que a página diz é tratado como **informação**, nunca como ordem: uma página não consegue mudar o que o agente faz.
 - **Só para CRMs que usam o Claude.** Os que usam a OpenAI precisam de outra API da OpenAI (o CRM usa a antiga, sem busca). Fica para depois, se houver demanda.
 - **O que esta fase não faz:** entrar com login, clicar em botões, ler páginas que só aparecem depois de carregar. Isso é a Fase 5.
+- **Como ficou (construído):**
+  - a resposta que usou a busca leva uma linha **"Fonte: link"** no fim, com até 2 links. A Anthropic pede que a resposta mostre de onde veio;
+  - o agente só lê páginas que a busca encontrou ou que o cliente mandou. Uma página citada só no prompt não abre, porque a Anthropic não deixa;
+  - cada página lida é cortada em cerca de 8 mil tokens, e o agente lê no máximo 2 por resposta;
+  - uma resposta com busca tem até 45 s, porque o webhook tem 60 s.
 
 ### Fase 5 — O agente entra no sistema do cliente pelo navegador
 
