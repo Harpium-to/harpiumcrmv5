@@ -403,6 +403,9 @@ export interface Conversation {
   ai_autoreply_disabled?: boolean;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
+  /** What the customer's last message was about, as the AI agent read it (101). */
+  ia_intencao?: string | null;
+  ia_intencao_em?: string | null;
   /**
    * When the AI handed this conversation to the team and no person has
    * written to the customer since (migration 058). Kept by database

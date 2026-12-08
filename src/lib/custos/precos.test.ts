@@ -25,6 +25,11 @@ describe('priceKey', () => {
 })
 
 describe('costOfCall', () => {
+  it('adds US$ 0.01 per web search on top of the tokens (Fase 4)', () => {
+    const usd = costOfCall(base, { promptTokens: 0, completionTokens: 0, totalTokens: 0, webSearches: 3 })
+    expect(usd).toBeCloseTo(0.03, 8)
+  })
+
   it('charges fresh input, cache reads and writes, and output at their own rates', () => {
     const usd = costOfCall(base, {
       promptTokens: 50_000,

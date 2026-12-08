@@ -160,7 +160,7 @@ export function PendingReplyView({
 
   if (status !== "waiting") {
     return (
-      <div className="flex items-center gap-2 border-t border-border bg-card/60 px-4 py-2 text-xs text-muted-foreground" aria-live="polite">
+      <div data-ai-pending className="flex items-center gap-2 border-t border-border bg-card/60 px-4 py-1.5 text-xs text-muted-foreground motion-enter" aria-live="polite">
         <Sparkles className="size-3.5 text-primary" />
         <span>
           {status === "sending" ? `${who} está enviando…` : `${who} está escrevendo`}
@@ -174,7 +174,7 @@ export function PendingReplyView({
   const parts = (row.parts ?? []).filter((p) => p.trim());
 
   return (
-    <div className="border-t border-border bg-card/60 px-4 py-3" aria-live="polite">
+    <div data-ai-pending className="border-t border-border bg-card/60 px-4 py-2.5 motion-enter" aria-live="polite">
       <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
         <Sparkles className="size-3.5 text-primary" />
         <span className="font-medium text-foreground">{who} vai responder</span>

@@ -6,6 +6,8 @@
 // own — see the header of migration 044 for why.
 // ============================================================
 
+import type { NadaAResponder } from '@/lib/ai/decisao'
+
 /** Live operational state, written by the runner — not the operator's switch. */
 export type AgentStatus =
   | 'idle'
@@ -83,6 +85,12 @@ export interface Agent {
   /** Who it answers, by the contact's tags (090). */
   audienceMode: AgentAudienceMode
   audienceTagIds: string[]
+  /** "ok", "obrigado", 👍: stay quiet or react (101). */
+  nadaAResponder: NadaAResponder
+  /** "Retomar depois": hours until a follow-up if the customer goes quiet; null = off (101). */
+  retomarHoras: number | null
+  /** "Pesquisar na web": domains it may use; empty = any (101). */
+  sitesPesquisa: string[]
   /** Human this agent hands off to; null → the shared queue. */
   handoffAgentId: string | null
   createdAt: string

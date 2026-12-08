@@ -23,8 +23,8 @@ import { CONTACT_TAGS_EVENT } from "./contexto-card";
 // either side tells the other through CONTACT_TAGS_EVENT.
 // ============================================================
 
-/** Chips shown before "+N". */
-const VISIBLE = 3;
+/** Chips shown before "+N" (2 since Fase 3: the header stays calm). */
+const VISIBLE = 2;
 /** Colour of a tag created here (the Settings palette's emerald). */
 const NEW_TAG_COLOR = "#10b981";
 
@@ -102,7 +102,7 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
           <button
             type="button"
             onClick={() => void removeContactTag(contactId, row.linkId)}
-            className="rounded-full p-0.5 opacity-60 hover:opacity-100"
+            className="rounded-full p-0.5 opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-60"
             aria-label={`Tirar a etiqueta ${row.tag.name}`}
             title="Tirar a etiqueta"
           >

@@ -51,6 +51,7 @@ export type PendingStopReason =
   | 'limite' // the reply cap or the anti-loop rule stopped it
   | 'passou_para_pessoa' // the model handed off instead
   | 'interrompido' // the server call ended before it finished
+  | 'nada_a_responder' // the agent decided nothing needed an answer (101)
 
 export interface DeliverySettings {
   splitReplies: boolean

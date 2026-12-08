@@ -68,13 +68,16 @@ function valida(v: unknown): ContextoResposta | null {
   };
 }
 
-const OPEN_KEY = "harpium.inbox.contexto.aberto";
+// v2 (docs/plano-agente-autonomo.md, Fase 3): closed to one line by
+// default — the conversation comes first. Whoever opens it keeps it
+// open on this device.
+const OPEN_KEY = "harpium.inbox.contexto.aberto.v2";
 
 function readOpen(): boolean {
   try {
-    return typeof window === "undefined" || window.localStorage.getItem(OPEN_KEY) !== "0";
+    return typeof window !== "undefined" && window.localStorage.getItem(OPEN_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -102,9 +105,19 @@ export function ContextoCard({
   const [data, setData] = useState<ContextoResposta | null>(null);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
-  // Open by default: "Como tratar" is the part that changes the answer.
-  // Whoever closes it keeps it closed on this device.
+  // One line by default; the rest (history, how to treat, the tag
+  // suggestion, the next action) opens on a click.
   const [open, setOpen] = useState(() => readOpen());
+  // Typing in the reply box closes it again (Fase 3), without changing
+  // the choice kept for the next conversation.
+  useEffect(() => {
+    if (!open) return;
+    const onType = (e: Event) => {
+      if (e.target instanceof HTMLElement && e.target.matches("[data-composer]")) setOpen(false);
+    };
+    document.addEventListener("input", onType);
+    return () => document.removeEventListener("input", onType);
+  }, [open]);
   const report = useRef(onSituacao);
   useEffect(() => {
     report.current = onSituacao;
@@ -198,7 +211,9 @@ export function ContextoCard({
     reading || failed || ctx || data.situacao !== "sem_historico" || data.pode_ler;
   if (!showsSomething) return null;
 
-  const more = Boolean(ctx?.historico || ctx?.como_tratar);
+  const more = Boolean(
+    ctx?.historico || ctx?.como_tratar || data.etiqueta_sugerida || data.contact_id,
+  );
   const ago = ctx
     ? formatDistanceToNow(new Date(ctx.gerado_em), {
         addSuffix: true,
@@ -206,10 +221,9 @@ export function ContextoCard({
       })
     : null;
   return (
-    <div className="border-b border-border bg-card/95 px-3 py-2 text-xs sm:px-4">
+    <div className="border-b border-border bg-card/95 px-3 py-1.5 text-xs sm:px-4">
       <div className="flex items-center gap-2">
         <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-        <span className="shrink-0 font-medium text-foreground">{t("title")}</span>
         <SituacaoBadge situacao={data.situacao} />
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {reading ? (
@@ -251,10 +265,13 @@ export function ContextoCard({
             title={open ? t("showLess") : t("showMore")}
           >
             {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {!open && data.etiqueta_sugerida ? (
+              <span className="ml-0.5 size-1.5 rounded-full bg-primary" aria-hidden />
+            ) : null}
           </button>
         )}
       </div>
-      {data.etiqueta_sugerida && !reading && (
+      {open && data.etiqueta_sugerida && !reading && (
         <div className="mt-1.5 flex items-center gap-2 pl-5 text-muted-foreground">
           <span>{t("suggestedTag")}:</span>
           <span
@@ -278,7 +295,7 @@ export function ContextoCard({
           </button>
         </div>
       )}
-      {data.contact_id && !reading && (
+      {open && data.contact_id && !reading && (
         <ProximaAcao
           conversationId={conversationId}
           contactId={data.contact_id}

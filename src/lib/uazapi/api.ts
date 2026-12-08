@@ -244,6 +244,26 @@ export async function sendUazapiPresence(
   }
 }
 
+/**
+ * React to a message the customer sent (`message/react`): `messageId`
+ * is the WhatsApp id we store in `messages.message_id`, `emoji` one
+ * emoji, or "" to take the reaction back. UAZAPI finds the chat from
+ * the message it keeps, so it must be under 7 days old.
+ */
+export async function sendUazapiReaction(
+  srv: UazapiServer,
+  messageId: string,
+  emoji: string,
+): Promise<void> {
+  const res = await fetch(endpoint(srv.baseUrl, 'message/react'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', token: srv.token },
+    body: JSON.stringify({ id: messageId, text: emoji }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) await failure(res, 'Falha ao reagir à mensagem')
+}
+
 /** Send a plain text message. `toPhone` should be digits only. */
 export async function sendUazapiText(
   srv: UazapiServer,

@@ -1149,3 +1149,90 @@ html[data-mode="light"] {
     page: agenda-dia;
   }
 }
+
+/* ============================================================
+   Motion — one standard for the whole app
+   (docs/plano-agente-autonomo.md, Fase 3). Short, soft, and off for
+   whoever asked their system for less motion.
+   ============================================================ */
+:root {
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Something that appears: a strip, a banner, a card. */
+.motion-enter {
+  animation: motion-rise var(--motion-fast) var(--ease-out-soft) both;
+}
+
+/* A side panel opening. */
+.motion-panel {
+  animation: motion-slide-in var(--motion-base) var(--ease-out-soft) both;
+}
+
+/* Switching what fills an area (another conversation). */
+.motion-fade {
+  animation: motion-fade-in var(--motion-fast) ease-out both;
+}
+
+/* The newest message of the conversation rises in when it arrives. */
+.msg-row:last-child {
+  animation: motion-rise var(--motion-base) var(--ease-out-soft) both;
+}
+
+/* The slim strip above the composer: the AI's reply on its way, the
+   AI's state on the thread and what is scheduled read as one block,
+   and "IA atendendo" steps aside while a reply of the AI is showing. */
+.thread-status > * {
+  border-top-width: 0;
+  border-bottom-width: 0;
+}
+
+.thread-status:not(:empty) {
+  border-top: 1px solid var(--border);
+}
+
+.thread-status:has([data-ai-pending]) [data-ai-active] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-enter,
+  .motion-panel,
+  .motion-fade,
+  .msg-row:last-child {
+    animation: none;
+  }
+}

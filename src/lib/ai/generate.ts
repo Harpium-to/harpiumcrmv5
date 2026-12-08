@@ -8,6 +8,7 @@ import {
 import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
 import { generateAnthropic } from './providers/anthropic'
+import type { ServerTool } from './web-tools'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -15,6 +16,8 @@ export interface GenerateArgs {
   systemPrompt: string
   /** Recent conversation turns, oldest first. */
   messages: ChatMessage[]
+  /** Web search (Fase 4): sent only to Anthropic, which runs it. */
+  serverTools?: ServerTool[]
 }
 
 /**
@@ -33,13 +36,13 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     timeoutMs,
   }
 
-  let result: { text: string; usage: AiUsage | null }
+  let result: { text: string; usage: AiUsage | null; sources?: string[] }
   switch (config.provider) {
     case 'openai':
       result = await generateOpenAi(providerArgs)
       break
     case 'anthropic':
-      result = await generateAnthropic(providerArgs)
+      result = await generateAnthropic({ ...providerArgs, serverTools: args.serverTools })
       break
     default:
       throw new AiError(`Provedor de IA não suportado: ${config.provider}`, {
@@ -48,7 +51,8 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       })
   }
 
-  return parseGeneration(result.text, result.usage)
+  const parsed = parseGeneration(result.text, result.usage)
+  return result.sources?.length ? { ...parsed, sources: result.sources } : parsed
 }
 
 /**

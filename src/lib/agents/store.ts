@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/auth/account-context'
+import { toNadaAResponder, toRetomarHoras } from '@/lib/ai/decisao'
 import type { Agent, AgentAudienceMode, AgentRun, AgentRunStatus } from './types'
 
 // ============================================================
@@ -17,17 +18,22 @@ export const AGENT_COLUMNS =
 /** With how replies are delivered and who the agent answers (090). */
 export const AGENT_COLUMNS_090 = `${AGENT_COLUMNS}, split_replies, reply_delay_seconds, show_typing, audience_mode, audience_tag_ids`
 
+/** With what it does when there is nothing to answer, and where it may search (101). */
+export const AGENT_COLUMNS_101 = `${AGENT_COLUMNS_090}, quando_nada_a_responder, retomar_horas, sites_pesquisa`
+
 /**
- * Run a query with the 090 columns, and again without them on a
- * database that does not have 090 yet. Safe for writes too: a select
- * naming a missing column fails the whole statement, so nothing was
- * written the first time.
+ * Run a query with the newest columns, and again with fewer on a
+ * database that does not have 101 (or 090) yet. Safe for writes too: a
+ * select naming a missing column fails the whole statement, so nothing
+ * was written the first time.
  */
 export async function withAgentColumns<R extends { error: { code?: string } | null }>(
   run: (columns: string) => PromiseLike<R>,
 ): Promise<R> {
-  const first = await run(AGENT_COLUMNS_090)
+  const first = await run(AGENT_COLUMNS_101)
   if (!isMissingColumn(first.error)) return first
+  const second = await run(AGENT_COLUMNS_090)
+  if (!isMissingColumn(second.error)) return second
   return run(AGENT_COLUMNS)
 }
 
@@ -68,6 +74,10 @@ interface AgentRow {
   show_typing?: boolean | null
   audience_mode?: string | null
   audience_tag_ids?: string[] | null
+  // 101; absent on a database without it.
+  quando_nada_a_responder?: string | null
+  retomar_horas?: number | null
+  sites_pesquisa?: string[] | null
   handoff_agent_id: string | null
   created_at: string
   updated_at: string
@@ -116,6 +126,9 @@ export function mapAgentRow(row: AgentRow): Agent {
     showTyping: row.show_typing ?? false,
     audienceMode: toAudienceMode(row.audience_mode),
     audienceTagIds: row.audience_tag_ids ?? [],
+    nadaAResponder: toNadaAResponder(row.quando_nada_a_responder),
+    retomarHoras: toRetomarHoras(row.retomar_horas),
+    sitesPesquisa: row.sites_pesquisa ?? [],
     handoffAgentId: row.handoff_agent_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -12,36 +12,27 @@ import { announceTasksChanged } from "@/components/contacts/contact-tasks";
 import { cn } from "@/lib/utils";
 
 /**
- * "Lembrar amanhã" (C1): one click writes "Retomar conversa com Ana"
- * for tomorrow at 9:00, for the person who clicked, tied to the
+ * "Lembrar amanhã" (C1) as an action: one call writes "Retomar conversa
+ * com Ana" for tomorrow at 9:00, for the person who clicked, tied to the
  * conversation. The bell reminds them then; "Desfazer" takes it back.
+ * Also used as an item of the conversation's "⋯" menu.
  */
-export function RemindTomorrowButton({
+export function useRemindTomorrow({
   contactId,
   contactName,
   conversationId,
   dealId,
-  variant = "icon",
-  label = "Lembrar amanhã",
-  className,
   onCreated,
 }: {
   contactId: string;
   contactName?: string | null;
   conversationId?: string | null;
   dealId?: string | null;
-  /** `icon` for the conversation's header, `text` for lists. */
-  variant?: "icon" | "text";
-  /** The `text` variant's words. */
-  label?: string;
-  className?: string;
   onCreated?: (taskId: string) => void;
 }) {
   const { user, accountId } = useAuth();
   const canWrite = useCan("send-messages");
   const [saving, setSaving] = useState(false);
-
-  if (!canWrite) return null;
 
   const run = async () => {
     if (!user || !accountId || saving) return;
@@ -76,6 +67,41 @@ export function RemindTomorrowButton({
       },
     });
   };
+
+  return { canWrite, saving, run };
+}
+
+/** "Lembrar amanhã" as a button: an icon in headers, words in lists. */
+export function RemindTomorrowButton({
+  contactId,
+  contactName,
+  conversationId,
+  dealId,
+  variant = "icon",
+  label = "Lembrar amanhã",
+  className,
+  onCreated,
+}: {
+  contactId: string;
+  contactName?: string | null;
+  conversationId?: string | null;
+  dealId?: string | null;
+  /** `icon` for the conversation's header, `text` for lists. */
+  variant?: "icon" | "text";
+  /** The `text` variant's words. */
+  label?: string;
+  className?: string;
+  onCreated?: (taskId: string) => void;
+}) {
+  const { canWrite, saving, run } = useRemindTomorrow({
+    contactId,
+    contactName,
+    conversationId,
+    dealId,
+    onCreated,
+  });
+
+  if (!canWrite) return null;
 
   if (variant === "text") {
     return (
