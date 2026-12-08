@@ -55,6 +55,7 @@ import {
 
 import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 
 interface ConversationListProps {
   activeConversationId: string | null;
@@ -917,7 +918,6 @@ export function ConversationItem({
       ? new Date(state.snoozed_until)
       : null;
   const displayName = contact?.name || contact?.phone || t("unknown");
-  const initials = displayName.charAt(0).toUpperCase();
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
@@ -965,18 +965,7 @@ export function ConversationItem({
       )}
     >
       {/* Avatar */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
-        {contact?.avatar_url ? (
-          <img
-            src={contact.avatar_url}
-            alt={displayName}
-            loading="lazy"
-            className="h-10 w-10 rounded-full object-cover"
-          />
-        ) : (
-          initials
-        )}
-      </div>
+      <ContactAvatar name={displayName} url={contact?.avatar_url} />
 
       {/* Content */}
       <div className="min-w-0 flex-1">

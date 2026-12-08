@@ -59,6 +59,7 @@ import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
 import { AiPendingReply } from "./ai-pending-reply";
 import { ContactTagChips } from "./contact-tag-chips";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
 import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
@@ -1307,9 +1308,7 @@ export function MessageThread({
               <ArrowLeft className="h-5 w-5" />
             </button>
           )}
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
-            {displayName.charAt(0).toUpperCase()}
-          </div>
+          <ContactAvatar name={displayName} url={contact.avatar_url} size="sm" />
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>
             <p className="truncate text-xs text-muted-foreground">{contact.phone}</p>
