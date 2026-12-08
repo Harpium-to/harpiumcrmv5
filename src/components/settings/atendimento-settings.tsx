@@ -18,6 +18,7 @@ import { TEAM_MODE_LABEL, type Team } from '@/lib/atendimento/setores';
 import type { ArrivalMode, InboxSettings, ReturnMode } from '@/lib/atendimento/chegada';
 import { SettingsPanelHead } from './settings-panel-head';
 import { TeamEditorDialog } from './team-editor-dialog';
+import { WaitAlertSettings } from './wait-alert-settings';
 
 const ARRIVAL_LABEL: Record<ArrivalMode, string> = {
   fila_geral: 'Ficam na fila geral (como hoje)',
@@ -372,6 +373,9 @@ export function AtendimentoSettings() {
           </div>
         )}
       </section>
+
+      {/* ---- Cliente sem resposta (099) ---- */}
+      <WaitAlertSettings />
 
       <TeamEditorDialog
         open={editorOpen}

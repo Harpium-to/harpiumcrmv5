@@ -84,6 +84,12 @@ interface ConversationListProps {
   emptyState?: ReactNode;
   /** Cliente, Em negociação… per conversation id (088), for the pill. */
   situacoes?: Record<string, Situacao>;
+  /**
+   * `?filtro=` of the page's URL: a link that opens the inbox on a
+   * filter (the "sem resposta" WhatsApp notice, 099), until the person
+   * picks another one.
+   */
+  urlFilter?: string | null;
 }
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
@@ -110,6 +116,11 @@ type InboxFilter =
   | "unassigned"
   | "myteams"
   | "snoozed";
+
+/** The filters a link may open the inbox on. */
+const URL_FILTER: Record<string, InboxFilter> = {
+  "sem-resposta": "noreply",
+};
 
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram" };
 
@@ -147,6 +158,7 @@ export function ConversationList({
   headerAction,
   emptyState,
   situacoes,
+  urlFilter = null,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
@@ -196,11 +208,13 @@ export function ConversationList({
   );
   const [chosenFilter, setChosenFilter] = useState<InboxFilter | null>(null);
   const [chosenTeam, setChosenTeam] = useState<string | null | undefined>(undefined);
-  const wanted = chosenFilter ?? (storedFilter as InboxFilter | null) ?? "all";
+  const fromUrl = urlFilter ? (URL_FILTER[urlFilter] ?? null) : null;
+  const wanted = chosenFilter ?? fromUrl ?? (storedFilter as InboxFilter | null) ?? "all";
   // A saved filter that no longer applies (out of every setor) shows everything.
   const filter: InboxFilter =
     FILTER_OPTIONS.some((o) => o.value === wanted) ? wanted : "all";
-  const teamFilter = chosenTeam === undefined ? storedTeam : chosenTeam;
+  // A link shows every setor: the notice is about the whole CRM.
+  const teamFilter = chosenTeam === undefined ? (fromUrl ? null : storedTeam) : chosenTeam;
   const setFilter = useCallback((next: InboxFilter) => {
     setChosenFilter(next);
     writeStored(FILTER_STORAGE_KEY, next);

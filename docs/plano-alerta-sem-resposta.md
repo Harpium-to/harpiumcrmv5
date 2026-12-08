@@ -37,6 +37,24 @@ Documento de planejamento. Escrito em 08/12/2026 a partir do `main` do CRM
   WhatsApp de cada CRM e o número só deve ser visto pela pessoa e pelos
   admins. Fora do ar: a 098 ainda não foi aplicada em produção e não
   houve merge.
+- 08/12/2026: **Fase 4 pronta** no ramo `feat/aviso-sem-resposta` (em cima
+  da Fase 3), com a migration 099. Em Configurações › Atendimento entrou
+  "Avisar quando o cliente ficar sem resposta": um ou dois níveis (5 min a
+  24 h), quem recebe (quem atende, gestores, gestor da agência, pessoas
+  escolhidas ou um número digitado), quais conversas (com ou sem
+  responsável, setores, etiquetas para ignorar), contar só no horário de
+  atendimento e mostrar o trecho da última mensagem. O botão "Enviar um
+  aviso de teste" manda um exemplo para o seu WhatsApp. O agendador grava
+  uma marca por conversa, espera, nível e pessoa em `wait_alerts` (não
+  avisa duas vezes), toca o sino (`cliente_esperando`) e junta num só
+  WhatsApp as conversas de cada número (até 5, "e mais N"). O link de
+  várias conversas abre o inbox no filtro "Sem resposta". Dois ajustes em
+  relação ao plano: (1) o aviso vale só para quem começou a esperar
+  **depois** de ligar, para não tocar o sino de cada conversa antiga de
+  uma vez; (2) a lista do agendador se chama `wait_alert_candidates`, e
+  as mensagens que esperam o intervalo de 10 min ficam em
+  `wait_alert_pending`. Fora do ar: a 099 ainda não foi aplicada em
+  produção e não houve merge.
 
 ---
 

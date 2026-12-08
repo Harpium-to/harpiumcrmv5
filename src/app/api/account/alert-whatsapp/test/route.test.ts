@@ -26,7 +26,8 @@ vi.mock('@/lib/auth/account', async () => {
   }
 })
 vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: () => h.mem!.client }))
-vi.mock('@/lib/atendimento/aviso-modelo', () => ({
+vi.mock('@/lib/atendimento/aviso-modelo', async (orig) => ({
+  ...(await orig<typeof import('@/lib/atendimento/aviso-modelo')>()),
   ensureAlertTemplate: async () => h.template,
   siteUrl: () => 'https://crm.test',
 }))
@@ -85,6 +86,19 @@ describe('POST /api/account/alert-whatsapp/test', () => {
       crmName: 'Clínica Sorriso',
       minGapSeconds: 60,
     })
+    expect(saved('admin-1')?.verified_at).toBeTruthy()
+  })
+
+  it('sample: a made-up "cliente sem resposta" notice, as the real ones look (099)', async () => {
+    const res = await post({ sample: true })
+    expect(res.status).toBe(200)
+    const args = h.send.mock.calls[0][1]
+    expect(args).toMatchObject({ kind: 'teste', linkQuery: 'filtro=sem-resposta' })
+    expect(args.text).toMatch(/^⏰ Clínica Sorriso · cliente sem resposta/)
+    expect(args.text).toContain('Maria (exemplo) está esperando há 20 min.')
+    expect(args.text).toContain('https://crm.test/inbox?filtro=sem-resposta')
+    expect(args.text).not.toContain('c=exemplo')
+    expect(args.text).toContain('(Este é um aviso de teste.)')
     expect(saved('admin-1')?.verified_at).toBeTruthy()
   })
 

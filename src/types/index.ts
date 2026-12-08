@@ -453,7 +453,9 @@ export type NotificationType =
   /** A conversation this person snoozed came back (095). */
   | 'snooze_ended'
   /** A colleague named this person in an internal note (095). */
-  | 'mention';
+  | 'mention'
+  /** A customer has waited past the CRM's "sem resposta" rule (099). */
+  | 'cliente_esperando';
 
 export interface Notification {
   id: string;

@@ -17,11 +17,13 @@
 // ============================================================
 
 import {
+  addDays,
   dayKeyOf,
   minutesOfDay,
   parseClock,
   safeTimeZone,
   weekdayOf,
+  zonedToUtc,
 } from '@/lib/agenda/time'
 import type { TemplateCalendarHours } from '@/lib/agencia/templates'
 
@@ -73,6 +75,46 @@ export function isOpenAt(hours: BusinessHours, timeZone: string | null | undefin
   if (now >= opens) return hours.days.includes(today)
   if (now < closes) return hours.days.includes(today === 1 ? 7 : today - 1)
   return false
+}
+
+/** Longest stretch businessMinutesBetween walks (a wait older than this is cut). */
+const MAX_SPAN_DAYS = 14
+
+/**
+ * Minutes between `from` and `to` that fall inside the opening hours,
+ * on the company's clock: a customer who wrote at 23h is not "late" at
+ * 8h01. Walks the days (from the day before `from`, for a window that
+ * crossed midnight into it) and adds each day's window that overlaps.
+ */
+export function businessMinutesBetween(
+  hours: BusinessHours,
+  timeZone: string | null | undefined,
+  from: Date,
+  to: Date,
+): number {
+  const start = from.getTime()
+  const end = to.getTime()
+  if (!(end > start)) return 0
+  const zone = safeTimeZone(timeZone)
+  const opens = parseClock(hours.opens)
+  const closes = parseClock(hours.closes)
+  const overnight = closes < opens
+
+  const firstDay = addDays(dayKeyOf(from, zone), -1)
+  const lastDay = dayKeyOf(to, zone)
+  let total = 0
+  let day = firstDay
+  for (let i = 0; i <= MAX_SPAN_DAYS + 1; i++) {
+    if (hours.days.includes(weekdayOf(day))) {
+      const windowStart = zonedToUtc(day, opens, zone).getTime()
+      const windowEnd = zonedToUtc(overnight ? addDays(day, 1) : day, closes, zone).getTime()
+      const overlap = Math.min(end, windowEnd) - Math.max(start, windowStart)
+      if (overlap > 0) total += overlap
+    }
+    if (day === lastDay) break
+    day = addDays(day, 1)
+  }
+  return Math.floor(total / 60_000)
 }
 
 const DAY_NAME = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
