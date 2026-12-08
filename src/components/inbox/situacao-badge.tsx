@@ -15,6 +15,16 @@ const COLORS: Record<Situacao, string> = {
   sem_historico: "",
 };
 
+/** The same colours, solid, for the list's dot. */
+const DOTS: Record<Situacao, string> = {
+  cliente: "bg-emerald-500",
+  negociacao: "bg-sky-500",
+  quer_ser_cliente: "bg-violet-500",
+  nao_fechou: "bg-zinc-400",
+  outro_assunto: "bg-amber-500",
+  sem_historico: "",
+};
+
 /**
  * Who the person is, as a small pill: Cliente, Em negociação, Quer ser
  * cliente, Não fechou or Outro assunto (088). Nothing for "Sem
@@ -23,12 +33,24 @@ const COLORS: Record<Situacao, string> = {
 export function SituacaoBadge({
   situacao,
   className,
+  compact = false,
 }: {
   situacao: Situacao | null | undefined;
   className?: string;
+  /** A dot with the name on hover, for the conversation list (Fase 3). */
+  compact?: boolean;
 }) {
   const t = useTranslations("Inbox.context");
   if (!situacao || situacao === "sem_historico") return null;
+  if (compact) {
+    return (
+      <span
+        className={cn("size-2 shrink-0 rounded-full", DOTS[situacao], className)}
+        title={`${t(`situacao.${situacao}`)} — ${t(`situacaoHint.${situacao}`)}`}
+        aria-label={t(`situacao.${situacao}`)}
+      />
+    );
+  }
   return (
     <span
       className={cn(

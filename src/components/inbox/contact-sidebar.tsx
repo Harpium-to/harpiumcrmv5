@@ -3,14 +3,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { cn } from "@/lib/utils";
 import type { Contact, Deal, ContactNote, Tag } from "@/types";
 import {
   Phone,
   Mail,
   Copy,
   Check,
-  User,
   Tag as TagIcon,
   DollarSign,
   StickyNote,
@@ -35,6 +33,7 @@ import { CONTACT_TAGS_EVENT } from "./contexto-card";
 import { announceNotesChanged, NOTES_CHANGED_EVENT } from "@/lib/inbox/notas";
 import { removeContactTag, TagPicker } from "./contact-tag-chips";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { SidebarSection } from "./sidebar-section";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -223,35 +222,9 @@ export function ContactSidebar({
             )}
           </div>
 
-          {/* Divider */}
-          <div className="my-4 border-t border-border" />
-
-          {/* Agenda (067): their appointments, and booking from the
-              conversation. Renders nothing — rule included — in a CRM
-              that has no agenda. */}
-          <ContactAppointments
-            contact={{ id: contact.id, name: contact.name ?? null, phone: contact.phone ?? null }}
-            divider
-          />
-
-          {/* Tasks (C1): this contact's to-dos; one added here is tied
-              to the open conversation. */}
-          <div className="mb-4 border-b border-border pb-4">
-            <div className="mb-2 flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              <ListChecks className="h-3 w-3" />
-              Tarefas
-            </div>
-            <ContactTasks
-              key={contact.id}
-              contactId={contact.id}
-              contact={{ name: contact.name ?? null, phone: contact.phone ?? null }}
-              conversationId={conversationId}
-            />
-          </div>
-
-          {/* Tags: put on (search or create) and taken off here too, like
-              the chips at the top of the conversation. */}
-          <div>
+          {/* "Dados" (plano-agente-autonomo, Fase 3): tags and the custom
+              fields stay open; the rest of the panel folds below. */}
+          <div className="mt-4">
             <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <TagIcon className="h-3 w-3" />
               {tSidebar("tags")}
@@ -301,71 +274,78 @@ export function ContactSidebar({
           {/* Custom fields: what a lead answered and what the team typed. */}
           <ContactFieldsSummary contactId={contact.id} className="mt-4 border-t border-border pt-4" />
 
-          {/* Sequences (A2.6): start one here, "Parar" while it runs. */}
-          <SequencePanel contactId={contact.id} canAct={canCreateDeals} className="mt-4 border-t border-border pt-4" />
+          {/* Agenda (067): their appointments, and booking from the
+              conversation. Renders nothing in a CRM that has no agenda. */}
+          <ContactAppointments
+            contact={{ id: contact.id, name: contact.name ?? null, phone: contact.phone ?? null }}
+            className="mt-4 border-t border-border pt-4"
+          />
 
-          {/* Divider */}
-          <div className="my-4 border-t border-border" />
+          <div className="mt-4">
+            {/* Tasks (C1): this contact's to-dos; one added here is tied
+                to the open conversation. */}
+            <SidebarSection id="tarefas" icon={<ListChecks />} title="Tarefas">
+              <ContactTasks
+                key={contact.id}
+                contactId={contact.id}
+                contact={{ name: contact.name ?? null, phone: contact.phone ?? null }}
+                conversationId={conversationId}
+              />
+            </SidebarSection>
 
-          {/* Active Deals */}
-          <div>
-            <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              <DollarSign className="h-3 w-3" />
-              {tSidebar("deals")}
-              {canCreateDeals && contact && (
-                <NewDealButton
-                  contact={contact}
-                  conversationId={conversationId}
-                  openDeals={deals.filter((d) => (d.status ?? "open") === "open")}
-                  onCreated={fetchContactData}
-                />
-              )}
-            </div>
-            <div className="mt-2 space-y-2">
-              {deals.length === 0 ? (
-                <p className="px-1 text-xs text-muted-foreground">{tSidebar("noDeals")}</p>
-              ) : (
-                deals.map((deal) => (
-                  <div
-                    key={deal.id}
-                    className="rounded-lg bg-muted px-3 py-2"
-                  >
-                    <p className="text-sm font-medium text-foreground">
-                      {deal.title}
-                    </p>
-                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
-                      <span>
-                        {deal.currency ?? "$"}
-                        {deal.value.toLocaleString()}
-                      </span>
-                      {deal.stage && (
-                        <span
-                          className="rounded-full px-1.5 py-0.5 text-[10px]"
-                          style={{
-                            backgroundColor: `${deal.stage.color}20`,
-                            color: deal.stage.color,
-                          }}
-                        >
-                          {deal.stage.name}
+            {/* Active deals. */}
+            <SidebarSection
+              id="negocios"
+              icon={<DollarSign />}
+              title={tSidebar("deals")}
+              count={deals.length}
+              action={
+                canCreateDeals ? (
+                  <NewDealButton
+                    contact={contact}
+                    conversationId={conversationId}
+                    openDeals={deals.filter((d) => (d.status ?? "open") === "open")}
+                    onCreated={fetchContactData}
+                  />
+                ) : null
+              }
+            >
+              <div className="space-y-2">
+                {deals.length === 0 ? (
+                  <p className="px-1 text-xs text-muted-foreground">{tSidebar("noDeals")}</p>
+                ) : (
+                  deals.map((deal) => (
+                    <div key={deal.id} className="rounded-lg bg-muted px-3 py-2">
+                      <p className="text-sm font-medium text-foreground">{deal.title}</p>
+                      <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                        <span>
+                          {deal.currency ?? "$"}
+                          {deal.value.toLocaleString()}
                         </span>
-                      )}
+                        {deal.stage && (
+                          <span
+                            className="rounded-full px-1.5 py-0.5 text-[10px]"
+                            style={{
+                              backgroundColor: `${deal.stage.color}20`,
+                              color: deal.stage.color,
+                            }}
+                          >
+                            {deal.stage.name}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+                  ))
+                )}
+              </div>
+            </SidebarSection>
 
-          {/* Divider */}
-          <div className="my-4 border-t border-border" />
+            {/* Sequences (A2.6): start one here, "Parar" while it runs.
+                Renders nothing when the CRM has none. */}
+            <SequencePanel contactId={contact.id} canAct={canCreateDeals} className="border-t border-border py-3" />
 
-          {/* Notes */}
-          <div>
-            <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              <StickyNote className="h-3 w-3" />
-              {tSidebar("notes")}
-            </div>
-            <div className="mt-2">
+            {/* Notes. */}
+            <SidebarSection id="notas" icon={<StickyNote />} title={tSidebar("notes")} count={notes.length}>
               <div className="flex gap-2">
                 <textarea
                   value={newNote}
@@ -386,20 +366,15 @@ export function ContactSidebar({
 
               <div className="mt-2 space-y-2">
                 {notes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="rounded-lg bg-muted px-3 py-2"
-                  >
-                    <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-                      {note.note_text}
-                    </p>
+                  <div key={note.id} className="rounded-lg bg-muted px-3 py-2">
+                    <p className="whitespace-pre-wrap text-xs text-muted-foreground">{note.note_text}</p>
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {format(new Date(note.created_at), "d MMM yyyy, HH:mm", { locale: ptBR })}
                     </p>
                   </div>
                 ))}
               </div>
-            </div>
+            </SidebarSection>
           </div>
         </div>
       </ScrollArea>

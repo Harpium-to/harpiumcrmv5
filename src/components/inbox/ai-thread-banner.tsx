@@ -414,7 +414,7 @@ export function AiThreadBanner({
   return (
     <>
       {failureNotice}
-      <Banner tone="primary">
+      <Banner tone="primary" active>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
           <span className="truncate font-medium text-foreground">
@@ -431,15 +431,19 @@ export function AiThreadBanner({
 
 function Banner({
   tone,
+  active,
   children,
 }: {
   tone: "primary" | "muted";
+  /** "IA atendendo": hidden while a reply of the AI is on screen (globals.css, .thread-status). */
+  active?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div
+      data-ai-active={active ? "" : undefined}
       className={cn(
-        "flex items-center gap-3 border-b px-3 py-2 text-xs sm:px-4",
+        "flex items-center gap-3 border-b px-3 py-1.5 text-xs sm:px-4 motion-enter",
         tone === "primary"
           ? "border-primary/20 bg-primary/5"
           : "border-border bg-muted/40",
@@ -466,7 +470,7 @@ function BannerButton({
       type="button"
       onClick={onClick}
       disabled={busy}
-      className="inline-flex flex-shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+      className="inline-flex flex-shrink-0 items-center gap-1 rounded-md px-2 py-0.5 font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-60"
     >
       {busy ? (
         <Loader2 className="h-3 w-3 animate-spin" />

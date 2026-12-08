@@ -32,6 +32,7 @@ import {
   PanelRightClose,
   ChevronUp,
   Loader2,
+  AlarmClockPlus,
 } from "lucide-react";
 import { format, isToday, isYesterday } from "date-fns";
 import { sessionWindow, type WindowRule } from "@/lib/inbox/session-window";
@@ -62,7 +63,7 @@ import { ContactTagChips } from "./contact-tag-chips";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransferDialog, type TransferOutcome } from "./transfer-dialog";
-import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
+import { useRemindTomorrow } from "@/components/tasks/remind-tomorrow-button";
 import { ConversationStateMenu } from "@/components/inbox/conversation-state-menu";
 import { ScheduledStrip } from "@/components/inbox/scheduled-strip";
 import {
@@ -1219,6 +1220,13 @@ export function MessageThread({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // "Lembrar amanhã", now an item of the header's "⋯" (Fase 3).
+  const remind = useRemindTomorrow({
+    contactId: contact?.id ?? "",
+    contactName: contact?.name ?? contact?.phone ?? null,
+    conversationId: conversation?.id ?? null,
+  });
+
   // Empty state — same WhatsApp-style doodle background as the active
   // thread below, so swapping between empty/selected doesn't change the
   // pattern under the user's eye.
@@ -1308,11 +1316,21 @@ export function MessageThread({
               <ArrowLeft className="h-5 w-5" />
             </button>
           )}
-          <ContactAvatar name={displayName} url={contact.avatar_url} size="sm" />
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>
-            <p className="truncate text-xs text-muted-foreground">{contact.phone}</p>
-          </div>
+          {/* Avatar and name open the contact panel on desktop, as in
+              WhatsApp; the panel itself starts closed on smaller screens. */}
+          <button
+            type="button"
+            onClick={onToggleContactPanel}
+            disabled={!onToggleContactPanel}
+            title={onToggleContactPanel ? (contactPanelOpen ? t("hideContact") : t("showContact")) : undefined}
+            className="flex min-w-0 items-center gap-2 rounded-lg text-left transition-colors enabled:hover:bg-muted/60 sm:gap-3 lg:-ml-1 lg:px-1 lg:py-0.5"
+          >
+            <ContactAvatar name={displayName} url={contact.avatar_url} size="sm" />
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>
+              <p className="truncate text-xs text-muted-foreground">{contact.phone}</p>
+            </div>
+          </button>
           {/* The contact's tags, and "+" to put one on (090). */}
           <ContactTagChips contactId={contact.id} />
           {/* Session timer badge — hidden on the narrowest phones so
@@ -1342,80 +1360,41 @@ export function MessageThread({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Contact-panel toggle — desktop only. The contact sidebar
-              eats a chunk of horizontal width that crowds the thread on
-              smaller laptops; this lets agents reclaim it when they just
-              want to read and reply. Hidden on mobile, where the sidebar
-              never renders as a permanent panel anyway. Issue #258. */}
-          {onToggleContactPanel && (
-            <button
-              type="button"
-              onClick={onToggleContactPanel}
-              aria-label={
-                contactPanelOpen ? t("hideContactPanel") : t("showContactPanel")
-              }
-              title={contactPanelOpen ? t("hideContact") : t("showContact")}
-              aria-pressed={contactPanelOpen}
-              className={cn(
-                "hidden h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground lg:inline-flex",
-                contactPanelOpen ? "text-primary" : "text-muted-foreground",
-              )}
+          {/* Fixar, adiar and the rest (C2), with the header's
+              secondary actions folded in: Buscar, Lembrar amanhã,
+              Atualizar and the contact panel (Fase 3 of
+              docs/plano-agente-autonomo.md). */}
+          <ConversationStateMenu conversationId={conversation.id}>
+            <DropdownMenuItem
+              onClick={() => setSearchFor(searchFor === conversation.id ? null : conversation.id)}
+              className="text-sm"
             >
-              {contactPanelOpen ? (
-                <PanelRightClose className="h-4 w-4" />
-              ) : (
-                <PanelRightOpen className="h-4 w-4" />
-              )}
-            </button>
-          )}
-
-          {/* Manual refresh — forces a refetch of the messages + the
-              conversation list (the parent bumps its resyncToken). Useful
-              when realtime missed an event or the agent just wants to be
-              sure nothing's stale. Only rendered when the parent wires
-              up `onRefresh`. */}
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={handleRefreshClick}
-              disabled={isRefreshing}
-              aria-label={t("refreshConversation")}
-              title={t("refresh")}
-              className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60",
-              )}
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")}
-              />
-            </button>
-          )}
-
-          {/* "Lembrar amanhã" (C1): a task for tomorrow at 9:00,
-              tied to this conversation. */}
-          <RemindTomorrowButton
-            contactId={contact.id}
-            contactName={contact.name ?? contact.phone ?? null}
-            conversationId={conversation.id}
-          />
-
-          {/* Buscar nesta conversa (C2). */}
-          <button
-            type="button"
-            onClick={() => setSearchFor(searchFor === conversation.id ? null : conversation.id)}
-            aria-label="Buscar nesta conversa"
-            title="Buscar nesta conversa"
-            aria-pressed={searchFor === conversation.id}
-            className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground",
-              searchFor === conversation.id ? "text-primary" : "text-muted-foreground",
-            )}
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
-
-          {/* Fixar, marcar como não lida, adiar (C2) — only for me. */}
-          <ConversationStateMenu conversationId={conversation.id} />
+              <Search className="h-4 w-4" />
+              Buscar nesta conversa
+            </DropdownMenuItem>
+            {remind.canWrite ? (
+              <DropdownMenuItem onClick={() => void remind.run()} className="text-sm" disabled={remind.saving}>
+                <AlarmClockPlus className="h-4 w-4" />
+                Lembrar amanhã às 9h
+              </DropdownMenuItem>
+            ) : null}
+            {onToggleContactPanel ? (
+              <DropdownMenuItem onClick={onToggleContactPanel} className="hidden text-sm lg:flex">
+                {contactPanelOpen ? (
+                  <PanelRightClose className="h-4 w-4" />
+                ) : (
+                  <PanelRightOpen className="h-4 w-4" />
+                )}
+                {contactPanelOpen ? t("hideContact") : t("showContact")}
+              </DropdownMenuItem>
+            ) : null}
+            {onRefresh ? (
+              <DropdownMenuItem onClick={handleRefreshClick} className="text-sm" disabled={isRefreshing}>
+                <RefreshCw className={cn("h-4 w-4", isRefreshing && "animate-spin")} />
+                {t("refresh")}
+              </DropdownMenuItem>
+            ) : null}
+          </ConversationStateMenu>
 
           {/* Status dropdown */}
           <DropdownMenu>
@@ -1522,7 +1501,8 @@ export function MessageThread({
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
+          // Keyed by conversation: switching fades the new one in (Fase 3).
+          <div key={conversation.id} className="space-y-4 motion-fade">
             {hasOlder ? (
               <div className="flex justify-center">
                 <button
@@ -1619,7 +1599,8 @@ export function MessageThread({
                         key={msg.id}
                         id={`msg-${msg.id}`}
                         className={cn(
-                          "scroll-mt-24 rounded-xl transition-colors duration-700",
+                          // msg-row: the newest message rises in (globals.css).
+                          "msg-row scroll-mt-24 rounded-xl transition-colors duration-700",
                           highlightId === msg.id && "bg-amber-300/30 ring-2 ring-amber-400/60",
                         )}
                       >
@@ -1648,6 +1629,12 @@ export function MessageThread({
         )}
       </div>
 
+      {/* One slim strip above the composer (Fase 3 of
+          docs/plano-agente-autonomo.md): the AI reply on its way, the
+          AI's state on this thread and what is scheduled. globals.css
+          (.thread-status) drops the borders between them and hides
+          "IA atendendo" while a reply of the AI is already showing. */}
+      <div className="thread-status">
       {/* The AI reply on its way (090): "escrevendo…", then the text
           with "Envia em N s", Cancelar and Assumir. */}
       <AiPendingReply
@@ -1679,6 +1666,7 @@ export function MessageThread({
 
       {/* What is scheduled to go and has not gone yet (C2). */}
       <ScheduledStrip contactId={contact.id} />
+      </div>
 
       {/* Composer */}
       <MessageComposer
