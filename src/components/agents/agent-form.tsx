@@ -34,6 +34,7 @@ import { removeReplacedAvatar, removeUploadedAvatar } from "@/lib/storage/avatar
 import { useAuth } from "@/hooks/use-auth";
 import { AGENT_ROLES } from "@/lib/agents/roles";
 import { AGENT_TOOLS, AGENT_CHANNELS } from "@/lib/agents/tools";
+import { AgentDecisaoFields, type AgentDecisao } from "./agent-decisao-fields";
 import { AUTONOMY_LEVELS } from "@/lib/agents/autonomy";
 import {
   AGENT_GOAL_METRICS,
@@ -93,6 +94,8 @@ interface FormState {
   /** Who it answers, by tag (090). */
   audienceMode: AgentAudienceMode;
   audienceTagIds: string[];
+  /** "ok" / 👍 and "Retomar depois" (101). Sent only when changed. */
+  decisao: AgentDecisao;
 }
 
 const EMPTY: FormState = {
@@ -120,6 +123,7 @@ const EMPTY: FormState = {
   replyStyle: NEW_AGENT_REPLY_STYLE,
   audienceMode: "todos",
   audienceTagIds: [],
+  decisao: { nadaAResponder: "quieto", retomarHoras: null },
 };
 
 type Source = "factory" | "library" | "blank";
@@ -170,6 +174,9 @@ export function AgentForm({
   const { teams } = useTeams();
   const [handoff, setHandoff] = useState<HandoffTargetValue>({ mode: null, teamId: null, userId: null });
   const [handoffDirty, setHandoffDirty] = useState(false);
+  // 101's settings go only when touched, so a database without 101
+  // still saves the agent (same reason as the handoff above).
+  const [decisaoDirty, setDecisaoDirty] = useState(false);
   useEffect(() => {
     if (!open) return;
     setHandoffDirty(false);
@@ -200,6 +207,7 @@ export function AgentForm({
   // never shows the abandoned edits of a previous session.
   useEffect(() => {
     if (!open) return;
+    setDecisaoDirty(false);
     setSection("basics");
     setSource(agent ? "blank" : "factory");
     setDescription("");
@@ -236,6 +244,10 @@ export function AgentForm({
             },
             audienceMode: agent.audienceMode,
             audienceTagIds: agent.audienceTagIds,
+            decisao: {
+              nadaAResponder: agent.nadaAResponder,
+              retomarHoras: agent.retomarHoras,
+            },
           }
         : EMPTY,
     );
@@ -444,6 +456,12 @@ export function AgentForm({
         show_typing: form.replyStyle.showTyping,
         audience_mode: form.audienceMode,
         audience_tag_ids: form.audienceMode === "todos" ? [] : form.audienceTagIds,
+        ...(decisaoDirty
+          ? {
+              quando_nada_a_responder: form.decisao.nadaAResponder,
+              retomar_horas: form.decisao.retomarHoras,
+            }
+          : {}),
         ...(handoffDirty
           ? {
               handoff_mode: handoff.mode,
@@ -878,6 +896,13 @@ export function AgentForm({
                 <ReplyStyleFields
                   value={form.replyStyle}
                   onChange={(replyStyle) => setForm((prev) => ({ ...prev, replyStyle }))}
+                />
+                <AgentDecisaoFields
+                  value={form.decisao}
+                  onChange={(decisao) => {
+                    setForm((prev) => ({ ...prev, decisao }));
+                    setDecisaoDirty(true);
+                  }}
                 />
                 <div className="space-y-2">
                   <Label htmlFor="agent-model">{t("formModel")}</Label>

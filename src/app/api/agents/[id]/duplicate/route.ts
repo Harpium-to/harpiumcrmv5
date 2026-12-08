@@ -144,6 +144,21 @@ export async function POST(
       }
     }
 
+    // What it does with "ok", "Retomar depois" and where it searches
+    // (101), read apart for the same reason.
+    const AGENTE_DECIDE = ['quando_nada_a_responder', 'retomar_horas', 'sites_pesquisa']
+    const { data: decide, error: decideError } = await supabase
+      .from('agents')
+      .select(AGENTE_DECIDE.join(', '))
+      .eq('id', id)
+      .eq('account_id', accountId)
+      .maybeSingle<Record<string, unknown>>()
+    if (!decideError && decide) {
+      for (const column of AGENTE_DECIDE) {
+        if (column in decide) values[column] = decide[column]
+      }
+    }
+
     const { data, error } = await withAgentColumns((columns) =>
       supabase
         .from('agents')

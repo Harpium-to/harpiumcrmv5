@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeGoals, normalizeKeywords, parseAgentPayload } from './payload'
+import { normalizeGoals, normalizeKeywords, parseAgentPayload, parseSites } from './payload'
 
 describe('normalizeKeywords', () => {
   it('splits a comma-separated string and trims each entry', () => {
@@ -105,5 +105,40 @@ describe('normalizeGoals', () => {
     expect(
       parseAgentPayload({ goals: { leads_per_day: 5, bogus: 0 } }, { partial: true }),
     ).toEqual({ values: { goals: { leads_per_day: 5 } } })
+  })
+})
+
+describe('the agent decides (101)', () => {
+  it('reads what it does with "ok" and the follow-up hours', () => {
+    const r = parseAgentPayload({ quando_nada_a_responder: 'reagir', retomar_horas: 48 }, { partial: true })
+    expect(r).toEqual({ values: { quando_nada_a_responder: 'reagir', retomar_horas: 23 } })
+  })
+
+  it('refuses an unknown choice', () => {
+    expect(parseAgentPayload({ quando_nada_a_responder: 'gritar' }, { partial: true })).toHaveProperty('error')
+  })
+
+  it('turns the follow-up off with null', () => {
+    expect(parseAgentPayload({ retomar_horas: null }, { partial: true })).toEqual({
+      values: { retomar_horas: null },
+    })
+  })
+})
+
+describe('parseSites', () => {
+  it('keeps the domain of each address', () => {
+    expect(parseSites('https://www.Clinica.com.br/contato\nagenda.exemplo.com, clinica.com.br')).toEqual([
+      'clinica.com.br',
+      'agenda.exemplo.com',
+    ])
+  })
+
+  it('refuses something that is not a domain', () => {
+    expect(parseSites(['clinica'])).toBeNull()
+    expect(parseSites(42)).toBeNull()
+  })
+
+  it('an empty list means any site', () => {
+    expect(parseSites('')).toEqual([])
   })
 })

@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
+  react: vi.fn(),
+  schedule: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -58,6 +60,8 @@ vi.mock('./context', () => ({ buildConversationContext: h.buildConversationConte
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/flows/meta-send', () => ({ engineSendText: h.engineSendText }))
+vi.mock('@/lib/channels/reaction', () => ({ reactToLastCustomerMessage: h.react }))
+vi.mock('@/lib/scheduled/messages', () => ({ createScheduledMessage: h.schedule }))
 vi.mock('./admin-client', () => {
   /** A PostgREST-ish builder: chainable, and awaitable at any point. */
   function chain(result: () => unknown, extra: Record<string, unknown> = {}) {
@@ -311,6 +315,8 @@ beforeEach(() => {
   // "Passar para" person, as it always did.
   h.loadHandoffContext.mockResolvedValue(null)
   h.transferirConversa.mockResolvedValue({ ok: true, changed: true })
+  h.react.mockReset().mockResolvedValue(true)
+  h.schedule.mockReset().mockResolvedValue({})
 })
 
 describe('dispatchInboundToAiReply — what it tells the arrival rule', () => {
@@ -1161,5 +1167,102 @@ describe('dispatchInboundToAiReply — who the agent answers, by tag (090)', () 
     h.state.conv = conv({ agent_id: 'agent-suporte' })
     await dispatchInboundToAiReply(ARGS)
     expect(h.state.runInserts[0]).toMatchObject({ agent_id: 'agent-vendas' })
+  })
+})
+
+describe('dispatchInboundToAiReply — the agent decides (101, Fase 1)', () => {
+  const answered = [
+    { role: 'user' as const, content: 'que horas vocês abrem?' },
+    { role: 'assistant' as const, content: 'Abrimos às 9h.' },
+  ]
+
+  it('an "ok" after an answer costs nothing: no model, no message, no handoff', async () => {
+    h.state.agents = [agentRow()]
+    h.buildConversationContext.mockResolvedValue([...answered, { role: 'user', content: 'ok, obrigado!' }])
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toBeNull()
+    expect(h.state.rpcCalls).toEqual([])
+    expect(runOutcomes()).toEqual([{ status: 'skipped', reason: 'nada_a_responder' }])
+  })
+
+  it('an "ok" to a question of ours goes to the model', async () => {
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'assistant', content: 'Posso marcar sexta às 10h?' },
+      { role: 'user', content: 'ok' },
+    ])
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).toHaveBeenCalled()
+  })
+
+  it('the prompt teaches the decision', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    const systemPrompt = h.generateReply.mock.calls[0][0].systemPrompt as string
+    expect(systemPrompt).toContain('[[SEM_RESPOSTA]]')
+    expect(systemPrompt).toContain('[[INTENCAO x]]')
+    expect(systemPrompt).not.toContain('[[RETOMAR')
+  })
+
+  it('[[SEM_RESPOSTA]] sends nothing and keeps the thread with the AI', async () => {
+    h.state.agents = [agentRow()]
+    h.generateReply.mockResolvedValue({ text: '[[SEM_RESPOSTA]]\n[[INTENCAO despedida]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toBeNull()
+    expect(h.state.rpcCalls).toEqual([])
+    expect(runOutcomes()).toEqual([{ status: 'skipped', reason: 'nada_a_responder' }])
+    expect(h.state.convUpdates.map((u) => u.payload.ia_intencao)).toContain('despedida')
+  })
+
+  it('an agent set to react puts a 👍 instead', async () => {
+    h.state.agents = [agentRow({ quando_nada_a_responder: 'reagir' })]
+    h.generateReply.mockResolvedValue({ text: '[[SEM_RESPOSTA]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.react).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'conv-1', emoji: '👍', actorUserId: 'user-1' }),
+    )
+    expect(runOutcomes()).toEqual([{ status: 'skipped', reason: 'reagiu' }])
+  })
+
+  it('an empty answer about something else still goes to a person, as before', async () => {
+    h.generateReply.mockResolvedValue({ text: '[[INTENCAO reclamacao]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('[[ENCERRAR]] sends the goodbye and closes the conversation', async () => {
+    h.generateReply.mockResolvedValue({ text: 'Fechado, até sexta!\n[[ENCERRAR]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Fechado, até sexta!' }))
+    const close = h.state.convUpdates.find((u) => u.payload.status === 'closed')
+    expect(close?.filters).toContainEqual(['status', 'open'])
+  })
+
+  it('[[RETOMAR]] schedules a follow-up only when the agent has it on', async () => {
+    h.state.agents = [agentRow({ retomar_horas: 20 })]
+    h.generateReply.mockResolvedValue({
+      text: 'Claro, fico no aguardo!\n[[RETOMAR: Oi! Conseguiu ver?]]',
+      handoff: false,
+    })
+    const before = Date.now()
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Claro, fico no aguardo!' }))
+    expect(h.schedule).toHaveBeenCalledTimes(1)
+    const [, account, contact, , input] = h.schedule.mock.calls[0]
+    expect([account, contact]).toEqual(['acct-1', 'contact-1'])
+    expect(input).toMatchObject({ text: 'Oi! Conseguiu ver?', onlyIfNoReply: true })
+    const due = Date.parse(input.sendAt) - before
+    expect(due).toBeGreaterThanOrEqual(20 * 3_600_000 - 1000)
+    expect(due).toBeLessThan(20 * 3_600_000 + 60_000)
+  })
+
+  it('[[RETOMAR]] is ignored when the agent has it off', async () => {
+    h.state.agents = [agentRow()]
+    h.generateReply.mockResolvedValue({ text: 'Ok!\n[[RETOMAR: Oi?]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.schedule).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ok!' }))
   })
 })
