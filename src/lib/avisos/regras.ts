@@ -111,7 +111,7 @@ export function messageAlert(
 /** The bell's types that also ping: someone (or the rotation, the AI,
  *  a deadline) put a conversation in your hands or your team's queue,
  *  a conversation you snoozed came back, a colleague named you in a
- *  note. The database already skips a conversation you took yourself
+ *  note, a customer waits past the "sem resposta" rule (099). The database already skips a conversation you took yourself
  *  and a note you wrote. */
 export const ALERT_NOTIFICATION_TYPES = [
   'conversation_assigned',
@@ -120,6 +120,7 @@ export const ALERT_NOTIFICATION_TYPES = [
   'conversation_overdue',
   'snooze_ended',
   'mention',
+  'cliente_esperando',
 ] as const
 
 export interface NotificationRow {

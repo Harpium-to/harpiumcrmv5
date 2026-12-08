@@ -185,6 +185,26 @@ export async function sendUnofficialToConversation(
   return { messageId: (msg as { id: string }).id, externalId }
 }
 
+/**
+ * A plain text to a phone that is not a conversation: the notices the
+ * CRM's WhatsApp sends to its own team (098). Nothing is stored, and
+ * UAZAPI's echo of an API send never reaches the inbox (`wasSentByApi`).
+ */
+export async function sendUnofficialTextToPhone(
+  db: SupabaseClient,
+  provider: UnofficialProvider,
+  accountId: string,
+  phone: string,
+  text: string,
+): Promise<{ externalId: string | null }> {
+  const digits = normalizePhone(phone)
+  if (!digits) throw new UnofficialSendError('Telefone inválido.', 'bad_request', 400)
+  const content: UnofficialContent = { kind: 'text', text }
+  return provider === 'uazapi'
+    ? sendViaUazapi(db, accountId, digits, content, null)
+    : sendViaEvolution(db, accountId, digits, content)
+}
+
 async function sendViaUazapi(
   db: SupabaseClient,
   accountId: string,
