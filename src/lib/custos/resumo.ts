@@ -5,6 +5,7 @@ import { startOfZonedDay, zonedDayKey } from '@/lib/reports/range'
 import { latestRate, toBrl, type FxRate } from './cotacao'
 import { buildTips } from './dicas'
 import { aiSourceLabel, categoryLabel, sendOriginLabel } from './fontes'
+import { loadPrices, priceKey } from './precos'
 import type { CostReport } from './tipos'
 
 // ============================================================
@@ -58,6 +59,14 @@ export interface CostInputs {
   unofficialVolume: number | null
   previous: { aiUsd: number; waDaily: WaDailyRow[] } | null
   reclassified: { name: string; from: string; to: string }[]
+  /**
+   * The models with a price in the table today, as `provider:model`
+   * (dated snapshots folded, see priceKey). A call logged before its
+   * model had a price stays "sem preço", but the model no longer is:
+   * no tip asks the agency for a price it already set. Left out (or
+   * unreadable): every model with unpriced calls counts as unpriced.
+   */
+  pricedModels?: Set<string> | null
 }
 
 const n = (v: unknown) => {
@@ -108,7 +117,10 @@ export function buildCostReport(input: CostInputs): CostReport {
 
   // ---- AI
   const bySource = new Map<string, { usd: number; calls: number }>()
-  const byModel = new Map<string, { provider: string; model: string; usd: number; calls: number; tokens: number; unpricedCalls: number }>()
+  const byModel = new Map<
+    string,
+    { provider: string; model: string; usd: number; calls: number; tokens: number; unpricedCalls: number; priced: boolean }
+  >()
   const byAgent = new Map<string, { usd: number; calls: number }>()
   const pairs = new Map<string, { who: string; model: string; usd: number }>()
   const aiDaily = new Map<string, number>()
@@ -130,7 +142,15 @@ export function buildCostReport(input: CostInputs): CostReport {
     bySource.set(r.source, s)
 
     const mk = `${r.provider}:${r.model}`
-    const m = byModel.get(mk) ?? { provider: r.provider, model: r.model, usd: 0, calls: 0, tokens: 0, unpricedCalls: 0 }
+    const m = byModel.get(mk) ?? {
+      provider: r.provider,
+      model: r.model,
+      usd: 0,
+      calls: 0,
+      tokens: 0,
+      unpricedCalls: 0,
+      priced: false,
+    }
     m.usd += usd
     m.calls += n(r.calls)
     m.tokens += n(r.prompt_tokens) + n(r.completion_tokens)
@@ -152,6 +172,14 @@ export function buildCostReport(input: CostInputs): CostReport {
     const p = pairs.get(pk) ?? { who, model: r.model, usd: 0 }
     p.usd += usd
     pairs.set(pk, p)
+  }
+
+  // Priced today: by the table when it was read; otherwise all we know
+  // is whether every call of the month came with a price.
+  for (const m of byModel.values()) {
+    m.priced = input.pricedModels
+      ? input.pricedModels.has(`${m.provider}:${priceKey(m.model)}`)
+      : m.unpricedCalls === 0
   }
 
   // ---- WhatsApp
@@ -289,7 +317,9 @@ export function buildCostReport(input: CostInputs): CostReport {
   }
 
   const topAiPair = [...pairs.values()].sort((a, b) => b.usd - a.usd)[0] ?? null
-  const unpricedModels = [...byModel.values()].filter((m) => m.unpricedCalls > 0).map((m) => m.model)
+  // Only a model still missing from the table: its old calls alone are
+  // no reason to ask for a price.
+  const unpricedModels = [...byModel.values()].filter((m) => m.unpricedCalls > 0 && !m.priced).map((m) => m.model)
   const tips = buildTips({
     report,
     topAiPair,
@@ -332,7 +362,7 @@ export async function loadCostInputs(
   const { next } = monthDays(opts.month)
   const span = { p_account: accountId, p_from: from.toISOString(), p_to: to.toISOString() }
 
-  const [aiRows, prevAi, served, waDaily, billing, broadcasts, settingsRes, agents, reclassified, fx, provider] =
+  const [aiRows, prevAi, served, waDaily, billing, broadcasts, settingsRes, agents, reclassified, fx, provider, prices] =
     await Promise.all([
       rows<AiCostRow>(db.rpc('ai_cost_rows', { ...span, p_tz: opts.timezone })),
       rows<AiCostRow>(
@@ -378,6 +408,7 @@ export async function loadCostInputs(
       ),
       opts.fx !== undefined ? Promise.resolve(opts.fx) : latestRate(db).catch(() => null),
       resolveWhatsAppProvider(db, accountId).catch(() => null),
+      loadPrices(db).catch(() => null),
     ])
 
   let unofficialVolume: number | null = null
@@ -406,6 +437,8 @@ export async function loadCostInputs(
     reclassified: reclassified
       .filter((t) => t.previous_category)
       .map((t) => ({ name: t.name, from: t.previous_category!, to: t.category })),
+    // An empty table reads as "could not tell": the old behaviour.
+    pricedModels: prices && prices.size > 0 ? new Set(prices.keys()) : null,
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, X } from "lucide-react";
+import { BotOff, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/input";
@@ -95,6 +95,9 @@ export function ContactTagChips({ contactId }: { contactId: string }) {
           className="group inline-flex max-w-[9rem] items-center gap-0.5 rounded-full py-0.5 pl-2 pr-1 text-[11px] font-medium"
           style={{ backgroundColor: `${row.tag.color}20`, color: row.tag.color }}
         >
+          {row.tag.ai_never_reply ? (
+            <BotOff className="h-3 w-3 shrink-0" aria-label="IA nunca responde" />
+          ) : null}
           <span className="truncate">{row.tag.name}</span>
           <button
             type="button"

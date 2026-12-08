@@ -164,15 +164,16 @@ describe('058 — conversations waiting for a person', () => {
 })
 
 describe('058 — backfill of conversations handed off before it', () => {
-  // Production got 059 onwards first and 058 last, so build it that
-  // way. Done in beforeAll: running every migration takes longer than a
-  // test's own time limit when the whole suite runs in parallel.
+  // Production got 059 onwards first and 058 last (before 096, whose
+  // successors build on 058), so build it that way. Done in beforeAll:
+  // running every migration takes longer than a test's own time limit
+  // when the whole suite runs in parallel.
   let db: PGlite
   let waiting: string, answered: string, closed: string, active: string
   beforeAll(async () => {
     db = await createDb()
     for (const f of migrationFiles()) {
-      if (f !== M058) await applyMigration(db, f)
+      if (f !== M058 && f < '096') await applyMigration(db, f)
     }
     const owner = '00000000-0000-4000-8000-0000000005a1'
     await signUp(db, owner, 'Bia')

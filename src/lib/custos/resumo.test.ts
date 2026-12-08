@@ -4,7 +4,7 @@ import { agencyRows, parseAiPrice, parseWhatsappPrice } from './agencia'
 import { costsCsv } from './csv'
 import { budgetWarningDue } from './orcamento'
 import { buildCostReport, monthBounds, monthDays, previousMonth, type CostInputs } from './resumo'
-import { isMonthKey } from './tipos'
+import { isMonthKey, modelLabel } from './tipos'
 
 const base = (over: Partial<CostInputs> = {}): CostInputs => ({
   month: '2026-12',
@@ -91,6 +91,43 @@ describe('buildCostReport', () => {
     // The biggest pair is 75% of the AI: a tip says so; the unpriced model too.
     expect(r.tips.some((t) => t.startsWith('75% do custo de IA vem do agente Fê no modelo claude-sonnet-5-5'))).toBe(true)
     expect(r.tips.some((t) => t.includes('gpt-x está sem preço'))).toBe(true)
+  })
+
+  it('asks for a price only for a model the table still lacks, not for calls logged before its price', () => {
+    const r = buildCostReport(
+      base({
+        aiRows: [
+          // Dated snapshot of a model priced today: its old calls have no value.
+          ai({ model: 'claude-haiku-4-5-20251001', cost_usd: '0.002', calls: 42, unpriced_calls: 30 }),
+          ai({ model: 'claude-sonnet-5-5', cost_usd: '0', calls: 2, unpriced_calls: 2 }),
+          ai({ provider: 'openai', model: 'gpt-x', cost_usd: '0', calls: 3, unpriced_calls: 3 }),
+        ],
+        pricedModels: new Set(['anthropic:claude-haiku-4-5', 'anthropic:claude-sonnet-5-5']),
+      }),
+    )
+    const by = Object.fromEntries(r.ai.byModel.map((m) => [m.model, m.priced]))
+    expect(by).toEqual({ 'claude-haiku-4-5-20251001': true, 'claude-sonnet-5-5': true, 'gpt-x': false })
+    const tip = r.tips.find((t) => t.includes('sem preço cadastrado'))
+    expect(tip).toBe('gpt-x está sem preço cadastrado: essas chamadas aparecem só com os tokens. A agência cadastra o preço.')
+    expect(r.ai.unpricedCalls).toBe(35)
+  })
+
+  it('without the table, treats any model with unpriced calls as unpriced, as before', () => {
+    const r = buildCostReport(
+      base({ aiRows: [ai({ unpriced_calls: 1, calls: 1 }), ai({ model: 'claude-opus-5-5', unpriced_calls: 0 })] }),
+    )
+    expect(Object.fromEntries(r.ai.byModel.map((m) => [m.model, m.priced]))).toEqual({
+      'claude-haiku-5-5': false,
+      'claude-opus-5-5': true,
+    })
+    expect(r.tips.some((t) => t.startsWith('claude-haiku-5-5 está sem preço'))).toBe(true)
+  })
+
+  it('labels each model by what is missing', () => {
+    expect(modelLabel({ model: 'm', unpricedCalls: 0, priced: true })).toBe('m')
+    expect(modelLabel({ model: 'm', unpricedCalls: 3, priced: false })).toBe('m (sem preço)')
+    expect(modelLabel({ model: 'm', unpricedCalls: 1, priced: true })).toBe('m (1 chamada de antes do preço, sem valor)')
+    expect(modelLabel({ model: 'm', unpricedCalls: 30, priced: true })).toBe('m (30 chamadas de antes do preço, sem valor)')
   })
 
   it('splits each category by the charged messages of each origin, and keeps what has no notice', () => {

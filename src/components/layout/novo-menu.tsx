@@ -46,10 +46,15 @@ export function NovoMenu({ className }: { className?: string }) {
       <DropdownMenuTrigger
         aria-label="Novo"
         title="Novo contato, negócio, tarefa ou horário"
-        className={cn("chip h-10 px-3 text-sm", className)}
+        // An action, not a section: the accent, lightly, so it never
+        // reads as one of the screen's tabs beside it.
+        className={cn(
+          "inline-flex h-10 items-center gap-1.5 rounded-full bg-primary/12 px-3 text-sm font-medium text-primary ring-1 ring-primary/25 transition-colors ring-inset hover:bg-primary/18 data-popup-open:bg-primary/18",
+          className,
+        )}
       >
         <Plus className="size-4" />
-        <span className="hidden xl:inline">Novo</span>
+        <span className="hidden 2xl:inline">Novo</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52 border-border bg-popover">
         {ITEMS.map(({ kind, label, icon: Icon }) => (

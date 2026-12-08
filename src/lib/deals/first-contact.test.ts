@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const block = vi.hoisted(() => ({ blocked: false }))
+vi.mock('@/lib/contacts/ai-block', () => ({ contactAiBlocked: async () => block.blocked }))
 
 import { memoryDb, type Row } from '@/lib/testing/memory-supabase'
 import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from './default-pipeline'
@@ -42,6 +45,18 @@ const twoFunnels = {
 }
 
 describe('openFirstContactDeal', () => {
+  afterEach(() => {
+    block.blocked = false
+  })
+
+  it('opens no card for a contact with a tag marked "IA nunca responde" (097)', async () => {
+    block.blocked = true
+    const db = setup(twoFunnels)
+
+    await expect(openFirstContactDeal(db.client, input)).resolves.toBe('contact_ai_blocked')
+    expect(db.rows('deals')).toHaveLength(0)
+  })
+
   it('puts the contact in the oldest funnel, at its first stage', async () => {
     const db = setup(twoFunnels)
 

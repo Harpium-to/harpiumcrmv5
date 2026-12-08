@@ -1,5 +1,6 @@
 "use client";
 
+import { blockingTagOf } from "@/lib/contacts/ai-block";
 import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -1668,6 +1669,7 @@ export function MessageThread({
         needsHumanSince={conversation.needs_human_since}
         channel={conversation.channel}
         assignedAgentId={assignedAgentId}
+        aiBlockedBy={blockingTagOf(conversation.contact?.tags)}
         currentUserId={user?.id}
         onChange={(patch) => {
           if ("assigned_agent_id" in patch) {

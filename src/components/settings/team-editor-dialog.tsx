@@ -291,7 +291,11 @@ export function TeamEditorDialog({
             </div>
           </div>
           {draft.sla_minutes && (
-            <p className="-mt-2 text-xs text-muted-foreground">O prazo é conferido a cada poucos minutos.</p>
+            <p className="-mt-2 text-xs text-muted-foreground">
+              Conta desde a mensagem do cliente que ninguém respondeu (ou desde que a conversa chegou para a pessoa),
+              conferido a cada poucos minutos. O aviso vai para o sino de quem atende e dos gestores e, para quem tem o
+              WhatsApp para avisos testado, também no WhatsApp.
+            </p>
           )}
 
           <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">

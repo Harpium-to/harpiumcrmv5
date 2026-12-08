@@ -184,6 +184,8 @@
       "noMessagesYet": "Nenhuma mensagem ainda",
       "unknown": "Desconhecido",
       "filterWaiting": "Aguardando atendente",
+      "filterNoReply": "Sem resposta",
+      "noReplyChip": "Sem resposta há {wait}",
       "waitingStrip": "{count, plural, one {# conversa aguardando atendente} other {# conversas aguardando atendente}}",
       "waitingLate": "{count, plural, one {# atrasada} other {# atrasadas}}",
       "waitingShow": "Ver",
@@ -355,6 +357,8 @@
       "addNotePlaceholder": "Adicionar uma nota..."
     },
     "aiBanner": {
+      "blockedTitle": "A IA não responde este contato",
+      "blockedDetail": "Etiqueta “{tag}”, marcada como “IA nunca responde”. A equipe responde por aqui normalmente.",
       "pausedTitle": "O assistente de IA está pausado aqui",
       "activeText": "O assistente de IA está respondendo automaticamente",
       "takeOver": "Assumir",
@@ -1001,6 +1005,7 @@
       "recipesTitle": "Receitas prontas",
       "recipesHint": "Já vêm com a lógica certa: param quando o cliente responde e esperam o horário de atendimento.",
       "startersTitle": "Para começar",
+      "yoursTitle": "Suas automações",
       "oldFollowUp": "Este é o \"Lembrete de retorno\" antigo: ele manda a mensagem depois de TODA mensagem recebida, mesmo que a conversa tenha continuado.",
       "oldFollowUpSwap": "Trocar pelo follow-up novo",
       "oldFollowUpSwapped": "Pronto: o follow-up novo foi criado e o antigo foi desligado.",
@@ -1339,7 +1344,16 @@
       "bornOff": "Nasce desligada",
       "newTags": "Cria etiqueta: {tags}",
       "discard": "Descartar",
-      "noAi": "Para montar por texto, o CRM precisa de uma chave de IA (Agentes › Ajustes). Enquanto isso, use uma receita pronta abaixo."
+      "noAi": "Para montar por texto, o CRM precisa de uma chave de IA (Agentes › Ajustes). Enquanto isso, use uma receita pronta abaixo.",
+      "speak": "Falar",
+      "speakHint": "Fale o que você quer automatizar. O texto aparece na caixa para você conferir antes de montar. Até 2 minutos.",
+      "speakNoKey": "Para falar em vez de digitar, o CRM precisa de uma chave da OpenAI (Agentes › Ajustes).",
+      "speakStop": "Parar",
+      "speakCancel": "Descartar a gravação",
+      "speakTranscribing": "Transformando em texto…",
+      "speakFailed": "Não consegui transformar a fala em texto. Tente de novo.",
+      "micBlocked": "O navegador bloqueou o microfone. Clique no cadeado ao lado do endereço do site, permita o microfone e tente de novo.",
+      "micUnavailable": "Não deu para usar o microfone. Confira se há um microfone ligado e se outro programa não está usando."
     }
   },
   "Flows": {
@@ -1613,7 +1627,10 @@
       "removeDialogDesc": "Remover <bold>{name}</bold> da conta? A pessoa será desconectada desta conta e receberá uma nova conta pessoal no próximo acesso. O login dela não é excluído.",
       "cancel": "Cancelar",
       "removing": "Removendo...",
-      "removeBtn": "Remover membro"
+      "removeBtn": "Remover membro",
+      "alertWhatsapp": "WhatsApp para avisos",
+      "alertWhatsappOf": "WhatsApp para avisos de {name}",
+      "alertWhatsappDesc": "Para onde o WhatsApp do CRM manda os avisos desta pessoa. Só número testado recebe aviso."
     },
     "invite": {
       "inviteCreated": "Convite criado",
@@ -1648,6 +1665,12 @@
       "description": "Duas maneiras de organizar contatos: etiquetas coloridas para agrupamento rápido e campos personalizados para dados estruturados.",
       "tagsTitle": "Etiquetas",
       "tagsDesc": "Rótulos coloridos para agrupar e filtrar contatos.",
+      "aiNeverTitle": "IA nunca responde",
+      "aiNeverDesc": "Para quem não é cliente: fornecedor, funcionário, a equipe. Um contato com uma destas etiquetas não recebe resposta da IA nem mensagem automática, não entra em fluxo e não vira card no funil. A conversa continua no inbox para a equipe responder.",
+      "aiNeverAria": "IA nunca responde quem tem a etiqueta {name}",
+      "aiNeverOn": "{name}: a IA não responde mais quem tem esta etiqueta",
+      "aiNeverOff": "{name}: a IA volta a responder quem tem esta etiqueta",
+      "aiNeverFailed": "Não foi possível salvar. Tente de novo.",
       "fieldsTitle": "Campos personalizados",
       "fieldsDesc": "Campos extras de contato (ex.: CEP, origem do lead). Eles aparecem em todos os contatos e na ação de automação “Atualizar campo do contato”.",
       "adminRole": "Administrador",
@@ -2158,9 +2181,9 @@
       "testSuccess": "A chave funciona — o provedor respondeu.",
       "testRejected": "O provedor rejeitou a solicitação.",
       "testNetworkError": "Não foi possível conectar ao provedor.",
-      "embeddingsKey": "Chave de embeddings",
-      "optionalSemanticSearch": "(opcional — habilita a busca semântica na base de conhecimento)",
-      "embeddingsHint": "Uma chave da OpenAI usada apenas para gerar embeddings da sua base de conhecimento (text-embedding-3-small){sameKeyText}. Deixe em branco para usar a busca por palavra-chave. Limpe-a para desativar a busca semântica.",
+      "embeddingsKey": "Chave da OpenAI (busca semântica e áudio em texto)",
+      "optionalSemanticSearch": "(opcional)",
+      "embeddingsHint": "Uma chave da OpenAI para duas coisas: a busca semântica na base de conhecimento (text-embedding-3-small) e transformar em texto os áudios que os clientes mandam, para a IA entender e responder{sameKeyText}. Sem ela, a base usa a busca por palavra-chave e, se a IA não for da OpenAI, os áudios não viram texto.",
       "sameKeyText": " — pode ser a mesma chave acima",
       "behaviour": "Comportamento",
       "behaviourDesc": "Conte ao assistente sobre o seu negócio — produtos, tom, o que ele pode e não pode prometer. Esse contexto alimenta tanto os rascunhos quanto as respostas automáticas.",
@@ -2951,5 +2974,33 @@
       "action": "Conectar uma origem",
       "ask": "Quem conecta as origens é o proprietário ou um administrador do CRM."
     }
+  },
+  "AlertWhatsapp": {
+    "title": "WhatsApp para avisos",
+    "hintSelf": "O WhatsApp do CRM manda para este número os avisos de cliente sem resposta. Se você responder um aviso, a IA não responde de volta.",
+    "hintOther": "O WhatsApp do CRM manda para este número os avisos desta pessoa. A resposta dela a um aviso não recebe resposta da IA.",
+    "placeholder": "(11) 99999-1234",
+    "save": "Salvar",
+    "remove": "Tirar o número",
+    "saved": "Número salvo. Agora toque em “Enviar teste”.",
+    "removed": "Número removido.",
+    "saveFailed": "Não consegui salvar o número.",
+    "invalid": "Escreva com DDD, por exemplo (11) 99999-1234.",
+    "tested": "Testado em {date}",
+    "untested": "Ainda não testado. Só número testado recebe aviso.",
+    "test": "Enviar teste",
+    "testSent": "Teste enviado. Confira no WhatsApp.",
+    "testFailed": "Não consegui mandar o teste.",
+    "loading": "Carregando o WhatsApp para avisos…",
+    "loadFailed": "Não consegui carregar o WhatsApp para avisos.",
+    "unavailable": "Os avisos pelo WhatsApp ainda não estão ligados neste sistema.",
+    "notConnected": "Conecte o WhatsApp do CRM em Configurações › WhatsApp para mandar avisos.",
+    "viaText": "Os avisos saem do WhatsApp do CRM, como mensagem de texto.",
+    "templateApproved": "Os avisos saem do WhatsApp do CRM pelo modelo aprovado pela Meta. Cada aviso conta como uma mensagem de Utilidade em Custos.",
+    "templatePending": "A Meta está aprovando o modelo do aviso. Até lá, nenhum aviso sai pelo WhatsApp.",
+    "templateMissing": "No primeiro teste, o CRM cria o modelo do aviso e manda para a Meta aprovar.",
+    "templateRejected": "A Meta recusou o modelo do aviso ({reason}). Nenhum aviso sai pelo WhatsApp.",
+    "templatePaused": "A Meta pausou o modelo do aviso. Nenhum aviso sai pelo WhatsApp.",
+    "templateMarketing": "A Meta classificou o modelo como Marketing, que custa mais por mensagem. Os avisos continuam saindo."
   }
 }

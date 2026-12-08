@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { audioNaChegada, midiaSemResposta } from '@/lib/ai/audio-na-chegada'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { aplicarChegada, aplicarRetorno } from '@/lib/atendimento/chegada'
@@ -19,7 +20,11 @@ import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 //     button tap), because the customer is navigating the bot;
 //   - "who is writing" triggers (new contact, first message) fire
 //     regardless;
-//   - the AI answers only plain text no flow took.
+//   - the AI answers only plain text no flow took;
+//   - an audio becomes text first, when the AI answers or the CRM
+//     transcribes by itself, and then counts as text (lib/ai/
+//     audio-na-chegada.ts); a photo with no caption gets the arrival
+//     rule.
 //
 // Called only for messages from the customer (not what the operator
 // typed on the phone) and only when the CRM sends through this same
@@ -36,6 +41,8 @@ export interface InboundForEngines {
   conversationId: string
   /** The gateway's message id. */
   externalId: string | null
+  /** Our `messages` row, when the insert said it (an audio needs it). */
+  messageId?: string | null
   /** Text, caption, or the tapped option's label. */
   text: string
   interactiveReplyId: string | null
@@ -48,6 +55,26 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
   // The flows runner de-duplicates on this id; one that is missing
   // must not collide with every other message that lacks one.
   const messageKey = m.externalId ?? `sem-id-${randomUUID()}`
+
+  // An audio becomes text before anything reads it. Never throws.
+  let text = m.text
+  let transcribed = false
+  let audioUnheard = false
+  let aiAnswers: boolean | undefined
+  if (m.contentType === 'audio' && m.messageId) {
+    const arrival = await audioNaChegada(supabaseAdmin(), {
+      accountId: m.accountId,
+      conversationId: m.conversationId,
+      messageId: m.messageId,
+    })
+    aiAnswers = arrival.iaAtende
+    if (arrival.audio.kind === 'texto') {
+      text = arrival.audio.text
+      transcribed = true
+    } else if (arrival.audio.kind === 'nao_ouvido') {
+      audioUnheard = true
+    }
+  }
 
   let flowConsumed = false
   try {
@@ -63,7 +90,7 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
             reply_title: m.text,
             meta_message_id: messageKey,
           }
-        : { kind: 'text', text: m.text, meta_message_id: messageKey },
+        : { kind: 'text', text, meta_message_id: messageKey },
       isFirstInboundMessage: m.isFirstInbound,
     })
     flowConsumed = flow.consumed
@@ -91,7 +118,7 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
         triggerType,
         contactId: m.contactId,
         context: {
-          message_text: m.text,
+          message_text: text,
           conversation_id: m.conversationId,
           interactive_reply_id: m.interactiveReplyId ?? undefined,
         },
@@ -106,7 +133,7 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
     conversationId: m.conversationId,
   })
 
-  if (!flowConsumed && !m.interactiveReplyId && m.text.trim()) {
+  if (!flowConsumed && !m.interactiveReplyId && (text.trim() || audioUnheard)) {
     try {
       const aiOutcome = await dispatchInboundToAiReply({
         accountId: m.accountId,
@@ -123,6 +150,13 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
     } catch (err) {
       console.error('[inbound-dispatch] AI reply failed:', err)
     }
+  } else if (!flowConsumed && !m.interactiveReplyId) {
+    // A photo or sticker the AI does not answer. Never throws.
+    await midiaSemResposta(supabaseAdmin(), {
+      accountId: m.accountId,
+      conversationId: m.conversationId,
+      iaAtende: aiAnswers,
+    })
   }
 
   await dispatchWebhookEvent(supabaseAdmin(), m.accountId, 'message.received', {
@@ -130,6 +164,7 @@ export async function dispatchInboundToEngines(m: InboundForEngines): Promise<vo
     contact_id: m.contactId,
     whatsapp_message_id: m.externalId,
     content_type: m.contentType,
-    text: m.text,
+    text,
+    ...(transcribed ? { transcribed: true } : {}),
   })
 }

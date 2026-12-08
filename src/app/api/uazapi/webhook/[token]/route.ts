@@ -135,6 +135,7 @@ export async function POST(
           contactId: stored.contactId,
           conversationId: stored.conversationId,
           externalId: msg.externalId,
+          messageId: stored.messageId,
           text: msg.text,
           interactiveReplyId: msg.interactiveReplyId,
           contentType: stored.contentType,

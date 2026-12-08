@@ -368,6 +368,8 @@ export interface DispatchInboundResult {
     | "handed_off"
     | "fallback_fired"
     | "duplicate_inbound_ignored"
+    /** The contact has a tag marked "IA nunca responde" (097). */
+    | "contact_ai_blocked"
     | "no_match";
 }
 

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { audioFileName, audioSource, parseTranscription } from './transcricao'
+import { audioFileName, audioSource, parseTranscription, transcribeAudio } from './transcricao'
 
 const STORAGE = 'https://abc.supabase.co'
 
@@ -67,5 +67,44 @@ describe('audioSource', () => {
     expect(audioSource('/api/whatsapp/media/..', STORAGE)).toBeNull()
     expect(audioSource('not a url', STORAGE)).toBeNull()
     expect(audioSource(`${STORAGE}/a.ogg`, null)).toBeNull()
+  })
+})
+
+describe('transcribeAudio', () => {
+  const audio = { bytes: new Uint8Array([79, 103, 103, 83]), mimeType: 'audio/ogg; codecs=opus' }
+
+  it('sends the audio with a time limit and reads the text', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+      const form = init.body as FormData
+      expect((form.get('file') as File).name).toBe('audio.ogg')
+      return new Response(JSON.stringify({ text: ' quero marcar ', usage: { type: 'tokens', input_tokens: 10, output_tokens: 3 } }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      expect(await transcribeAudio('sk-test', audio)).toEqual({
+        text: 'quero marcar',
+        usage: { promptTokens: 10, completionTokens: 3, totalTokens: 13 },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a late or failing OpenAI is null, never an exception', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw Object.assign(new Error('late'), { name: 'TimeoutError' })
+    }))
+    try {
+      expect(await transcribeAudio('sk-test', audio)).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 401 })))
+    try {
+      expect(await transcribeAudio('sk-test', audio)).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

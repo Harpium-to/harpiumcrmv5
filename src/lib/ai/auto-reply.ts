@@ -1,10 +1,12 @@
 import { supabaseAdmin } from './admin-client'
 import { loadAiConfig } from './config'
 import { buildConversationContext } from './context'
+import { withoutMediaMark } from './media-marks'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
 import { buildSystemPrompt } from './defaults'
 import { loadContactProfile, renderContactProfile } from '@/lib/contacts/profile'
+import { contactAiBlocked } from '@/lib/contacts/ai-block'
 import { findBusinessGreeting } from './greeting'
 import {
   DEFAULT_HANDOFF_NOTICE,
@@ -197,9 +199,20 @@ async function runAutoReply(
       return
     }
 
+    // A tag marked "IA nunca responde" (097): a supplier, an employee,
+    // the manager answering a CRM alert. No AI for them, whatever the
+    // agents' audiences say; the arrival rule hands it to people.
+    if (await contactAiBlocked(db, accountId, contactId)) {
+      report('off')
+      return
+    }
+
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
     const inbound = latestUserMessage(messages)
+    // What the customer said, without "[áudio]" / "[foto]": what agent
+    // keywords, the knowledge base and memory are matched against.
+    const said = withoutMediaMark(inbound)
 
     // ---- Who answers ----
     //
@@ -234,7 +247,7 @@ async function runAutoReply(
       if (owner) {
         agent = owner
       } else {
-        const route = pickAgent(eligible, inbound)
+        const route = pickAgent(eligible, said)
         if (!route) {
           // Nobody claims it — the arrival rule decides who gets it.
           report('no_route')
@@ -560,7 +573,7 @@ async function runAutoReply(
 
     try {
       // Ground the reply in the account's knowledge base (best-effort).
-      const knowledge = await retrieveKnowledge(db, accountId, config, inbound)
+      const knowledge = await retrieveKnowledge(db, accountId, config, said)
 
       // The agenda, for an agent that was handed the "Agenda" tool
       // (lib/agenda/ai.ts). The single assistant has no tools, so it
@@ -626,7 +639,7 @@ async function runAutoReply(
       if (agent) {
         try {
           memoryBlock = memoryPromptBlock(
-            await recallMemory(db, { accountId, agentId: agent.id, contactId, query: inbound, limit: 6 }),
+            await recallMemory(db, { accountId, agentId: agent.id, contactId, query: said || inbound, limit: 6 }),
           )
         } catch (err) {
           console.error('[ai auto-reply] could not recall memory:', err)

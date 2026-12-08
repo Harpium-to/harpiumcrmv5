@@ -17,6 +17,7 @@ import { runPendingExtractions } from '@/lib/extractor/run'
 import { cleanUpUnusedResults } from '@/lib/extractor/store'
 import { processRoutines } from '@/lib/assistente/routines'
 import { processarAtendimento } from '@/lib/atendimento/chegada'
+import { processarAvisosSemResposta } from '@/lib/atendimento/aviso-sem-resposta'
 import { processarRadar } from '@/lib/radar'
 import { processarCustos } from '@/lib/custos'
 import { processarAgentes } from '@/lib/agents/motor'
@@ -35,6 +36,8 @@ export const maxDuration = 60
  * job never shows as failed; a run that needs more continues next tick.
  */
 const ROUTINES_DEADLINE_MS = 25_000
+/** "Cliente sem resposta" (099): the bell and the WhatsApp notices. */
+const WAIT_ALERTS_BUDGET_MS = 6_000
 /** The Radar's share of the tick (the rest is the routines'). */
 const RADAR_BUDGET_MS = 8_000
 /**
@@ -129,6 +132,15 @@ export async function GET(request: Request) {
   })
   // The Radar (079+): the daily ledger, anomalies, chances, the weekly
   // digest. Its own slice of the tick; what does not fit runs next time.
+  // Customers waiting past their CRM's "sem resposta" rule (099): the
+  // bell, and WhatsApp from the CRM's own number to who has to answer.
+  const sem_resposta = await processarAvisosSemResposta(admin, {
+    site: resolvePublicOrigin(request, 'automations cron'),
+    deadline: Date.now() + WAIT_ALERTS_BUDGET_MS,
+  }).catch((err) => {
+    console.error('[cron] sem resposta failed:', err)
+    return null
+  })
   const radar = await processarRadar(admin, { deadline: Date.now() + RADAR_BUDGET_MS }).catch((err) => {
     console.error('[cron] radar failed:', err)
     return null
@@ -193,5 +205,5 @@ export async function GET(request: Request) {
 
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, prospect_brakes, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, lead_extractions, extractor_cleanup, atendimento, radar, custos, agentes, routines })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, prospect_brakes, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, lead_extractions, extractor_cleanup, atendimento, sem_resposta, radar, custos, agentes, routines })
 }

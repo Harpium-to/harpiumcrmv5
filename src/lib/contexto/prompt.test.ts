@@ -10,6 +10,7 @@ describe('transcricao', () => {
         { sender_type: 'bot', content_type: 'template', content_text: null, template_name: 'boas_vindas', created_at: '2026-10-12T17:04:00Z' },
         { sender_type: 'customer', content_type: 'audio', content_text: null, created_at: '2026-10-12T17:05:00Z' },
         { sender_type: 'agent', content_type: 'image', content_text: 'segue o boleto', created_at: '2026-10-12T17:06:00Z' },
+        { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: 'recebi, obrigado', created_at: '2026-10-12T17:07:00Z' },
       ],
       new Map([['boas_vindas', 'Olá {{1}}, tudo bem?']]),
     )
@@ -18,7 +19,8 @@ describe('transcricao', () => {
         '[12/10 14:03] Cliente: oi, quero a 2ª via',
         '[12/10 14:04] Empresa: Olá …, tudo bem?',
         '[12/10 14:05] Cliente: [áudio]',
-        '[12/10 14:06] Empresa: segue o boleto',
+        '[12/10 14:06] Empresa: [foto] segue o boleto',
+        '[12/10 14:07] Cliente: [áudio] recebi, obrigado',
       ].join('\n'),
     )
   })

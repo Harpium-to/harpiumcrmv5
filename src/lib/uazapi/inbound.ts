@@ -134,6 +134,8 @@ export interface UazapiIngestResult {
   /** The contact's first customer message in this thread. */
   isFirstInbound: boolean
   contentType: string
+  /** The stored row (null if the insert did not say). */
+  messageId: string | null
 }
 
 /** Shown when a media file couldn't be kept, so the thread still says something arrived. */
@@ -230,7 +232,7 @@ export async function ingestUazapiInbound(
   }
 
   const nowIso = new Date().toISOString()
-  const { error: insertErr } = await admin.from('messages').insert({
+  const { data: inserted, error: insertErr } = await admin.from('messages').insert({
     conversation_id: conversationId,
     sender_type: msg.fromMe ? 'agent' : 'customer',
     content_type: contentType,
@@ -239,7 +241,7 @@ export async function ingestUazapiInbound(
     message_id: msg.externalId,
     status: 'delivered',
     ...(msg.interactiveReplyId ? { interactive_reply_id: msg.interactiveReplyId } : {}),
-  })
+  }).select('id').maybeSingle()
   if (insertErr) {
     console.error('[uazapi inbound] message insert failed:', insertErr.message)
     return null
@@ -277,5 +279,6 @@ export async function ingestUazapiInbound(
     contactCreated: contact.created,
     isFirstInbound,
     contentType,
+    messageId: (inserted as { id?: string } | null)?.id ?? null,
   }
 }

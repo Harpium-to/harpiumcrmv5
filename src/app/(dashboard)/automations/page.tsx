@@ -22,6 +22,8 @@ import {
   HeartHandshake,
   ChevronDown,
   AlertTriangle,
+  ChefHat,
+  Rocket,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -245,9 +247,10 @@ export default function AutomationsPage() {
       <button
         key={slug}
         onClick={() => startFromTemplate(slug)}
-        className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-card/80"
+        className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left shadow-xs transition-[border-color,box-shadow] hover:border-foreground/20 hover:shadow-sm"
       >
-        <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary/15">
+        {/* The section's tone (data-tom on the panel around it). */}
+        <div className="grupo-suave grupo-texto mb-3 flex h-9 w-9 items-center justify-center rounded-lg">
           <Icon className="h-5 w-5" />
         </div>
         <div className="text-sm font-semibold text-foreground">{tpl.name}</div>
@@ -283,19 +286,27 @@ export default function AutomationsPage() {
 
       <SuggestionCards canAct={canCreate} onChanged={load} />
 
-      <section>
+      {/* Each block in its own tone, so the page reads as parts:
+          describe (violet, above), recipes (blue), first steps
+          (amber), and the CRM's own automations. */}
+      <section data-tom="azul" className="grupo-suave grupo-borda rounded-2xl p-4">
         <button
           type="button"
           onClick={() => setRecipesOpen((v) => !v)}
-          className="mb-3 flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
+          className="flex items-center gap-2 text-sm font-semibold text-foreground"
           aria-expanded={recipesOpen}
         >
+          <span className="grupo-texto flex size-7 items-center justify-center rounded-full bg-card" aria-hidden>
+            <ChefHat className="h-4 w-4" />
+          </span>
           {t("recipesTitle")}
-          <ChevronDown className={cn("h-4 w-4 transition-transform", !recipesOpen && "-rotate-90")} />
+          <ChevronDown
+            className={cn("h-4 w-4 text-muted-foreground transition-transform", !recipesOpen && "-rotate-90")}
+          />
         </button>
         {recipesOpen && (
           <>
-            <p className="-mt-2 mb-3 text-xs text-muted-foreground">{t("recipesHint")}</p>
+            <p className="mt-1 mb-3 pl-9 text-xs text-muted-foreground">{t("recipesHint")}</p>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
               {RECIPE_ORDER.map(templateCard)}
             </div>
@@ -304,11 +315,28 @@ export default function AutomationsPage() {
       </section>
 
       {showStarters && (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t("startersTitle")}</h2>
+        <section data-tom="ambar" className="grupo-suave grupo-borda rounded-2xl p-4">
+          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+            <span className="grupo-texto flex size-7 items-center justify-center rounded-full bg-card" aria-hidden>
+              <Rocket className="h-4 w-4" />
+            </span>
+            {t("startersTitle")}
+          </h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{STARTER_ORDER.map(templateCard)}</div>
         </section>
       )}
+
+      {automations.length > 0 ? (
+        <h2 data-tom="ardosia" className="flex items-center gap-2 pt-2 text-sm font-semibold text-foreground">
+          <span className="grupo-suave grupo-texto flex size-7 items-center justify-center rounded-full" aria-hidden>
+            <Zap className="h-4 w-4" />
+          </span>
+          {t("yoursTitle")}
+          <span className="rounded-full bg-foreground/8 px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+            {automations.length}
+          </span>
+        </h2>
+      ) : null}
 
       {automations.length === 0 ? (
         <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40">

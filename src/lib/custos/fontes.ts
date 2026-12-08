@@ -57,7 +57,7 @@ export function modeOfSource(source: AiSource): 'auto_reply' | 'draft' | 'assist
 }
 
 /** Who sent a WhatsApp message (whatsapp_send_origins / _billing). */
-export const SEND_ORIGINS = ['disparo', 'automacao', 'agenda', 'agente', 'manual', 'api', 'outro'] as const
+export const SEND_ORIGINS = ['disparo', 'automacao', 'agenda', 'agente', 'manual', 'api', 'aviso', 'outro'] as const
 export type SendOrigin = (typeof SEND_ORIGINS)[number]
 
 export const SEND_ORIGIN_LABEL: Record<SendOrigin, string> = {
@@ -67,6 +67,8 @@ export const SEND_ORIGIN_LABEL: Record<SendOrigin, string> = {
   agente: 'IA e agentes',
   manual: 'Equipe',
   api: 'API',
+  // Notices to the team (098).
+  aviso: 'Avisos da equipe',
   outro: 'Outros',
 }
 
