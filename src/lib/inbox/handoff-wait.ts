@@ -34,6 +34,36 @@ export function waitInfo(
   return { waiting: true, minutes, late: minutes >= HANDOFF_LATE_MINUTES };
 }
 
+/**
+ * A customer with no answer for less than this is not shown as waiting:
+ * the AI and a person at the screen answer within it, and a chip that
+ * blinks on and off on every message would only be noise.
+ */
+export const NO_REPLY_GRACE_MINUTES = 3;
+
+/** Past this many minutes without an answer, the chip draws attention. */
+export const NO_REPLY_LATE_MINUTES = 30;
+
+/**
+ * The customer wrote and nobody — a person or the AI — answered yet
+ * (`conversations.awaiting_reply_since`, migration 096), or the AI
+ * handed the conversation over and no person wrote since (058).
+ * Counts from the earlier of the two; a closed conversation never waits.
+ */
+export function noReplyInfo(
+  conversation: Pick<Conversation, "status" | "awaiting_reply_since" | "needs_human_since">,
+  now: number,
+): WaitInfo {
+  if (conversation.status === "closed") return NOT_WAITING;
+  const starts = [conversation.awaiting_reply_since, conversation.needs_human_since]
+    .map((v) => (v ? Date.parse(v) : NaN))
+    .filter((v) => Number.isFinite(v));
+  if (starts.length === 0) return NOT_WAITING;
+  const minutes = Math.max(0, Math.floor((now - Math.min(...starts)) / 60_000));
+  if (minutes < NO_REPLY_GRACE_MINUTES) return NOT_WAITING;
+  return { waiting: true, minutes, late: minutes >= NO_REPLY_LATE_MINUTES };
+}
+
 /** "agora", "4 min", "1 h 05 min", "3 h", "2 dias". */
 export function formatWait(minutes: number): string {
   if (minutes < 1) return "agora";

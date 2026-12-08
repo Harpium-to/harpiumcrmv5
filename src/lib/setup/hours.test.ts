@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  businessMinutesBetween,
   DEFAULT_BUSINESS_HOURS,
   describeClock,
   describeDays,
@@ -109,6 +110,52 @@ describe('isOpenAt', () => {
       // Monday 2026-12-07, 02:00.
       expect(isOpenAt(sundayNight, SP, at('2026-12-07T05:00:00Z'))).toBe(true)
     })
+  })
+})
+
+describe('businessMinutesBetween', () => {
+  const H = DEFAULT_BUSINESS_HOURS // seg–sex 8h–18h
+
+  it('counts the whole stretch inside the window', () => {
+    // Tuesday 2026-12-08, 10:00 → 11:20 in São Paulo.
+    expect(businessMinutesBetween(H, SP, at('2026-12-08T13:00:00Z'), at('2026-12-08T14:20:00Z'))).toBe(80)
+  })
+
+  it('does not count the night: 23h → 8h01 is one minute', () => {
+    // Monday 23:00 → Tuesday 08:01.
+    expect(businessMinutesBetween(H, SP, at('2026-12-08T02:00:00Z'), at('2026-12-08T11:01:00Z'))).toBe(1)
+  })
+
+  it('skips the weekend', () => {
+    // Friday 2026-12-04 17:30 → Monday 2026-12-07 08:30: 30 + 30.
+    expect(businessMinutesBetween(H, SP, at('2026-12-04T20:30:00Z'), at('2026-12-07T11:30:00Z'))).toBe(60)
+  })
+
+  it('adds up several days', () => {
+    // Monday 08:00 → Wednesday 08:00: two full days of 10 h.
+    expect(businessMinutesBetween(H, SP, at('2026-12-07T11:00:00Z'), at('2026-12-09T11:00:00Z'))).toBe(1200)
+  })
+
+  it('is zero when the end is not after the start', () => {
+    const t = at('2026-12-08T13:00:00Z')
+    expect(businessMinutesBetween(H, SP, t, t)).toBe(0)
+    expect(businessMinutesBetween(H, SP, t, at('2026-12-08T12:00:00Z'))).toBe(0)
+  })
+
+  it('counts a night window that crosses midnight', () => {
+    const bar = { days: [5], opens: '18:00', closes: '02:00' } // sexta
+    // Friday 23:00 → Saturday 03:00: 23h–2h is 3 h.
+    expect(businessMinutesBetween(bar, SP, at('2026-12-05T02:00:00Z'), at('2026-12-05T06:00:00Z'))).toBe(180)
+    // It started before midnight and the wait began after it: 0h30 → 2h.
+    expect(businessMinutesBetween(bar, SP, at('2026-12-05T03:30:00Z'), at('2026-12-05T06:00:00Z'))).toBe(90)
+  })
+
+  it('reads the clock of the zone it is given', () => {
+    // 12:00Z is 09:00 in São Paulo (open) and 07:00 in New York (closed).
+    const from = at('2026-12-08T12:00:00Z')
+    const to = at('2026-12-08T12:30:00Z')
+    expect(businessMinutesBetween(H, SP, from, to)).toBe(30)
+    expect(businessMinutesBetween(H, 'America/New_York', from, to)).toBe(0)
   })
 })
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   HANDOFF_LATE_MINUTES,
+  NO_REPLY_GRACE_MINUTES,
+  NO_REPLY_LATE_MINUTES,
   formatWait,
+  noReplyInfo,
   waitInfo,
   waitingFirst,
 } from "./handoff-wait";
@@ -61,5 +64,46 @@ describe("waitingFirst", () => {
       "recent",
       "older",
     ]);
+  });
+});
+
+describe("noReplyInfo", () => {
+  const open = (fields: { awaiting_reply_since?: string | null; needs_human_since?: string | null }) => ({
+    status: "open" as const,
+    ...fields,
+  });
+
+  it("is not waiting when the last word is ours", () => {
+    expect(noReplyInfo(open({}), NOW).waiting).toBe(false);
+    expect(noReplyInfo(open({ awaiting_reply_since: null, needs_human_since: null }), NOW).waiting).toBe(false);
+    expect(noReplyInfo(open({ awaiting_reply_since: "not a date" }), NOW).waiting).toBe(false);
+  });
+
+  it("waits out the grace minutes before showing", () => {
+    const grace = NO_REPLY_GRACE_MINUTES;
+    expect(noReplyInfo(open({ awaiting_reply_since: minutesAgo(grace - 1) }), NOW).waiting).toBe(false);
+    expect(noReplyInfo(open({ awaiting_reply_since: minutesAgo(grace) }), NOW)).toEqual({
+      waiting: true,
+      minutes: grace,
+      late: false,
+    });
+  });
+
+  it("turns late at the threshold", () => {
+    expect(noReplyInfo(open({ awaiting_reply_since: minutesAgo(NO_REPLY_LATE_MINUTES - 1) }), NOW).late).toBe(false);
+    expect(noReplyInfo(open({ awaiting_reply_since: minutesAgo(NO_REPLY_LATE_MINUTES) }), NOW).late).toBe(true);
+  });
+
+  it("counts a handoff too, from the earlier of the two", () => {
+    expect(noReplyInfo(open({ needs_human_since: minutesAgo(12) }), NOW).minutes).toBe(12);
+    expect(
+      noReplyInfo(open({ awaiting_reply_since: minutesAgo(5), needs_human_since: minutesAgo(40) }), NOW).minutes,
+    ).toBe(40);
+  });
+
+  it("a closed conversation never waits", () => {
+    expect(
+      noReplyInfo({ status: "closed", awaiting_reply_since: minutesAgo(90), needs_human_since: null }, NOW).waiting,
+    ).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
 import { buildSystemPrompt } from './defaults'
 import { loadContactProfile, renderContactProfile } from '@/lib/contacts/profile'
+import { contactAiBlocked } from '@/lib/contacts/ai-block'
 import { findBusinessGreeting } from './greeting'
 import {
   DEFAULT_HANDOFF_NOTICE,
@@ -194,6 +195,14 @@ async function runAutoReply(
         : []
     const agentMode = agents.length > 0
     if (!agentMode && !config.autoReplyEnabled) {
+      report('off')
+      return
+    }
+
+    // A tag marked "IA nunca responde" (097): a supplier, an employee,
+    // the manager answering a CRM alert. No AI for them, whatever the
+    // agents' audiences say; the arrival rule hands it to people.
+    if (await contactAiBlocked(db, accountId, contactId)) {
       report('off')
       return
     }

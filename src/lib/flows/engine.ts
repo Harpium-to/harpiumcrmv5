@@ -32,6 +32,7 @@
  *     INSERT raises 23505 and the runner catches & exits.
  */
 
+import { contactAiBlocked } from "@/lib/contacts/ai-block";
 import { supabaseAdmin } from "./admin-client";
 import { transferirConversa, type TransferTarget } from "@/lib/atendimento/transferir";
 import {
@@ -871,6 +872,12 @@ export async function dispatchInboundToFlows(
 ): Promise<DispatchInboundResult> {
   const db = supabaseAdmin();
   try {
+    // A supplier, an employee, the manager: a tag marked "IA nunca
+    // responde" (097) keeps the chatbot away too, even mid-flow.
+    if (await contactAiBlocked(db, input.accountId, input.contactId)) {
+      return { consumed: false, outcome: "contact_ai_blocked" };
+    }
+
     const activeRun = await loadActiveRunForContact(
       db,
       input.accountId,

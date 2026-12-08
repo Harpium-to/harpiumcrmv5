@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { AlertTriangle, Loader2, Plus, Tag as TagIcon, X } from 'lucide-react';
+import { AlertTriangle, BotOff, Loader2, Plus, Tag as TagIcon, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@/lib/tags/usage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import {
   Card,
   CardContent,
@@ -68,6 +69,8 @@ export function TagManager() {
   const [usage, setUsage] = useState<TagUsage | null>(null);
   const [usageFailed, setUsageFailed] = useState(false);
   const [newTagName, setNewTagName] = useState('');
+  // The tag whose "IA nunca responde" is being saved.
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[3].value);
 
   useEffect(() => {
@@ -134,6 +137,31 @@ export function TagManager() {
       setSaving(false);
     }
   }
+
+  async function toggleAiNever(tag: Tag, on: boolean) {
+    if (!accountId) return;
+    setTogglingId(tag.id);
+    // Optimistic: the switch flips now, and back if the save fails.
+    setTags((prev) => prev.map((x) => (x.id === tag.id ? { ...x, ai_never_reply: on } : x)));
+    try {
+      const { error } = await supabase
+        .from('tags')
+        .update({ ai_never_reply: on })
+        .eq('id', tag.id)
+        .eq('account_id', accountId);
+      if (error) throw error;
+      toast.success(t(on ? 'aiNeverOn' : 'aiNeverOff', { name: tag.name }));
+    } catch (err) {
+      console.error('Tag ai_never_reply error:', err);
+      setTags((prev) => prev.map((x) => (x.id === tag.id ? { ...x, ai_never_reply: !on } : x)));
+      toast.error(t('aiNeverFailed'));
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  // Before migration 097 the column is not there: no section.
+  const aiNeverAvailable = tags.some((tag) => typeof tag.ai_never_reply === 'boolean');
 
   function confirmDelete(tag: Tag) {
     setTagToDelete(tag);
@@ -213,6 +241,11 @@ export function TagManager() {
                       style={{ backgroundColor: tag.color }}
                     />
                     {tag.name}
+                    {tag.ai_never_reply ? (
+                      <BotOff className="size-3.5" aria-label={t('aiNeverTitle')}>
+                        <title>{t('aiNeverTitle')}</title>
+                      </BotOff>
+                    ) : null}
                     {canEditSettings ? (
                       <button
                         type="button"
@@ -229,6 +262,35 @@ export function TagManager() {
             ) : (
               <p className="text-muted-foreground text-sm">{t('noTags')}</p>
             )}
+
+            {/* "IA nunca responde" (097): who is not a customer. */}
+            {aiNeverAvailable ? (
+              <div className="border-border space-y-3 rounded-lg border p-3">
+                <div className="space-y-1">
+                  <p className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+                    <BotOff className="text-muted-foreground size-4" />
+                    {t('aiNeverTitle')}
+                  </p>
+                  <p className="text-muted-foreground text-xs">{t('aiNeverDesc')}</p>
+                </div>
+                <ul className="divide-border divide-y">
+                  {tags.map((tag) => (
+                    <li key={tag.id} className="flex items-center justify-between gap-3 py-1.5">
+                      <span className="flex min-w-0 items-center gap-2 text-sm">
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />
+                        <span className="text-foreground truncate">{tag.name}</span>
+                      </span>
+                      <Switch
+                        checked={tag.ai_never_reply === true}
+                        disabled={!canEditSettings || togglingId === tag.id}
+                        onCheckedChange={(v) => void toggleAiNever(tag, v)}
+                        aria-label={t('aiNeverAria', { name: tag.name })}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
 
             {/* Inline create row */}
             {canEditSettings ? (

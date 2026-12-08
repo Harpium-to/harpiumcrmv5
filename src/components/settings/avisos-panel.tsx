@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { OptionSelect } from "@/components/agenda/option-select";
 import { useAvisos } from "@/hooks/use-avisos";
 import type { AlertScope } from "@/lib/avisos/regras";
+import { AlertWhatsappField } from "./alert-whatsapp-field";
 import { SettingsPanelHead } from "./settings-panel-head";
 
 /**
@@ -85,6 +86,9 @@ export function AvisosPanel() {
         </Button>
         <p className="text-xs text-muted-foreground">{t("tabsNote")}</p>
       </div>
+
+      {/* Not tied to this browser: the CRM's own WhatsApp sends here (098). */}
+      <AlertWhatsappField />
     </section>
   );
 }
