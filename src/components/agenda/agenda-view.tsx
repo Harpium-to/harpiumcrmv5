@@ -92,6 +92,7 @@ import type { GoogleAgendaActions } from './google-card';
 import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
 import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
 import { useNovo } from '@/hooks/use-novo';
+import { useLembrarAberto } from '@/hooks/use-lembrar-aberto';
 
 /**
  * team  the day, one column per professional (the studio's sheet);
@@ -329,6 +330,7 @@ export function AgendaView({
 
   // How this person likes the agenda, on this device.
   const [storedView, setStoredView] = usePreference('harpium.agenda.view');
+  const [dicas, toggleDicas] = useLembrarAberto('agenda.dicas');
   const [storedZoom, setStoredZoom] = usePreference('harpium.agenda.zoom');
   const [storedHidden, setStoredHidden] = usePreference(`harpium.agenda.hidden.${accountId ?? '-'}`);
   const [storedWorking, setStoredWorking] = usePreference(`harpium.agenda.working.${accountId ?? '-'}`);
@@ -1256,31 +1258,34 @@ export function AgendaView({
           </div>
         ) : null}
 
-        {view === 'list' ? (
-          <DayList
-            calendars={shownCalendars}
-            events={shownEvents}
-            dayKey={anchor}
-            now={now}
-            onOpenEvent={openEvent}
-          />
-        ) : (
-          <TimeGrid
-            columns={columns}
-            events={shownEvents}
-            calendarsById={calendarsById}
-            range={range}
-            now={now}
-            hourPx={hourPx}
-            canBook={canBook}
-            onPickSlot={openSlot}
-            onPickRange={openRange}
-            onOpenEvent={openEvent}
-            onMoveEvent={moveEvent}
-            onOpenColumn={view === 'team' && teamCalendars.length > 1 ? openColumnWeek : undefined}
-            googleBusy={googleBusy}
-          />
-        )}
+        {/* Another day or view fades in instead of jumping (Fase 3b). */}
+        <div key={`${view}:${firstDay}`} className="motion-fade">
+          {view === 'list' ? (
+            <DayList
+              calendars={shownCalendars}
+              events={shownEvents}
+              dayKey={anchor}
+              now={now}
+              onOpenEvent={openEvent}
+            />
+          ) : (
+            <TimeGrid
+              columns={columns}
+              events={shownEvents}
+              calendarsById={calendarsById}
+              range={range}
+              now={now}
+              hourPx={hourPx}
+              canBook={canBook}
+              onPickSlot={openSlot}
+              onPickRange={openRange}
+              onOpenEvent={openEvent}
+              onMoveEvent={moveEvent}
+              onOpenColumn={view === 'team' && teamCalendars.length > 1 ? openColumnWeek : undefined}
+              googleBusy={googleBusy}
+            />
+          )}
+        </div>
 
         {/* Tasks due on these days (C1), beside the appointments. */}
         <div data-print="hide">
@@ -1288,13 +1293,27 @@ export function AgendaView({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
-          <p>
-            {view === 'list'
-              ? 'Clique em um horário para abrir.'
-              : canBook
-                ? `Clique em um horário vazio para marcar, ou arraste para marcar de um horário a outro. Arraste um agendamento para remarcar${view === 'team' && teamCalendars.length > 1 ? ' ou passar para outro profissional' : ''}, ou puxe a borda de baixo para mudar a duração.`
-                : 'A área mais escura fica fora do horário de atendimento.'}
-          </p>
+          {/* The how-to stays folded until asked for (Fase 3b). */}
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={toggleDicas}
+              aria-expanded={dicas}
+              className="flex items-center gap-1 hover:text-foreground"
+            >
+              <ChevronRight className={cn('size-3 transition-transform duration-200', dicas && 'rotate-90')} />
+              Como usar
+            </button>
+            {dicas ? (
+              <p className="motion-enter mt-1">
+                {view === 'list'
+                  ? 'Clique em um horário para abrir.'
+                  : canBook
+                    ? `Clique em um horário vazio para marcar, ou arraste para marcar de um horário a outro. Arraste um agendamento para remarcar${view === 'team' && teamCalendars.length > 1 ? ' ou passar para outro profissional' : ''}, ou puxe a borda de baixo para mudar a duração.`
+                    : 'A área mais escura fica fora do horário de atendimento.'}
+              </p>
+            ) : null}
+          </div>
           <label className="flex cursor-pointer items-center gap-2">
             <Switch
               checked={showCancelled}

@@ -788,7 +788,11 @@
       "wonThisMonthTooltip": "Deals marked as Won since the first day of the current month.",
       "lostThisMonth": "Lost This Month",
       "lostThisMonthTooltip": "Deals marked as Lost since the first day of the current month.",
-      "howCalculated": "How {label} is calculated"
+      "howCalculated": "How {label} is calculated",
+      "summaryDeals": "{count, plural, one {# deal} other {# deals}}",
+      "summaryWon": "{count, plural, =0 {none won this month} one {# won this month} other {# won this month}}",
+      "showDetails": "Show numbers",
+      "hideDetails": "Hide numbers"
     }
   },
   "Broadcasts": {

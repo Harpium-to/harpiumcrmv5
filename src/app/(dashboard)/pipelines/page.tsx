@@ -481,15 +481,18 @@ export default function PipelinesPage() {
             tagsByContact={extras.tagsByContact}
             myProfileId={myProfileId}
           />
-          <PipelineAnalytics stages={stages} deals={shownDeals} />
-          <PipelineBoard
-            stages={stages}
-            deals={shownDeals}
-            onDealMoved={handleDealMoved}
-            onAddDeal={handleAddDeal}
-            onEditDeal={handleEditDeal}
-            extras={extras}
-          />
+          {/* Another pipeline fades in instead of jumping (Fase 3b). */}
+          <div key={selectedPipelineId ?? "none"} className="motion-fade space-y-6">
+            <PipelineAnalytics stages={stages} deals={shownDeals} />
+            <PipelineBoard
+              stages={stages}
+              deals={shownDeals}
+              onDealMoved={handleDealMoved}
+              onAddDeal={handleAddDeal}
+              onEditDeal={handleEditDeal}
+              extras={extras}
+            />
+          </div>
         </>
       )}
 

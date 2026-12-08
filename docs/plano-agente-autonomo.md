@@ -139,6 +139,12 @@ Sem migration. Média. Só tela.
   - quem pediu "menos movimento" no computador não vê animação.
   - Sem biblioteca nova: CSS e o `tw-animate-css`, que já está no projeto.
 - Depois da conversa, o mesmo padrão vai para Funil, Agenda e Contatos, numa segunda leva (decisão 4).
+- **Como ficou (construído, segunda leva — Funil, Agenda e Contatos):**
+  - **Funil:** os seis números e "Por que perdemos" viram uma linha ("12 negócios · R$ 45.000 · 3 ganhos no mês"), que abre ao clicar. No cartão, o tempo na etapa e o responsável aparecem ao passar o mouse, a não ser que o negócio esteja parado (aí ficam sempre, em vermelho). O botão da conversa também. Trocar de funil faz o quadro aparecer suave;
+  - **Agenda:** "Tarefas do dia" vira uma linha com o número, que abre ao clicar. As instruções longas ficam em "Como usar". Trocar de dia ou de visão faz a grade aparecer suave;
+  - **Contatos:** o botão da conversa e o menu "⋯" de cada linha aparecem ao passar o mouse. Uma página nova da lista aparece suave, e cada aba da ficha também;
+  - cada escolha de abrir ou fechar fica guardada por pessoa, neste navegador. Em tela de toque, o que seria "ao passar o mouse" fica sempre visível;
+  - quem pediu "menos movimento" no computador não vê as animações, como na conversa.
 
 ### Fase 4 — O agente pesquisa na web
 

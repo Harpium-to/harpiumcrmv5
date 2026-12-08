@@ -128,7 +128,7 @@ export function DealCard({ deal, stage, onEdit, isOverlay, age, nextTask, conver
             onPointerDown={(e) => e.stopPropagation()}
             title="Abrir a conversa"
             aria-label={`Abrir a conversa com ${contactLabel}`}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-primary"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-card hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
           >
             <MessageSquare className="h-3.5 w-3.5" />
           </Link>
@@ -177,8 +177,15 @@ export function DealCard({ deal, stage, onEdit, isOverlay, age, nextTask, conver
         )}
       </div>
 
+      {/* How long in the stage and who owns it: on hover, unless the deal
+          is stuck (Fase 3b — the card shows what matters first). */}
       {age || assigneeLabel ? (
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div
+          className={cn(
+            "mt-2 flex items-center justify-between gap-2",
+            !age?.stale && !isOverlay && "[@media(hover:hover)]:hidden group-hover:flex group-focus-visible:flex",
+          )}
+        >
           {age ? (
             <span
               title={
