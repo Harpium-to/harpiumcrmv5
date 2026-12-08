@@ -23,6 +23,20 @@ Documento de planejamento. Escrito em 08/12/2026 a partir do `main` do CRM
   continua valendo) e não ganha card no funil na primeira mensagem. Na
   conversa aparece o aviso "A IA não responde este contato". Fora do ar:
   a 097 ainda não foi aplicada em produção e não houve merge.
+- 08/12/2026: **Fase 3 pronta** no ramo `feat/whatsapp-avisos-equipe` (em
+  cima da Fase 2), com a migration 098. Cada pessoa tem o campo "WhatsApp
+  para avisos" em Configurações › Avisos, e o admin edita o de qualquer
+  pessoa em Membros da equipe. O botão "Enviar teste" manda um aviso de
+  teste pelo WhatsApp do próprio CRM e marca o número como testado. Na API
+  oficial, o primeiro teste cria o modelo `aviso_cliente_sem_resposta` e
+  manda para a Meta aprovar. O contato do número ganha a etiqueta "Equipe"
+  (IA nunca responde). Todo envio fica em `team_alerts`, com no máximo 1
+  aviso por número a cada 10 min e 20 por hora por CRM. Mudança em
+  relação ao §5.3: o número fica numa tabela por pessoa e por CRM
+  (`member_alert_whatsapp`), e não em `profiles`, porque o teste sai do
+  WhatsApp de cada CRM e o número só deve ser visto pela pessoa e pelos
+  admins. Fora do ar: a 098 ainda não foi aplicada em produção e não
+  houve merge.
 
 ---
 

@@ -1627,7 +1627,10 @@
       "removeDialogDesc": "Remove <bold>{name}</bold> from the account? They'll be signed out of this account and given a fresh personal account on their next sign-in. Their login isn't deleted.",
       "cancel": "Cancel",
       "removing": "Removing...",
-      "removeBtn": "Remove member"
+      "removeBtn": "Remove member",
+      "alertWhatsapp": "WhatsApp for notices",
+      "alertWhatsappOf": "WhatsApp for {name}'s notices",
+      "alertWhatsappDesc": "Where the CRM's WhatsApp sends this person's notices. Only a tested number gets notices."
     },
     "invite": {
       "inviteCreated": "Invite created",
@@ -2971,5 +2974,33 @@
       "action": "Connect a source",
       "ask": "Sources are connected by the owner or an admin of the CRM."
     }
+  },
+  "AlertWhatsapp": {
+    "title": "WhatsApp for notices",
+    "hintSelf": "The CRM's WhatsApp sends notices about customers waiting for a reply to this number. If you answer a notice, the AI doesn't reply.",
+    "hintOther": "The CRM's WhatsApp sends this person's notices to this number. Their answer to a notice gets no AI reply.",
+    "placeholder": "+55 (11) 99999-1234",
+    "save": "Save",
+    "remove": "Remove the number",
+    "saved": "Number saved. Now tap “Send test”.",
+    "removed": "Number removed.",
+    "saveFailed": "Couldn't save the number.",
+    "invalid": "Include the area code, e.g. (11) 99999-1234.",
+    "tested": "Tested on {date}",
+    "untested": "Not tested yet. Only a tested number gets notices.",
+    "test": "Send test",
+    "testSent": "Test sent. Check WhatsApp.",
+    "testFailed": "Couldn't send the test.",
+    "loading": "Loading WhatsApp for notices…",
+    "loadFailed": "Couldn't load WhatsApp for notices.",
+    "unavailable": "WhatsApp notices aren't enabled on this system yet.",
+    "notConnected": "Connect the CRM's WhatsApp in Settings › WhatsApp to send notices.",
+    "viaText": "Notices go out from the CRM's WhatsApp as a text message.",
+    "templateApproved": "Notices go out from the CRM's WhatsApp through the template Meta approved. Each notice counts as a Utility message in Costs.",
+    "templatePending": "Meta is reviewing the notice template. Until then, no notice goes out on WhatsApp.",
+    "templateMissing": "On the first test, the CRM creates the notice template and sends it to Meta for approval.",
+    "templateRejected": "Meta rejected the notice template ({reason}). No notice goes out on WhatsApp.",
+    "templatePaused": "Meta paused the notice template. No notice goes out on WhatsApp.",
+    "templateMarketing": "Meta classified the template as Marketing, which costs more per message. Notices still go out."
   }
 }
