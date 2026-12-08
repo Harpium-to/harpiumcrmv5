@@ -21,6 +21,7 @@ import { MembersTab } from '@/components/settings/members-tab';
 import { AtendimentoSettings } from '@/components/settings/atendimento-settings';
 import { AgendaSettings } from '@/components/settings/agenda-settings';
 import { RadarSettings } from '@/components/settings/radar-settings';
+import { ConectoresPanel } from '@/components/settings/conectores-panel';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import { AgencyAccessPanel } from '@/components/settings/agency-access-panel';
 import { ExtensionPanel } from '@/components/settings/extension-panel';
@@ -85,6 +86,7 @@ export default function SettingsPage() {
     atendimento: <AtendimentoSettings />,
     agenda: <AgendaSettings />,
     radar: <RadarSettings />,
+    sistemas: <ConectoresPanel />,
     agencia: <AgencyAccessPanel />,
     assistente: <AssistenteSettings />,
     ia: <IaAtalho />,

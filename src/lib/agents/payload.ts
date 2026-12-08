@@ -5,6 +5,7 @@ import { parseTimeOfDay } from './schedule'
 import { toAutonomy, type ActionKind } from './autonomy'
 import { AGENT_AUDIENCE_MODES, type AgentAudienceMode } from './types'
 import { clampDelaySeconds } from '@/lib/ai/reply-parts'
+import { toRetomarHoras, type NadaAResponder } from '@/lib/ai/decisao'
 
 // ============================================================
 // Request-body validation for the agent routes.
@@ -63,6 +64,10 @@ export interface AgentValues {
   /** Who it answers, by tag (090). */
   audience_mode?: AgentAudienceMode
   audience_tag_ids?: string[]
+  /** "ok" / 👍: stay quiet or react; "Retomar depois"; where it may search (101). */
+  quando_nada_a_responder?: NadaAResponder
+  retomar_horas?: number | null
+  sites_pesquisa?: string[]
 }
 
 /**
@@ -324,6 +329,18 @@ export function parseAgentPayload(
     }
     values.audience_tag_ids = [...new Set(raw as string[])].slice(0, 50)
   }
+  if ('quando_nada_a_responder' in b) {
+    const v = b.quando_nada_a_responder
+    if (v !== 'quieto' && v !== 'reagir') return { error: 'Escolha o que o agente faz quando não há o que responder' }
+    values.quando_nada_a_responder = v
+  }
+  if ('retomar_horas' in b) values.retomar_horas = toRetomarHoras(b.retomar_horas)
+  if ('sites_pesquisa' in b) {
+    const parsedSites = parseSites(b.sites_pesquisa)
+    if (parsedSites === null) return { error: 'Sites inválidos: use só o endereço, como clinica.com.br' }
+    values.sites_pesquisa = parsedSites
+  }
+
   if (values.audience_mode && values.audience_mode !== 'todos' && values.audience_tag_ids?.length === 0) {
     return { error: 'Escolha pelo menos uma etiqueta' }
   }
@@ -332,4 +349,28 @@ export function parseAgentPayload(
   if (values.handoff_mode === 'pessoa' && !values.handoff_agent_id) return { error: 'Escolha a pessoa' }
 
   return { values }
+}
+
+/**
+ * The domains of "Pesquisar na web", from a list or a text with one per
+ * line or comma: "https://www.Clinica.com.br/contato" → "clinica.com.br".
+ * Null when one of them is not a domain. Pure.
+ */
+export function parseSites(input: unknown): string[] | null {
+  const items = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[\n,;\s]+/)
+      : null
+  if (!items) return null
+  const out: string[] = []
+  for (const item of items) {
+    if (typeof item !== 'string') return null
+    let s = item.trim().toLowerCase()
+    if (!s) continue
+    s = s.replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0].replace(/:\d+$/, '')
+    if (!/^(?=.{3,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/.test(s)) return null
+    if (!out.includes(s)) out.push(s)
+  }
+  return out.slice(0, 20)
 }

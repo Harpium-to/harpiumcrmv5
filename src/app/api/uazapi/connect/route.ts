@@ -15,7 +15,8 @@ import {
   createUazapiInstance,
   setUazapiWebhook,
 } from '@/lib/uazapi/api'
-import { hostedUazapi, isHostedBaseUrl } from '@/lib/uazapi/hosted'
+import { hostedUazapi } from '@/lib/uazapi/hosted'
+import { adminTokenFor, conectaServer } from '@/lib/fotos/servidor'
 
 // Start (or restart) pairing for the account's UAZAPI instance.
 //
@@ -37,6 +38,11 @@ import { hostedUazapi, isHostedBaseUrl } from '@/lib/uazapi/hosted'
 //   - manual: an address and tokens an admin saved in /canais/uazapi
 //     (agency, or a CRM with its own server). Unchanged.
 //
+// Since Fase 6 the Harpium has a second server of its own, Harpium
+// Conecta (conecta/, CONECTA_BASE_URL / CONECTA_ADMIN_TOKEN), which
+// speaks the same contract. `{ servidor: 'conecta' }` picks it for a
+// CRM that has no instance yet; nothing else changes.
+//
 // Admins+ only: it spends server credit and rewires where this account's
 // messages are delivered.
 export async function POST(request: Request) {
@@ -50,7 +56,8 @@ export async function POST(request: Request) {
         : undefined
 
     const admin = supabaseAdmin()
-    const hosted = hostedUazapi()
+    const conecta = conectaServer()
+    const hosted = body?.servidor === 'conecta' && conecta ? conecta : hostedUazapi()
     const { data: saved } = await admin
       .from('uazapi_config')
       .select(
@@ -84,6 +91,23 @@ export async function POST(request: Request) {
       }
     }
 
+    // No instance yet on one of our servers: the admin may still switch
+    // between UAZAPI and Conecta (an instance, once minted, stays put).
+    if (
+      cfg?.base_url &&
+      hosted &&
+      !cfg.instance_token &&
+      cfg.base_url !== hosted.baseUrl &&
+      adminTokenFor(cfg.base_url)
+    ) {
+      const { error: swErr } = await admin
+        .from('uazapi_config')
+        .update({ base_url: hosted.baseUrl, instance_name: null, updated_at: new Date().toISOString() })
+        .eq('account_id', ctx.accountId)
+      if (swErr) return NextResponse.json({ error: swErr.message }, { status: 500 })
+      cfg = { ...cfg, base_url: hosted.baseUrl, instance_name: null }
+    }
+
     if (!cfg?.base_url) {
       return NextResponse.json(
         { error: 'Informe a URL do servidor UAZAPI e salve antes de conectar.' },
@@ -96,7 +120,10 @@ export async function POST(request: Request) {
         { status: 400 },
       )
     }
-    const onHostedServer = isHostedBaseUrl(cfg.base_url, hosted)
+    // One of the Harpium's servers (UAZAPI or Conecta): minted with the
+    // admin token from the environment, and on as soon as it connects.
+    const hostedAdminToken = adminTokenFor(cfg.base_url)
+    const onHostedServer = hostedAdminToken !== null
 
     // A wrong origin would hand this account's messages to another host,
     // so refuse rather than guess. See resolvePublicOrigin.
@@ -118,11 +145,7 @@ export async function POST(request: Request) {
     } else {
       // The Harpium's server is minted with its token from the
       // environment; a manual server, with the one saved for it.
-      const adminToken = cfg.admin_token
-        ? decrypt(cfg.admin_token)
-        : onHostedServer
-          ? hosted!.adminToken
-          : null
+      const adminToken = cfg.admin_token ? decrypt(cfg.admin_token) : hostedAdminToken
       if (!adminToken) {
         return NextResponse.json(
           {

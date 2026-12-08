@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { AiProvider, AiUsage } from '@/lib/ai/types'
+import { WEB_SEARCH_USD } from '@/lib/ai/web-tools'
 
 // ============================================================
 // What an AI call cost (B1). The price table (ai_model_prices, 094)
@@ -58,7 +59,9 @@ export function costOfCall(price: ModelPrice, usage: AiUsage): number {
   const writeRate = (price.cache_write_usd ?? price.input_usd) * scale
 
   const usd =
-    (fresh * input + read * readRate + write * writeRate + Math.max(0, usage.completionTokens) * output) / MILLION
+    (fresh * input + read * readRate + write * writeRate + Math.max(0, usage.completionTokens) * output) / MILLION +
+    // Web searches (Fase 4) are charged per search, on top of tokens.
+    Math.max(0, usage.webSearches ?? 0) * WEB_SEARCH_USD
   return Math.round(usd * 1e8) / 1e8
 }
 

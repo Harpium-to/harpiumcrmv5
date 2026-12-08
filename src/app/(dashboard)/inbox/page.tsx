@@ -39,7 +39,12 @@ import { ConversationStatesProvider } from "@/hooks/use-conversation-states";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
-const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
+// v2 (docs/plano-agente-autonomo.md, Fase 3): the panel starts closed
+// below 1536 px, so the conversation has the room; each person's own
+// choice is kept from then on.
+const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open:v2";
+/** Wide enough for list + conversation + panel without squeezing. */
+const CONTACT_PANEL_AUTO_OPEN_PX = 1536;
 
 export default function InboxPage() {
   const t = useTranslations("Inbox.page");
@@ -77,20 +82,23 @@ export default function InboxPage() {
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
-   * Defaults to `true` (the historical behaviour) and is restored from
-   * localStorage after mount. We deliberately do NOT read localStorage in
-   * the initializer: the server renders with `true`, so reading a stored
-   * `false` synchronously would produce a hydration mismatch. The effect
-   * below reconciles to the stored value right after mount instead.
+   * Starts closed and is settled after mount: the stored choice, else
+   * open only on a wide screen. We deliberately do NOT read localStorage
+   * or the window in the initializer: the server renders closed, so
+   * reading them synchronously would produce a hydration mismatch.
    */
-  const [contactPanelOpen, setContactPanelOpen] = useState(true);
+  const [contactPanelOpen, setContactPanelOpen] = useState(false);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(CONTACT_PANEL_STORAGE_KEY);
-      if (stored !== null) setContactPanelOpen(stored === "true");
+      if (stored !== null) {
+        setContactPanelOpen(stored === "true");
+        return;
+      }
     } catch {
       // localStorage can throw in private-browsing / sandboxed contexts.
     }
+    setContactPanelOpen(window.innerWidth >= CONTACT_PANEL_AUTO_OPEN_PX);
   }, []);
 
   const handleToggleContactPanel = useCallback(() => {
@@ -795,7 +803,7 @@ export default function InboxPage() {
             On mobile it's always hidden (the `lg:block` below), so the
             toggle — which is itself desktop-only — never affects it. */}
         {contactPanelOpen && (
-          <div className="hidden lg:block">
+          <div className="hidden lg:block motion-panel">
             <ContactSidebar
               contact={activeContact}
               conversationId={activeConversation?.id ?? null}

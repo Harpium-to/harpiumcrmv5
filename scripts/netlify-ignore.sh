@@ -9,6 +9,7 @@
 #   LP/          the landing page, which has its own Netlify site
 #   supabase/    migrations (applied by hand) and database tests
 #   *.md         READMEs, AGENTS.md, CHANGELOG
+#   conecta/     Harpium Conecta, deployed on Railway, not Netlify
 #
 # Exit 0 skips the build (Netlify cancels it, free); exit 1 builds.
 # When in doubt it builds: a skipped deploy that was needed is worse
@@ -32,6 +33,7 @@ if git diff --quiet "$prev" "$curr" -- . \
   ':(exclude)docs' \
   ':(exclude)LP' \
   ':(exclude)supabase' \
+  ':(exclude)conecta' \
   ':(exclude)*.md'; then
   echo "netlify-ignore: só docs/, LP/, supabase/ ou .md mudaram desde $prev — build pulado."
   exit 0

@@ -3,9 +3,8 @@ import { NextResponse } from 'next/server'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { AVATARS_PER_CALL, refreshContactAvatars } from '@/lib/contacts/avatar'
+import { fontesDeFoto } from '@/lib/fotos/fontes'
 import { isUuid } from '@/lib/plataforma/access'
-import { getUazapiConfig, isUazapiReady } from '@/lib/uazapi/config'
-import { decrypt } from '@/lib/whatsapp/encryption'
 
 // POST /api/contacts/avatars  { ids: string[] }  →  { available, photos: { [contactId]: url } }
 //
@@ -13,8 +12,9 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 // shows that have none yet (migration 087, src/lib/contacts/avatar.ts).
 // A contact is asked about at most once a week, whoever asks, so
 // sending the same ids again is cheap. `available: false` means this
-// CRM has no UAZAPI connection to ask through — the official API never
-// hands out the customer's picture — and the Inbox stops asking.
+// CRM has nothing to ask through — no UAZAPI, no "só fotos" reader, no
+// agency number (src/lib/fotos/fontes.ts); the official API never hands
+// out the customer's picture — and the Inbox stops asking.
 
 export const maxDuration = 60
 
@@ -32,23 +32,12 @@ export async function POST(request: Request) {
     }
 
     const admin = supabaseAdmin()
-    const cfg = await getUazapiConfig(admin, ctx.accountId)
-    // A phone that is not paired answers nothing: don't ask it 60 times
-    // an hour. (The webhook path keeps asking, since a message arriving
-    // means it is connected whatever this cached status says.)
-    if (
-      !cfg ||
-      !isUazapiReady(cfg) ||
-      cfg.status !== 'connected' ||
-      !cfg.base_url ||
-      !cfg.instance_token
-    ) {
-      return NextResponse.json({ available: false, photos: {} })
-    }
-    let token: string
-    try {
-      token = decrypt(cfg.instance_token)
-    } catch {
+    // Only connections that are paired: a phone that is not answers
+    // nothing, so don't ask it 60 times an hour. (The UAZAPI webhook
+    // keeps asking, since a message arriving means it is connected
+    // whatever the cached status says.)
+    const fontes = await fontesDeFoto(admin, ctx.accountId)
+    if (fontes.length === 0) {
       return NextResponse.json({ available: false, photos: {} })
     }
 
@@ -64,12 +53,7 @@ export async function POST(request: Request) {
     }
     const visible = ((data ?? []) as { id: string }[]).map((r) => r.id)
 
-    const photos = await refreshContactAvatars(
-      admin,
-      ctx.accountId,
-      { baseUrl: cfg.base_url, token },
-      visible,
-    )
+    const photos = await refreshContactAvatars(admin, ctx.accountId, fontes, visible)
     return NextResponse.json({ available: true, photos: Object.fromEntries(photos) })
   } catch (err) {
     return toErrorResponse(err)

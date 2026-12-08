@@ -17,6 +17,9 @@ const eslintConfig = defineConfig([
     // Netlify adapter build output (functions, edge functions, bundled
     // static assets). Generated on every deploy, never hand-edited.
     ".netlify/**",
+    // Harpium Conecta: a separate Node service with its own package
+    // and tsconfig (conecta/README.md).
+    "conecta/**",
   ]),
 
   // The Chrome extension. Plain browser JavaScript, not Next.js and

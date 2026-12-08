@@ -139,6 +139,29 @@ export async function setUazapiWebhook(
   if (!res.ok) await failure(res, 'Falha ao configurar webhook')
 }
 
+/**
+ * Webhook for a "só fotos" connection (src/lib/fotos/leitor.ts): only
+ * connection events, never messages — they already reach the CRM
+ * through the official API and would arrive twice.
+ */
+export async function setUazapiConnectionWebhook(
+  srv: UazapiServer,
+  url: string,
+): Promise<void> {
+  const res = await fetch(endpoint(srv.baseUrl, 'webhook'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', token: srv.token },
+    body: JSON.stringify({
+      enabled: true,
+      url,
+      events: ['connection'],
+      addUrlEvents: false,
+      addUrlTypesMessages: false,
+    }),
+  })
+  if (!res.ok) await failure(res, 'Falha ao configurar webhook')
+}
+
 /** End the WhatsApp session on the phone. Reconnecting needs a new QR. */
 export async function disconnectUazapiInstance(srv: UazapiServer): Promise<void> {
   const res = await fetch(endpoint(srv.baseUrl, 'instance/disconnect'), {
@@ -242,6 +265,26 @@ export async function sendUazapiPresence(
   } catch {
     /* only a courtesy */
   }
+}
+
+/**
+ * React to a message the customer sent (`message/react`): `messageId`
+ * is the WhatsApp id we store in `messages.message_id`, `emoji` one
+ * emoji, or "" to take the reaction back. UAZAPI finds the chat from
+ * the message it keeps, so it must be under 7 days old.
+ */
+export async function sendUazapiReaction(
+  srv: UazapiServer,
+  messageId: string,
+  emoji: string,
+): Promise<void> {
+  const res = await fetch(endpoint(srv.baseUrl, 'message/react'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', token: srv.token },
+    body: JSON.stringify({ id: messageId, text: emoji }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) await failure(res, 'Falha ao reagir à mensagem')
 }
 
 /** Send a plain text message. `toPhone` should be digits only. */

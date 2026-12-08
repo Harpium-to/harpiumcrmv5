@@ -58,12 +58,16 @@ export interface AiUsage {
   cacheReadTokens?: number
   /** Of promptTokens, written to the prompt cache (Anthropic: dearer). */
   cacheWriteTokens?: number
+  /** Web searches in this call (Anthropic web_search, US$ 0.01 each). */
+  webSearches?: number
 }
 
 /** Raw text + usage a provider adapter returns before handoff parsing. */
 export interface ProviderResult {
   text: string
   usage: AiUsage | null
+  /** Pages the answer cites, when it searched the web (Fase 4). */
+  sources?: string[]
 }
 
 /** Outcome of a generation call. */
@@ -76,6 +80,8 @@ export interface GenerateResult {
   handoffTeam?: string
   /** Provider token usage for this call, or null when unavailable. */
   usage: AiUsage | null
+  /** Pages the answer cites, when it searched the web (Fase 4). */
+  sources?: string[]
 }
 
 /**

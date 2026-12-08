@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import type { Deal, PipelineStage } from "@/types";
 import {
+  ChevronRight,
   DollarSign,
   TrendingUp,
   Target,
@@ -19,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
+import { useLembrarAberto } from "@/hooks/use-lembrar-aberto";
 import { formatCurrency } from "@/lib/currency";
 import { lostReasonReport } from "@/lib/funil/cartao";
 import { useTranslations } from "next-intl";
@@ -96,56 +98,87 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
   }, [deals, sortedStages]);
 
   const lostReasons = useMemo(() => lostReasonReport(deals), [deals]);
+  // One line until someone asks for the rest (Fase 3b): the board is
+  // the main thing on this screen.
+  const [aberto, alternar] = useLembrarAberto("funil.numeros");
 
   return (
     <TooltipProvider>
-      <div className="space-y-3 rounded-xl border border-border bg-card/60 p-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          <Metric
-            icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
-            label={t("totalDeals")}
-            value={String(stats.totalCount)}
-            tooltip={t("totalDealsTooltip")}
-            t={t}
+      <div className="rounded-xl border border-border bg-card/60">
+        <button
+          type="button"
+          onClick={alternar}
+          aria-expanded={aberto}
+          className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-foreground/5"
+        >
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${aberto ? "rotate-90" : ""}`}
           />
-          <Metric
-            icon={<DollarSign className="h-4 w-4 text-primary" />}
-            label={t("pipelineValue")}
-            value={formatCurrency(stats.totalValue, defaultCurrency)}
-            tooltip={t("pipelineValueTooltip")}
-            t={t}
-          />
-          <Metric
-            icon={<Target className="h-4 w-4 text-blue-400" />}
-            label={t("avgDealSize")}
-            value={formatCurrency(stats.avgValue, defaultCurrency)}
-            tooltip={t("avgDealSizeTooltip")}
-            t={t}
-          />
-          <Metric
-            icon={<TrendingUp className="h-4 w-4 text-purple-400" />}
-            label={t("weightedValue")}
-            value={formatCurrency(stats.weightedValue, defaultCurrency)}
-            tooltip={t("weightedValueTooltip")}
-            t={t}
-          />
-          <Metric
-            icon={<Trophy className="h-4 w-4 text-primary" />}
-            label={t("wonThisMonth")}
-            value={String(stats.wonThisMonth)}
-            tooltip={t("wonThisMonthTooltip")}
-            t={t}
-          />
-          <Metric
-            icon={<XCircle className="h-4 w-4 text-red-400" />}
-            label={t("lostThisMonth")}
-            value={String(stats.lostThisMonth)}
-            tooltip={t("lostThisMonthTooltip")}
-            t={t}
-          />
-        </div>
-        {lostReasons.length > 0 ? (
-          <LostReasons reasons={lostReasons} currency={defaultCurrency} />
+          <span className="font-medium text-foreground">
+            {t("summaryDeals", { count: stats.totalCount })}
+          </span>
+          <span className="text-muted-foreground">·</span>
+          <span className="font-semibold text-primary">
+            {formatCurrency(stats.totalValue, defaultCurrency)}
+          </span>
+          <span className="text-muted-foreground">·</span>
+          <span className="text-muted-foreground">
+            {t("summaryWon", { count: stats.wonThisMonth })}
+          </span>
+          <span className="ml-auto text-xs text-muted-foreground">
+            {aberto ? t("hideDetails") : t("showDetails")}
+          </span>
+        </button>
+        {aberto ? (
+          <div className="motion-enter space-y-3 border-t border-border p-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+              <Metric
+                icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
+                label={t("totalDeals")}
+                value={String(stats.totalCount)}
+                tooltip={t("totalDealsTooltip")}
+                t={t}
+              />
+              <Metric
+                icon={<DollarSign className="h-4 w-4 text-primary" />}
+                label={t("pipelineValue")}
+                value={formatCurrency(stats.totalValue, defaultCurrency)}
+                tooltip={t("pipelineValueTooltip")}
+                t={t}
+              />
+              <Metric
+                icon={<Target className="h-4 w-4 text-blue-400" />}
+                label={t("avgDealSize")}
+                value={formatCurrency(stats.avgValue, defaultCurrency)}
+                tooltip={t("avgDealSizeTooltip")}
+                t={t}
+              />
+              <Metric
+                icon={<TrendingUp className="h-4 w-4 text-purple-400" />}
+                label={t("weightedValue")}
+                value={formatCurrency(stats.weightedValue, defaultCurrency)}
+                tooltip={t("weightedValueTooltip")}
+                t={t}
+              />
+              <Metric
+                icon={<Trophy className="h-4 w-4 text-primary" />}
+                label={t("wonThisMonth")}
+                value={String(stats.wonThisMonth)}
+                tooltip={t("wonThisMonthTooltip")}
+                t={t}
+              />
+              <Metric
+                icon={<XCircle className="h-4 w-4 text-red-400" />}
+                label={t("lostThisMonth")}
+                value={String(stats.lostThisMonth)}
+                tooltip={t("lostThisMonthTooltip")}
+                t={t}
+              />
+            </div>
+            {lostReasons.length > 0 ? (
+              <LostReasons reasons={lostReasons} currency={defaultCurrency} />
+            ) : null}
+          </div>
         ) : null}
       </div>
     </TooltipProvider>

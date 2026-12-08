@@ -726,7 +726,9 @@ export default function ContactsPage() {
               <TableHead className="text-muted-foreground w-12" />
             </TableRow>
           </TableHeader>
-          <TableBody>
+          {/* A new page of contacts fades in (Fase 3b); the row actions
+              show on hover. */}
+          <TableBody key={`${page}:${loading}`} className="motion-fade">
             {loading ? (
               <TableRow className="border-border">
                 <TableCell colSpan={8} className="text-center py-12">
@@ -766,7 +768,7 @@ export default function ContactsPage() {
               contacts.map((contact) => (
                 <TableRow
                   key={contact.id}
-                  className="border-border hover:bg-muted/50 cursor-pointer"
+                  className="group border-border hover:bg-muted/50 cursor-pointer"
                   onClick={() => openDetail(contact.id)}
                 >
                   <TableCell onClick={(e) => e.stopPropagation()}>
@@ -785,7 +787,7 @@ export default function ContactsPage() {
                           onClick={(e) => e.stopPropagation()}
                           title="Abrir conversa"
                           aria-label={`Abrir a conversa com ${contact.name || contact.phone}`}
-                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary"
+                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-muted hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
                         >
                           <MessageCircle className="size-3.5" />
                         </Link>
@@ -840,7 +842,7 @@ export default function ContactsPage() {
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            className="text-muted-foreground hover:text-foreground"
+                            className="text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:hover)]:opacity-0"
                             onClick={(e) => e.stopPropagation()}
                           />
                         }

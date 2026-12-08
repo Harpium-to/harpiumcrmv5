@@ -9,7 +9,21 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
-import { AtSign, ChevronDown, Clock, Hand, Pin, Search, X } from "lucide-react";
+import {
+  AtSign,
+  BadgeDollarSign,
+  CalendarClock,
+  ChevronDown,
+  CircleHelp,
+  Clock,
+  Hand,
+  LifeBuoy,
+  MessageSquareWarning,
+  Pin,
+  Search,
+  X,
+} from "lucide-react";
+import { INTENCAO_LABEL, isIntencao, type Intencao } from "@/lib/ai/decisao";
 import { useAuth } from "@/hooks/use-auth";
 import { initials as initialsOf, useMembers, useTeams } from "@/hooks/use-atendimento";
 import { useNow } from "@/hooks/use-now";
@@ -55,6 +69,7 @@ import {
 
 import { ConversationStateMenu } from "./conversation-state-menu";
 import { SituacaoBadge } from "./situacao-badge";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 
 interface ConversationListProps {
   activeConversationId: string | null;
@@ -917,7 +932,6 @@ export function ConversationItem({
       ? new Date(state.snoozed_until)
       : null;
   const displayName = contact?.name || contact?.phone || t("unknown");
-  const initials = displayName.charAt(0).toUpperCase();
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
@@ -965,18 +979,7 @@ export function ConversationItem({
       )}
     >
       {/* Avatar */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
-        {contact?.avatar_url ? (
-          <img
-            src={contact.avatar_url}
-            alt={displayName}
-            loading="lazy"
-            className="h-10 w-10 rounded-full object-cover"
-          />
-        ) : (
-          initials
-        )}
-      </div>
+      <ContactAvatar name={displayName} url={contact?.avatar_url} />
 
       {/* Content */}
       <div className="min-w-0 flex-1">
@@ -1004,23 +1007,23 @@ export function ConversationItem({
                 aria-label="Instagram"
               />
             ) : null}
-            <SituacaoBadge situacao={situacao} />
+            <SituacaoBadge situacao={situacao} compact />
           </span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-xs text-muted-foreground">
-            {conversation.last_message_text || t("noMessagesYet")}
+          <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <IntencaoIcon intencao={conversation.ia_intencao} />
+            <span className="truncate">{conversation.last_message_text || t("noMessagesYet")}</span>
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {team && (
               <span
-                className="inline-flex max-w-[5.5rem] items-center gap-1 rounded-full border border-border/70 px-1.5 py-px text-[10px] text-muted-foreground"
-                title={team.name}
-              >
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: team.color }} />
-                <span className="truncate">{team.name}</span>
-              </span>
+                className="h-2 w-2 shrink-0 rounded-full ring-2 ring-background"
+                style={{ backgroundColor: team.color }}
+                title={`Setor: ${team.name}`}
+                aria-label={`Setor: ${team.name}`}
+              />
             )}
             {owner && (
               <span
@@ -1103,5 +1106,32 @@ export function ConversationItem({
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * What the customer's last message was about, as the agent read it
+ * (101, Fase 1): an icon before the preview, only for what changes what
+ * the team does next. Thanks, "ok" and goodbyes draw nothing.
+ */
+const INTENCAO_ICON: Partial<Record<Intencao, { icon: typeof Clock; className: string }>> = {
+  reclamacao: { icon: MessageSquareWarning, className: "text-red-500" },
+  compra: { icon: BadgeDollarSign, className: "text-emerald-600 dark:text-emerald-400" },
+  preco: { icon: BadgeDollarSign, className: "text-emerald-600 dark:text-emerald-400" },
+  agendamento: { icon: CalendarClock, className: "text-sky-600 dark:text-sky-400" },
+  suporte: { icon: LifeBuoy, className: "text-muted-foreground" },
+  pergunta: { icon: CircleHelp, className: "text-muted-foreground" },
+};
+
+function IntencaoIcon({ intencao }: { intencao?: string | null }) {
+  if (!isIntencao(intencao)) return null;
+  const meta = INTENCAO_ICON[intencao];
+  if (!meta) return null;
+  const Icon = meta.icon;
+  const label = `O cliente: ${INTENCAO_LABEL[intencao]}`;
+  return (
+    <span title={label} className="inline-flex shrink-0">
+      <Icon className={cn("size-3", meta.className)} aria-label={label} role="img" />
+    </span>
   );
 }

@@ -1113,6 +1113,7 @@ export function MessageComposer({
 
           <textarea
             ref={textareaRef}
+            data-composer
             value={text}
             onChange={handleChange}
             onKeyDown={handleKeyDown}

@@ -30,6 +30,14 @@ interface AgentLiveFeedProps {
  * of the five: those rows exist to be findable when someone asks "why
  * didn't it answer", not to compete with the runs that did something.
  */
+/** The agent's own decisions (101): read as words, not as codes. */
+const DECISAO_LABEL: Record<string, string> = {
+  nada_a_responder: "Nada a responder",
+  reagiu: "Reagiu com 👍",
+  encerrou: "Encerrou a conversa",
+  reagiu_e_encerrou: "Reagiu com 👍 e encerrou",
+};
+
 const STATUS_META: Record<
   AgentRunStatus,
   { icon: LucideIcon; labelKey: string; tone: string }
@@ -171,7 +179,11 @@ function RunRow({ run, fresh }: { run: AgentRun; fresh: boolean }) {
         {/* `reason` is the whole value of a skipped row — it is the
             answer to "why didn't it reply". */}
         {run.reason ? (
-          <span className="font-mono opacity-80">{run.reason}</span>
+          DECISAO_LABEL[run.reason] ? (
+            <span>{DECISAO_LABEL[run.reason]}</span>
+          ) : (
+            <span className="font-mono opacity-80">{run.reason}</span>
+          )
         ) : null}
         {duration ? <span className="tabular-nums">{duration}</span> : null}
         {run.totalTokens ? (

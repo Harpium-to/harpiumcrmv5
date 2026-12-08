@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ListChecks } from "lucide-react";
+import { ChevronRight, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
+import { useLembrarAberto } from "@/hooks/use-lembrar-aberto";
 import { createClient } from "@/lib/supabase/client";
 import { toDayTask, type DayTask } from "@/lib/meu-dia/carregar";
 import { announceTasksChanged } from "@/components/contacts/contact-tasks";
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils";
  * The person's own by default, everyone's one click away.
  */
 export function AgendaTasks({ firstDay, dayCount }: { firstDay: string; dayCount: number }) {
+  const [aberto, alternar] = useLembrarAberto("agenda.tarefas");
   const { user } = useAuth();
   const canWrite = useCan("send-messages");
   const [mineOnly, setMineOnly] = useState(true);
@@ -66,7 +68,17 @@ export function AgendaTasks({ firstDay, dayCount }: { firstDay: string; dayCount
   return (
     <section className="rounded-xl border border-border px-3 py-2">
       <header className="flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
+        {/* One line with the count until opened (Fase 3b): the agenda
+            itself is the main thing here. */}
+        <button
+          type="button"
+          onClick={alternar}
+          aria-expanded={aberto}
+          className="flex items-center gap-2 text-sm font-medium text-foreground"
+        >
+          <ChevronRight
+            className={cn("size-3.5 text-muted-foreground transition-transform duration-200", aberto && "rotate-90")}
+          />
           <ListChecks className="size-4 text-muted-foreground" />
           Tarefas {dayCount === 1 ? "do dia" : "da semana"}
           {tasks.length > 0 ? (
@@ -74,8 +86,8 @@ export function AgendaTasks({ firstDay, dayCount }: { firstDay: string; dayCount
               {tasks.length}
             </span>
           ) : null}
-        </h3>
-        <div className="flex items-center gap-1 text-xs">
+        </button>
+        <div className={cn("flex items-center gap-1 text-xs", !aberto && "hidden")}>
           {[
             { on: true, label: "Minhas" },
             { on: false, label: "De todos" },
@@ -95,10 +107,10 @@ export function AgendaTasks({ firstDay, dayCount }: { firstDay: string; dayCount
           ))}
         </div>
       </header>
-      {tasks.length === 0 ? (
-        <p className="py-2 text-xs text-muted-foreground">Nenhuma tarefa com data nesses dias.</p>
+      {!aberto ? null : tasks.length === 0 ? (
+        <p className="motion-enter py-2 text-xs text-muted-foreground">Nenhuma tarefa com data nesses dias.</p>
       ) : (
-        <ul className="mt-1 divide-y divide-border">
+        <ul className="motion-enter mt-1 divide-y divide-border">
           {tasks.map((task) => {
             const due = task.due_at ? new Date(task.due_at) : null;
             return (

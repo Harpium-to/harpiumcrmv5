@@ -1,4 +1,5 @@
 import { AiError, type AiUsage, type ChatMessage } from '../types'
+import type { ServerTool } from '../web-tools'
 
 // ============================================================
 // Bits shared by the OpenAI + Anthropic adapters.
@@ -10,6 +11,8 @@ export interface ProviderArgs {
   systemPrompt: string
   messages: ChatMessage[]
   timeoutMs: number
+  /** Anthropic only: tools Anthropic runs itself (web search, Fase 4). */
+  serverTools?: ServerTool[]
 }
 
 /**
@@ -27,6 +30,8 @@ export function normalizeUsage(raw: {
   cacheRead?: unknown
   /** Part of `prompt` written to the prompt cache. */
   cacheWrite?: unknown
+  /** Web searches the provider ran and charges for on top (Anthropic). */
+  webSearches?: unknown
 }): AiUsage | null {
   const num = (v: unknown): number =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0
@@ -44,6 +49,8 @@ export function normalizeUsage(raw: {
   const cacheWrite = Math.min(num(raw.cacheWrite), promptTokens - cacheRead)
   if (cacheRead > 0) usage.cacheReadTokens = cacheRead
   if (cacheWrite > 0) usage.cacheWriteTokens = cacheWrite
+  const webSearches = num(raw.webSearches)
+  if (webSearches > 0) usage.webSearches = webSearches
   return usage
 }
 

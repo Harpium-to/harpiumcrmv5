@@ -51,6 +51,7 @@ export function ConversationStateMenu({
   align = "end",
   open,
   onOpenChange,
+  children,
 }: {
   conversationId: string;
   className?: string;
@@ -58,13 +59,19 @@ export function ConversationStateMenu({
   /** Controlled, so a right-click on the row can open it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * More items on top (the open conversation's header puts Buscar,
+   * Lembrar amanhã, Atualizar and the contact panel here, so the
+   * header keeps three buttons — Fase 3 of docs/plano-agente-autonomo.md).
+   */
+  children?: React.ReactNode;
 }) {
   const { states, available, pin, markUnread, snooze } = useConversationStates();
   const nowMs = useNow(60_000);
   const [customOpen, setCustomOpen] = useState(false);
   const [custom, setCustom] = useState("");
 
-  if (!available) return null;
+  if (!available && !children) return null;
   const now = new Date(nowMs);
   const state = states.get(conversationId);
   const pinned = isPinned(state);
@@ -77,7 +84,7 @@ export function ConversationStateMenu({
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger
           aria-label="Mais ações da conversa"
-          title="Fixar, marcar como não lida, adiar"
+          title={children ? "Mais ações" : "Fixar, marcar como não lida, adiar"}
           className={cn(
             "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
             className,
@@ -86,6 +93,10 @@ export function ConversationStateMenu({
           <MoreHorizontal className="h-4 w-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="w-60 border-border bg-popover">
+          {children}
+          {children && available ? <DropdownMenuSeparator /> : null}
+          {available ? (
+          <>
           <DropdownMenuItem onClick={() => void pin(conversationId, !pinned)} className="text-sm">
             {pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
             {pinned ? "Desafixar" : "Fixar no topo"}
@@ -124,6 +135,8 @@ export function ConversationStateMenu({
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
+          </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
 

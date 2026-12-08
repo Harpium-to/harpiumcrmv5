@@ -1,0 +1,27 @@
+{
+  "name": "harpium-conecta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Harpium Conecta: keeps WhatsApp numbers connected through Baileys and speaks the UAZAPI HTTP contract the CRM already uses.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/index.js",
+    "test": "tsc -p . && node --test \"dist/**/*.test.js\""
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.107.0",
+    "baileys": "7.1.1",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "typescript": "^6"
+  }
+}

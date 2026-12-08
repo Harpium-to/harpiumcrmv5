@@ -19,7 +19,7 @@ interface Waiting {
   outcome: string | null;
 }
 
-const SHOWN = 3;
+const SHOWN = 1;
 
 /**
  * What is scheduled to go to this contact and has not gone yet (C2),
@@ -79,7 +79,7 @@ export function ScheduledStrip({ contactId }: { contactId: string }) {
   };
 
   return (
-    <div className="border-t border-border bg-muted/40 px-4 py-1.5">
+    <div className="border-t border-border bg-muted/40 px-4 py-1.5 motion-enter">
       <ul className="space-y-1">
         {items.slice(0, SHOWN).map((m) => (
           <li key={m.id} className="flex items-center gap-2 text-xs">

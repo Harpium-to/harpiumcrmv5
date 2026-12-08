@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -422,6 +422,9 @@ export function ContactDetailView({
             <SheetHeader className="p-4 border-b border-border/50">
               <div className="flex items-center gap-3">
                 <Avatar className="size-12 bg-muted border border-border">
+                  {contact.avatar_url ? (
+                    <AvatarImage src={contact.avatar_url} alt={contact.name ?? ''} />
+                  ) : null}
                   <AvatarFallback className="bg-primary/10 text-primary text-sm font-medium">
                     {getInitials(contact.name)}
                   </AvatarFallback>
@@ -430,7 +433,7 @@ export function ContactDetailView({
                   <SheetTitle className="text-popover-foreground truncate">
                     {contact.name || t('unnamed')}
                   </SheetTitle>
-                  <SheetDescription className="text-muted-foreground text-xs mt-0.5">
+                  <SheetDescription className="sr-only">
                     {t('contactDetailsDesc')}
                   </SheetDescription>
                   <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-muted-foreground">
@@ -536,12 +539,12 @@ export function ContactDetailView({
               </TabsList>
 
               {/* Timeline (C6) — mounted only when open: it reads a lot. */}
-              <TabsContent value="timeline" className="flex-1 overflow-y-auto px-4 py-3 pl-6">
+              <TabsContent value="timeline" className="motion-fade flex-1 overflow-y-auto px-4 py-3 pl-6">
                 {contactId ? <ContactTimeline key={contactId} contactId={contactId} /> : null}
               </TabsContent>
 
               {/* Details Tab */}
-              <TabsContent value="details" className="flex-1 overflow-y-auto px-4 py-3">
+              <TabsContent value="details" className="motion-fade flex-1 overflow-y-auto px-4 py-3">
                 <div className="space-y-3">
                   <ContactOptOut
                     key={contactId}
@@ -616,7 +619,7 @@ export function ContactDetailView({
               </TabsContent>
 
               {/* Tags Tab */}
-              <TabsContent value="tags" className="flex-1 overflow-y-auto px-4 py-3">
+              <TabsContent value="tags" className="motion-fade flex-1 overflow-y-auto px-4 py-3">
                 <div className="space-y-3">
                   <p className="text-xs text-muted-foreground">
                     {t('tagsTab.clickTagDesc')}
@@ -655,7 +658,7 @@ export function ContactDetailView({
               </TabsContent>
 
               {/* Tasks Tab */}
-              <TabsContent value="tasks" className="flex-1 overflow-y-auto px-4 py-3">
+              <TabsContent value="tasks" className="motion-fade flex-1 overflow-y-auto px-4 py-3">
                 {/* The contact's appointments (067). Renders nothing in a
                     CRM that has no agenda. */}
                 <ContactAppointments
@@ -677,7 +680,7 @@ export function ContactDetailView({
               </TabsContent>
 
               {/* Notes Tab */}
-              <TabsContent value="notes" className="flex-1 flex flex-col min-h-0 px-4 py-3">
+              <TabsContent value="notes" className="motion-fade flex-1 flex flex-col min-h-0 px-4 py-3">
                 <div className="space-y-2 mb-3">
                   <Textarea
                     value={newNote}
@@ -742,7 +745,7 @@ export function ContactDetailView({
               </TabsContent>
 
               {/* Custom Fields Tab */}
-              <TabsContent value="custom" className="flex-1 overflow-y-auto px-4 py-3">
+              <TabsContent value="custom" className="motion-fade flex-1 overflow-y-auto px-4 py-3">
                 {loadingCustom ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -789,7 +792,7 @@ export function ContactDetailView({
               </TabsContent>
 
               {/* Deals Tab */}
-              <TabsContent value="deals" className="flex-1 overflow-y-auto px-4 py-3">
+              <TabsContent value="deals" className="motion-fade flex-1 overflow-y-auto px-4 py-3">
                 {loadingDeals ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="size-5 animate-spin text-primary" />

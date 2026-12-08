@@ -16,6 +16,17 @@ import {
 } from './handoff'
 import { describeReplyFailure } from './reply-failure'
 import { logAiUsage } from './usage'
+import { buildWebTools, webPrompt, withSources, WEB_TOOL_ID } from './web-tools'
+import {
+  AGUARDE_PADRAO,
+  CONECTORES_TOOL_ID,
+  conectoresPrompt,
+  consultaParaMensagem,
+  parseConsultaMarker,
+  type ConectorParaIa,
+  type ConsultaFeita,
+} from '@/lib/conectores/marcador'
+import { conectoresParaIa, criarPedido, dispararPedido } from '@/lib/conectores/pedidos'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { loadActiveAgents } from '@/lib/agents/store'
@@ -54,6 +65,15 @@ import {
 } from './pending-replies'
 import { SPLIT_REPLY_PROMPT, splitReply } from './reply-parts'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import {
+  decisaoPrompt,
+  ficaQuieto,
+  parseDecisao,
+  soConfirmacao,
+  type Intencao,
+} from './decisao'
+import { reactToLastCustomerMessage } from '@/lib/channels/reaction'
+import { createScheduledMessage } from '@/lib/scheduled/messages'
 import { decide, toAutonomy, type ApprovalReason } from '@/lib/agents/autonomy'
 import { requestApproval } from '@/lib/agents/approvals'
 import { recallMemory, rememberFact } from '@/lib/agents/memory'
@@ -82,6 +102,13 @@ interface DispatchArgs {
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
   configOwnerUserId: string
+  /**
+   * A system lookup this agent asked for on its previous turn, now
+   * done (Fase 5, lib/conectores/executar.ts): the agent answers from
+   * it. No new inbound came; the transcript ends on the holding
+   * message, and the result goes in as a system note.
+   */
+  consulta?: ConsultaFeita
 }
 
 /**
@@ -472,6 +499,83 @@ async function runAutoReply(
       }
     }
 
+    /** What the last message is about, on the conversation (101). Best-effort. */
+    const saveIntencao = async (intencao: Intencao | null) => {
+      if (!intencao) return
+      const { error } = await db
+        .from('conversations')
+        .update({ ia_intencao: intencao, ia_intencao_em: new Date().toISOString() })
+        .eq('id', conversationId)
+      // 42703 / PGRST204: a database without 101 — nothing to keep it in.
+      if (error && error.code !== '42703' && error.code !== 'PGRST204') {
+        console.error('[ai auto-reply] could not save the intent:', error)
+      }
+    }
+
+    /** "Encerrar": the subject is over. A customer writing reopens it. */
+    const encerrar = async () => {
+      const { error } = await db
+        .from('conversations')
+        .update({ status: 'closed', updated_at: new Date().toISOString() })
+        .eq('id', conversationId)
+        .eq('status', 'open')
+      if (error) console.error('[ai auto-reply] could not close the conversation:', error)
+    }
+
+    /**
+     * Nothing to answer ("ok", "obrigado", 👍): send nothing, keep the
+     * thread with the AI, spend no reply of the cap. An agent set to
+     * "reagir" puts a 👍 on the customer's message instead. Returns
+     * what the monitor records.
+     */
+    const ficarQuieto = async (
+      fechar: boolean,
+    ): Promise<{ status: 'skipped'; reason: string }> => {
+      let reason = 'nada_a_responder'
+      if (agent?.nadaAResponder === 'reagir') {
+        const reacted = await reactToLastCustomerMessage(db, {
+          accountId,
+          conversationId,
+          actorUserId: configOwnerUserId,
+          emoji: '👍',
+        })
+        if (reacted) reason = 'reagiu'
+      }
+      if (fechar) {
+        await encerrar()
+        reason = reason === 'reagiu' ? 'reagiu_e_encerrou' : 'encerrou'
+      }
+      return { status: 'skipped', reason }
+    }
+
+    /**
+     * "Retomar depois": a follow-up the scheduler sends in
+     * `agent.retomarHoras`, only if the customer has not written by
+     * then (scheduled_messages, only_if_no_reply). One at a time per
+     * contact: a pending one is left as it is.
+     */
+    const agendarRetomada = async (texto: string) => {
+      if (!agent?.retomarHoras) return
+      try {
+        const { count } = await db
+          .from('scheduled_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('account_id', accountId)
+          .eq('contact_id', contactId)
+          .eq('status', 'scheduled')
+          .eq('only_if_no_reply', true)
+        if ((count ?? 0) > 0) return
+        await createScheduledMessage(db, accountId, contactId, configOwnerUserId, {
+          text: texto,
+          quickReplyId: null,
+          sendAt: new Date(Date.now() + agent.retomarHoras * 3_600_000).toISOString(),
+          onlyIfNoReply: true,
+        })
+      } catch (err) {
+        console.error('[ai auto-reply] could not schedule the follow-up:', err)
+      }
+    }
+
     // ---- Eligibility ----
 
     // Deterministic, user-configured responders win over the LLM — the
@@ -500,6 +604,26 @@ async function runAutoReply(
     }
     if (conv.ai_autoreply_disabled) {
       await skip('handed_off') // handed off / turned off here
+      return
+    }
+
+    // "ok", "obrigado", 👍 after an answer that asked nothing: nothing
+    // to say, and no need to ask the model (docs/plano-agente-autonomo.md,
+    // Fase 1). Before the cap, so a thanks never turns into a handoff.
+    if (soConfirmacao(messages)) {
+      await saveIntencao('agradecimento')
+      const outcome = await ficarQuieto(false)
+      if (agent) {
+        await recordInstantRun(db, {
+          accountId,
+          agent,
+          conversationId,
+          contactId,
+          matchedKeyword,
+          inbound,
+          ...outcome,
+        })
+      }
       return
     }
 
@@ -646,7 +770,22 @@ async function runAutoReply(
         }
       }
 
+      // "Pesquisar na web" (Fase 4): only on Claude, which runs the
+      // search itself; an OpenAI CRM just doesn't search.
+      const webSites = agent?.sitesPesquisa ?? []
+      const webOn = !!agent && agent.tools.includes(WEB_TOOL_ID) && config.provider === 'anthropic'
+
+      // "Consultar sistemas" (Fase 5): the CRM's authorised, read-only
+      // lookups. Not offered on the turn that answers from one, so a
+      // lookup never chains into another.
+      const conectores: ConectorParaIa[] =
+        agent && !args.consulta && agent.tools.includes(CONECTORES_TOOL_ID)
+          ? await conectoresParaIa(db, accountId)
+          : []
+
       const capabilities = [
+        webOn ? webPrompt(webSites) : null,
+        conectores.length > 0 ? conectoresPrompt(conectores) : null,
         scheduling
           ? agendaPrompt(scheduling.agenda, { needsApproval: scheduling.needsApproval })
           : null,
@@ -654,6 +793,7 @@ async function runAutoReply(
         memoryBlock,
         agent ? MEMORY_MARKER_PROMPT : null,
         delivery.splitReplies ? SPLIT_REPLY_PROMPT : null,
+        decisaoPrompt({ retomarHoras: agent?.retomarHoras ?? null }),
       ].filter((c): c is string => !!c)
 
       const systemPrompt = buildSystemPrompt({
@@ -675,7 +815,9 @@ async function runAutoReply(
       const generated = await generateReply({
         config: callConfig,
         systemPrompt,
-        messages,
+        // A lookup's result is the last turn, marked as the system's.
+        messages: args.consulta ? [...messages, consultaParaMensagem(args.consulta)] : messages,
+        serverTools: webOn ? buildWebTools(callConfig.model, webSites) : undefined,
       })
       const { handoff, usage } = generated
       // Memory markers never reach the customer; what they hold is kept
@@ -693,9 +835,29 @@ async function runAutoReply(
           })
         }
       }
+      // What it decided (Fase 1): stay quiet, close, follow up later,
+      // and what the message is about. Never reaches the customer.
+      const decisao = parseDecisao(remembered.text)
+      await saveIntencao(decisao.intencao)
       // A booking marker never reaches the customer, whether or not
       // this agent may book.
-      const { text, booking } = parseBookingMarker(remembered.text)
+      const parsedBooking = parseBookingMarker(decisao.text)
+      const { booking } = parsedBooking
+      // A lookup marker never reaches the customer either. With one, the
+      // reply is the holding message and the lookup follows the send.
+      const parsedConsulta = parseConsultaMarker(
+        parsedBooking.text,
+        conectores.map((c) => c.slug),
+      )
+      const pedido = parsedConsulta.consulta
+        ? {
+            conector: conectores.find((c) => c.slug === parsedConsulta.consulta!.slug)!,
+            entrada: parsedConsulta.consulta.entrada,
+          }
+        : null
+      const replyText = pedido ? parsedConsulta.text || AGUARDE_PADRAO : parsedConsulta.text
+      // An answer built on a web search says where it came from.
+      const text = withSources(replyText, generated.sources)
 
       /**
        * Act on the agent's request to book, and return what the
@@ -769,6 +931,15 @@ async function runAutoReply(
         usage,
       })
 
+      if (!handoff && !booking && !pedido && ficaQuieto({ ...decisao, text })) {
+        // Nothing to answer: no message, no handoff, no reply spent.
+        await closePendingReply(db, pendingId, 'dropped', { reason: 'nada_a_responder' })
+        const outcome = await ficarQuieto(decisao.encerrar)
+        if (decisao.retomar) await agendarRetomada(decisao.retomar)
+        if (run) await finishAgentRun(db, run, { ...outcome, usage })
+        return
+      }
+
       if (handoff || !text) {
         // The model can't (or shouldn't) answer — stop auto-replying on
         // this thread and hand it to a human (see `handOff`).
@@ -810,7 +981,9 @@ async function runAutoReply(
       // newer message or the scheduler can never race the send — and
       // dropped if a person stepped in while it waited.
       if (pendingId) {
-        const waitSeconds = booking ? 0 : delivery.delaySeconds
+        // A booking (the slot can go) and a lookup's holding message
+        // (the customer is waiting on it) go out now.
+        const waitSeconds = booking || pedido ? 0 : delivery.delaySeconds
         if (waitSeconds > 0) {
           const held = await holdPendingReply(
             db,
@@ -904,6 +1077,22 @@ async function runAutoReply(
         typing,
       })
       await closePendingReply(db, pendingId, 'sent', { parts })
+      if (pedido && agent) {
+        // The holding message is out: queue the lookup and start it in
+        // its own call. The scheduler starts it if this call fails.
+        const pedidoId = await criarPedido(db, {
+          accountId,
+          conectorId: pedido.conector.id,
+          conversationId,
+          contactId,
+          agentId: agent.id,
+          senderUserId: configOwnerUserId,
+          entrada: pedido.entrada,
+        })
+        if (pedidoId) await dispararPedido(pedidoId, 'consultar')
+      }
+      if (decisao.encerrar && !pedido) await encerrar()
+      if (decisao.retomar && !pedido) await agendarRetomada(decisao.retomar)
 
       if (agent) {
         // Stamp the thread so the next inbound stays with this agent,
