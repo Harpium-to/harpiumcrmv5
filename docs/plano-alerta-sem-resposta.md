@@ -55,6 +55,18 @@ Documento de planejamento. Escrito em 08/12/2026 a partir do `main` do CRM
   as mensagens que esperam o intervalo de 10 min ficam em
   `wait_alert_pending`. Fora do ar: a 099 ainda não foi aplicada em
   produção e não houve merge.
+- 08/12/2026: **Fase 5 pronta** no ramo `feat/prazo-setor-whatsapp` (em
+  cima da Fase 4), com a migration 100. O prazo do setor passou a contar
+  a mesma espera da Fase 1: vale a mensagem do cliente que ninguém
+  respondeu, e não só a passagem da IA. Conta desde a espera ou desde que
+  a conversa chegou para a pessoa, o que vier depois, e uma espera nova
+  pode avisar de novo. Contato "IA nunca responde" não conta. Quando o
+  prazo estoura com "avisar", além do sino, vai um WhatsApp para as
+  mesmas pessoas (quem atende, dono e admins) que têm o número testado:
+  "passou do prazo do setor", pelo mesmo envio da Fase 4, junto com os
+  outros avisos do mesmo número, mesmo com o aviso de sem resposta
+  desligado. CRM suspenso fica só com o sino. Fora do ar: a 100 ainda não
+  foi aplicada em produção e não houve merge.
 
 ---
 

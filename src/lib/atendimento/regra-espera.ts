@@ -203,6 +203,8 @@ export interface WaitItem {
   lastCustomerText: string | null
   /** Minutes on the clock since the wait started (what people read). */
   waitedMinutes: number
+  /** It passed its setor's deadline (078, warned on WhatsApp since 100). */
+  overdue?: boolean
 }
 
 /** Up to this many conversations in one notice; the rest is "e mais N". */
@@ -249,13 +251,15 @@ export function waitNotice(args: {
     const excerpt =
       args.showExcerpt && it.lastCustomerText ? oneLine(it.lastCustomerText, EXCERPT_MAX) : ''
     const linkQuery = `c=${it.conversationId}`
+    const headline = it.overdue ? 'passou do prazo do setor' : 'cliente sem resposta'
     const text =
-      `⏰ ${crm} · cliente sem resposta\n\n` +
+      `⏰ ${crm} · ${headline}\n\n` +
       `${who} está esperando há ${wait}.\n` +
       `${owner}${team}\n` +
       (excerpt ? `Última mensagem: "${excerpt}"\n` : '') +
       `\nAbrir a conversa: ${args.site}/inbox?${linkQuery}`
     const summary =
+      (it.overdue ? `passou do prazo do setor · ` : '') +
       `${who} está sem resposta há ${wait} · ${owner}${team}` +
       (excerpt ? ` · Última mensagem: "${excerpt}"` : '')
     return { text, summary: oneLine(summary), linkQuery }
@@ -265,7 +269,8 @@ export function waitNotice(args: {
   const more = items.length - shown.length
   const lines = shown.map((it) => {
     const owner = firstName(it.assignedName) ?? 'sem responsável'
-    return `• ${contactLabel(it)}: ${formatWait(it.waitedMinutes)} (${owner})`
+    const overdue = it.overdue ? ' · passou do prazo' : ''
+    return `• ${contactLabel(it)}: ${formatWait(it.waitedMinutes)} (${owner})${overdue}`
   })
   if (more > 0) lines.push(more === 1 ? '• e mais 1' : `• e mais ${more}`)
   const linkQuery = 'filtro=sem-resposta'

@@ -170,6 +170,26 @@ describe('waitNotice', () => {
   })
 })
 
+describe('waitNotice for the setor deadline (100)', () => {
+  it('one conversation: says it passed the setor\'s deadline', () => {
+    const n = waitNotice({ crmName: 'Clínica Sorriso', site: SITE, items: [item({ overdue: true })], showExcerpt: true })
+    expect(n.text.split('\n')[0]).toBe('⏰ Clínica Sorriso · passou do prazo do setor')
+    expect(n.text).toContain('Responsável: Ana Paula · Setor: Agendamento')
+    expect(n.summary).toMatch(/^passou do prazo do setor · Maria Souza está sem resposta há 1 h 20 min/)
+  })
+
+  it('in a group, the line of an overdue conversation says so', () => {
+    const n = waitNotice({
+      crmName: 'Clínica Sorriso',
+      site: SITE,
+      items: [item({ conversationId: 'a', overdue: true }), item({ conversationId: 'b', contactName: 'João', waitedMinutes: 20 })],
+      showExcerpt: true,
+    })
+    expect(n.text).toContain('• Maria Souza: 1 h 20 min (Ana) · passou do prazo')
+    expect(n.text).toContain('• João: 20 min (Ana)\n')
+  })
+})
+
 describe('waitBell', () => {
   it('says the second level is "ainda sem resposta"', () => {
     expect(waitBell(item(), 1).title).toBe('Cliente esperando resposta')

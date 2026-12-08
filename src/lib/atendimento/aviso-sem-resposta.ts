@@ -32,7 +32,9 @@ import {
 //     sendTeamAlert. Its limits hold: one message per number every
 //     10 min (the marks wait and join the next one) and 20 per CRM per
 //     hour (past that, the bell only). A customer answered meanwhile is
-//     dropped from the message.
+//     dropped from the message. The setor deadline (atendimento_tick,
+//     100) leaves level-0 marks here too: same sender, same grouping,
+//     "passou do prazo do setor", whether or not the rule is on.
 // ============================================================
 
 /** A pending notice older than this is dropped (the bell already rang). */
@@ -329,7 +331,8 @@ export async function processarAvisosSemResposta(
     const dropped: Record<string, string[]> = {}
     const live: PendingRow[] = []
     for (const r of rows) {
-      const reason = !r.rule_on
+      // Level 0 is the setor deadline (100): it does not need the rule on.
+      const reason = r.level > 0 && !r.rule_on
         ? 'desligado'
         : !r.still_waiting
           ? 'respondida'
@@ -345,9 +348,14 @@ export async function processarAvisosSemResposta(
     }
     if (live.length === 0) continue
 
-    // One line per conversation, however many levels reached this number.
+    // One line per conversation, however many levels reached this number;
+    // "passou do prazo" when the setor deadline is one of them.
     const items = new Map<string, WaitItem>()
-    for (const r of live) if (!items.has(r.conversation_id)) items.set(r.conversation_id, itemOf(r, now))
+    for (const r of live) {
+      const item = items.get(r.conversation_id) ?? itemOf(r, now)
+      if (r.level === 0) item.overdue = true
+      items.set(r.conversation_id, item)
+    }
     const first = live[0]
     const notice = waitNotice({
       crmName: first.crm_name ?? '',
@@ -362,7 +370,7 @@ export async function processarAvisosSemResposta(
       accountId: first.account_id,
       phone: first.phone,
       userId,
-      kind: 'sem_resposta',
+      kind: live.every((r) => r.level === 0) ? 'prazo_setor' : 'sem_resposta',
       text: notice.text,
       crmName: first.crm_name ?? '',
       summary: notice.summary,

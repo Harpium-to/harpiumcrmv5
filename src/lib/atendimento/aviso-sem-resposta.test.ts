@@ -317,6 +317,50 @@ describe('processarAvisosSemResposta', () => {
     expect(h.send.mock.calls[0][1]).toMatchObject({ phone: '5511944440000', userId: null })
   })
 
+  it('the setor deadline (level 0): sent even with the rule off, as "passou do prazo"', async () => {
+    rule.enabled = false
+    const c = conv('c1', 30)
+    mem.rows('wait_alerts').push({
+      id: 'mark-prazo',
+      account_id: ACC,
+      conversation_id: 'c1',
+      wait_started_at: c.wait_started_at,
+      level: 0,
+      recipient: `user:${BOB}`,
+      user_id: BOB,
+      phone: '5511933330000',
+      whatsapp: 'pending',
+    })
+    const r = await run()
+    expect(r.sent).toBe(1)
+    const args = h.send.mock.calls[0][1]
+    expect(args).toMatchObject({ kind: 'prazo_setor', phone: '5511933330000', linkQuery: 'c=c1' })
+    expect(args.text.split('\n')[0]).toBe('⏰ Clínica Sorriso · passou do prazo do setor')
+    expect(marksOf('c1')[0]).toMatchObject({ whatsapp: 'sent' })
+  })
+
+  it('the deadline and the rule for the same number: one message, one line per conversation', async () => {
+    const c = conv('c1', 30)
+    mem.rows('wait_alerts').push({
+      id: 'mark-prazo',
+      account_id: ACC,
+      conversation_id: 'c1',
+      wait_started_at: c.wait_started_at,
+      level: 0,
+      recipient: `user:${BOB}`,
+      user_id: BOB,
+      phone: '5511933330000',
+      whatsapp: 'pending',
+    })
+    await run()
+    expect(h.send).toHaveBeenCalledTimes(1)
+    const args = h.send.mock.calls[0][1]
+    expect(args.kind).toBe('sem_resposta')
+    expect(args.linkQuery).toBe('c=c1')
+    expect(args.text.split('\n')[0]).toBe('⏰ Clínica Sorriso · passou do prazo do setor')
+    expect(mem.rows('wait_alerts').every((m) => m.whatsapp === 'sent')).toBe(true)
+  })
+
   it('without 099 it does nothing, quietly', async () => {
     Object.assign(mem.client, {
       rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function wait_alert_candidates' } }),
