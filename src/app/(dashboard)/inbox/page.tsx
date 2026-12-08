@@ -51,6 +51,8 @@ export default function InboxPage() {
    * automatically instead of showing the empty center panel.
    */
   const deepLinkConvId = searchParams.get("c");
+  /** `?filtro=sem-resposta`: the grouped "sem resposta" notice (099). */
+  const urlFilter = searchParams.get("filtro");
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] =
@@ -729,6 +731,7 @@ export default function InboxPage() {
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
             situacoes={situacoes}
+            urlFilter={urlFilter}
             headerAction={<NewConversationButton onStarted={handleConversationStarted} />}
             emptyState={
               <InboxEmptyState

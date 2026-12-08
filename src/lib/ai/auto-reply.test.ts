@@ -43,6 +43,8 @@ const h = vi.hoisted(() => ({
     pending: null as Record<string, unknown>[] | null,
     /** The contact's tag ids (`contact_tags`). */
     contactTags: [] as string[],
+    /** Of those, the ones marked "IA nunca responde" (097). */
+    blockingTags: [] as string[],
   },
 }))
 
@@ -124,7 +126,10 @@ vi.mock('./admin-client', () => {
         }
         if (table === 'contact_tags') {
           return chain(() => ({
-            data: h.state.contactTags.map((tag_id) => ({ tag_id })),
+            data: h.state.contactTags.map((tag_id) => ({
+              tag_id,
+              tags: { name: tag_id, ai_never_reply: h.state.blockingTags.includes(tag_id) },
+            })),
             error: null,
           }))
         }
@@ -296,6 +301,7 @@ beforeEach(() => {
   h.state.runUpdates = []
   h.state.pending = null
   h.state.contactTags = []
+  h.state.blockingTags = []
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -1129,6 +1135,22 @@ describe('dispatchInboundToAiReply — who the agent answers, by tag (090)', () 
     h.state.contactTags = ['tag-cliente']
     await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('engaged')
     expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tag marked "IA nunca responde" keeps every agent away (097)', async () => {
+    h.state.agents = [agentRow()]
+    h.state.contactTags = ['Fornecedor']
+    h.state.blockingTags = ['Fornecedor']
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('off')
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('…and the single assistant too (097)', async () => {
+    h.state.contactTags = ['Equipe']
+    h.state.blockingTags = ['Equipe']
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('off')
+    expect(h.generateReply).not.toHaveBeenCalled()
   })
 
   it('a thread leaves its agent when the contact loses the tag', async () => {

@@ -18,7 +18,13 @@ const h = vi.hoisted(() => ({
     customerReplies: 0,
     agent: null as { id: string } | null,
     taskInserts: [] as Record<string, unknown>[],
+    /** The contact has a tag marked "IA nunca responde" (097). */
+    aiBlocked: false,
   },
+}));
+
+vi.mock("@/lib/contacts/ai-block", () => ({
+  contactAiBlocked: async () => h.state.aiBlocked,
 }));
 
 vi.mock("./admin-client", () => {
@@ -143,6 +149,26 @@ beforeEach(() => {
   h.state.customerReplies = 0;
   h.state.agent = null;
   h.state.taskInserts = [];
+  h.state.aiBlocked = false;
+});
+
+describe("runAutomationsForTrigger — tag marked \"IA nunca responde\" (097)", () => {
+  it("runs nothing for a contact with the tag", async () => {
+    h.state.owned = { id: "c1" };
+    h.state.aiBlocked = true;
+    h.state.automations = [automationWithUpdateStep()];
+    h.state.steps = [updateStep()];
+
+    await runAutomationsForTrigger({
+      accountId: ACCOUNT,
+      triggerType: "new_message_received",
+      contactId: "c1",
+      context: {},
+    });
+
+    expect(h.state.fromCalls).not.toContain("automations");
+    expect(h.state.updateCalls).toHaveLength(0);
+  });
 });
 
 describe("runAutomationsForTrigger — tenant isolation", () => {

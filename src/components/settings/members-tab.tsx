@@ -28,6 +28,7 @@ import {
   Loader2,
   Mail,
   MailX,
+  MessageCircle,
   Plus,
   Trash2,
   UsersRound,
@@ -72,6 +73,7 @@ import {
   PRESENCE_DOT_CLASS,
   PresenceDot,
 } from '@/components/presence/presence-dot';
+import { AlertWhatsappField, fetchAlertWhatsapp } from './alert-whatsapp-field';
 import { InviteMemberDialog } from './invite-member-dialog';
 import { SettingsPanelHead } from './settings-panel-head';
 import { ROLE_META } from './role-meta';
@@ -136,6 +138,17 @@ export function MembersTab() {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
+  // "WhatsApp para avisos" (098): admins see and edit everyone's.
+  const [alertNumbers, setAlertNumbers] = useState<Map<string, { verified: boolean }>>(new Map());
+  const [alertFor, setAlertFor] = useState<Member | null>(null);
+
+  const loadAlertNumbers = useCallback(async () => {
+    if (!canManageMembers) return;
+    const state = await fetchAlertWhatsapp();
+    setAlertNumbers(
+      new Map((state?.numbers ?? []).map((n) => [n.user_id, { verified: !!n.verified_at }])),
+    );
+  }, [canManageMembers]);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
   );
@@ -179,6 +192,10 @@ export function MembersTab() {
   useEffect(() => {
     void loadEverything();
   }, [loadEverything]);
+
+  useEffect(() => {
+    void loadAlertNumbers();
+  }, [loadAlertNumbers]);
 
   async function handleRoleChange(member: Member, nextRole: AccountRole) {
     if (member.role === nextRole) return;
@@ -447,6 +464,36 @@ export function MembersTab() {
                       </span>
                     )}
 
+                    {/* WhatsApp para avisos (098). Admin+; any row,
+                        their own included. Green = tested, amber =
+                        saved but not tested, grey = none. */}
+                    {canManageMembers && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label={t('alertWhatsappOf', {
+                                name: member.full_name || t('unnamed'),
+                              })}
+                              onClick={() => setAlertFor(member)}
+                              className={
+                                alertNumbers.get(member.user_id)?.verified
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : alertNumbers.has(member.user_id)
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-muted-foreground'
+                              }
+                            >
+                              <MessageCircle className="size-4" />
+                            </Button>
+                          }
+                        />
+                        <TooltipContent>{t('alertWhatsapp')}</TooltipContent>
+                      </Tooltip>
+                    )}
+
                     {/* Remove. Admin+ only; never on the owner row;
                         never on yourself. Pre-polish styling was
                         neutral-default + red-on-hover — the
@@ -565,6 +612,28 @@ export function MembersTab() {
         onOpenChange={setInviteOpen}
         onCreated={loadEverything}
       />
+
+      <Dialog
+        open={alertFor !== null}
+        onOpenChange={(open) => {
+          if (!open) setAlertFor(null);
+        }}
+      >
+        <DialogContent className="bg-popover border-border sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-popover-foreground">
+              <MessageCircle className="size-4" />
+              {t('alertWhatsappOf', { name: alertFor?.full_name || t('unnamed') })}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t('alertWhatsappDesc')}
+            </DialogDescription>
+          </DialogHeader>
+          {alertFor ? (
+            <AlertWhatsappField userId={alertFor.user_id} onChanged={loadAlertNumbers} />
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={removingMember !== null}

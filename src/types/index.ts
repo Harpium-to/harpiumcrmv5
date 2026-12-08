@@ -134,6 +134,11 @@ export interface Tag {
   name: string;
   color: string;
   created_at: string;
+  /**
+   * "IA nunca responde" (migration 097): a contact with this tag gets no
+   * AI reply, no automation, no flow and no funnel card. Absent before 097.
+   */
+  ai_never_reply?: boolean;
 }
 
 export interface ContactTag {
@@ -448,7 +453,9 @@ export type NotificationType =
   /** A conversation this person snoozed came back (095). */
   | 'snooze_ended'
   /** A colleague named this person in an internal note (095). */
-  | 'mention';
+  | 'mention'
+  /** A customer has waited past the CRM's "sem resposta" rule (099). */
+  | 'cliente_esperando';
 
 export interface Notification {
   id: string;

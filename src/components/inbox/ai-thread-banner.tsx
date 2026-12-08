@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Sparkles, Hand, Undo2, Loader2, TriangleAlert, X } from "lucide-react";
+import { BotOff, Sparkles, Hand, Undo2, Loader2, TriangleAlert, X } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
 import { formatWait, waitInfo } from "@/lib/inbox/handoff-wait";
 import { cn } from "@/lib/utils";
@@ -140,6 +140,9 @@ interface AiThreadBannerProps {
   /** Current assignee; when a human owns the thread the bot won't run,
    *  so the "AI active" banner is suppressed. */
   assignedAgentId?: string | null;
+  /** The contact's tag marked "IA nunca responde" (097), if any: the bot
+   *  never answers this contact, whatever else is set. */
+  aiBlockedBy?: string | null;
   /** The acting agent — "Take over" assigns the thread to them. */
   currentUserId?: string | null;
   /** Called after a successful toggle so the parent can patch its local
@@ -171,6 +174,7 @@ export function AiThreadBanner({
   needsHumanSince,
   channel,
   assignedAgentId,
+  aiBlockedBy,
   currentUserId,
   onChange,
 }: AiThreadBannerProps) {
@@ -324,6 +328,20 @@ export function AiThreadBanner({
 
   // Account has no auto-reply → nothing to show. (Still loading → nothing.)
   if (!status.autoReplyOn) return null;
+
+  // A supplier, an employee, the team (097): the bot never answers them,
+  // so neither "Assumir" nor "Retomar IA" means anything here.
+  if (aiBlockedBy) {
+    return (
+      <Banner tone="muted">
+        <BotOff className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-foreground">{t("blockedTitle")}</p>
+          <p className="truncate text-muted-foreground">{t("blockedDetail", { tag: aiBlockedBy })}</p>
+        </div>
+      </Banner>
+    );
+  }
 
   const failure: (ParsedReplyFailure & { runId: string }) | null =
     latestRun?.status === "failed" && latestRun.id !== dismissedRunId

@@ -357,6 +357,8 @@
       "addNotePlaceholder": "Add a note..."
     },
     "aiBanner": {
+      "blockedTitle": "The AI does not reply to this contact",
+      "blockedDetail": "Tag “{tag}” is marked “AI never replies”. The team answers here as usual.",
       "pausedTitle": "AI assistant is paused here",
       "activeText": "AI assistant is replying automatically",
       "takeOver": "Take over",
@@ -1625,7 +1627,10 @@
       "removeDialogDesc": "Remove <bold>{name}</bold> from the account? They'll be signed out of this account and given a fresh personal account on their next sign-in. Their login isn't deleted.",
       "cancel": "Cancel",
       "removing": "Removing...",
-      "removeBtn": "Remove member"
+      "removeBtn": "Remove member",
+      "alertWhatsapp": "WhatsApp for notices",
+      "alertWhatsappOf": "WhatsApp for {name}'s notices",
+      "alertWhatsappDesc": "Where the CRM's WhatsApp sends this person's notices. Only a tested number gets notices."
     },
     "invite": {
       "inviteCreated": "Invite created",
@@ -1660,6 +1665,12 @@
       "description": "Two ways to organize contacts: colour-coded tags for quick grouping, and custom fields for structured data.",
       "tagsTitle": "Tags",
       "tagsDesc": "Colour-coded labels for grouping and filtering contacts.",
+      "aiNeverTitle": "AI never replies",
+      "aiNeverDesc": "For people who are not customers: suppliers, employees, the team. A contact with one of these tags gets no AI reply and no automatic message, starts no flow and gets no funnel card. The conversation stays in the inbox for the team to answer.",
+      "aiNeverAria": "AI never replies to contacts tagged {name}",
+      "aiNeverOn": "{name}: the AI no longer replies to contacts with this tag",
+      "aiNeverOff": "{name}: the AI may reply to contacts with this tag again",
+      "aiNeverFailed": "Could not save. Try again.",
       "fieldsTitle": "Custom fields",
       "fieldsDesc": "Extra contact fields (e.g. ZIP code, lead source). They appear on every contact and in the “Update Contact Field” automation action.",
       "adminRole": "Admin",
@@ -2963,5 +2974,33 @@
       "action": "Connect a source",
       "ask": "Sources are connected by the owner or an admin of the CRM."
     }
+  },
+  "AlertWhatsapp": {
+    "title": "WhatsApp for notices",
+    "hintSelf": "The CRM's WhatsApp sends notices about customers waiting for a reply to this number. If you answer a notice, the AI doesn't reply.",
+    "hintOther": "The CRM's WhatsApp sends this person's notices to this number. Their answer to a notice gets no AI reply.",
+    "placeholder": "+55 (11) 99999-1234",
+    "save": "Save",
+    "remove": "Remove the number",
+    "saved": "Number saved. Now tap “Send test”.",
+    "removed": "Number removed.",
+    "saveFailed": "Couldn't save the number.",
+    "invalid": "Include the area code, e.g. (11) 99999-1234.",
+    "tested": "Tested on {date}",
+    "untested": "Not tested yet. Only a tested number gets notices.",
+    "test": "Send test",
+    "testSent": "Test sent. Check WhatsApp.",
+    "testFailed": "Couldn't send the test.",
+    "loading": "Loading WhatsApp for notices…",
+    "loadFailed": "Couldn't load WhatsApp for notices.",
+    "unavailable": "WhatsApp notices aren't enabled on this system yet.",
+    "notConnected": "Connect the CRM's WhatsApp in Settings › WhatsApp to send notices.",
+    "viaText": "Notices go out from the CRM's WhatsApp as a text message.",
+    "templateApproved": "Notices go out from the CRM's WhatsApp through the template Meta approved. Each notice counts as a Utility message in Costs.",
+    "templatePending": "Meta is reviewing the notice template. Until then, no notice goes out on WhatsApp.",
+    "templateMissing": "On the first test, the CRM creates the notice template and sends it to Meta for approval.",
+    "templateRejected": "Meta rejected the notice template ({reason}). No notice goes out on WhatsApp.",
+    "templatePaused": "Meta paused the notice template. No notice goes out on WhatsApp.",
+    "templateMarketing": "Meta classified the template as Marketing, which costs more per message. Notices still go out."
   }
 }

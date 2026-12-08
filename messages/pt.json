@@ -357,6 +357,8 @@
       "addNotePlaceholder": "Adicionar uma nota..."
     },
     "aiBanner": {
+      "blockedTitle": "A IA não responde este contato",
+      "blockedDetail": "Etiqueta “{tag}”, marcada como “IA nunca responde”. A equipe responde por aqui normalmente.",
       "pausedTitle": "O assistente de IA está pausado aqui",
       "activeText": "O assistente de IA está respondendo automaticamente",
       "takeOver": "Assumir",
@@ -1625,7 +1627,10 @@
       "removeDialogDesc": "Remover <bold>{name}</bold> da conta? A pessoa será desconectada desta conta e receberá uma nova conta pessoal no próximo acesso. O login dela não é excluído.",
       "cancel": "Cancelar",
       "removing": "Removendo...",
-      "removeBtn": "Remover membro"
+      "removeBtn": "Remover membro",
+      "alertWhatsapp": "WhatsApp para avisos",
+      "alertWhatsappOf": "WhatsApp para avisos de {name}",
+      "alertWhatsappDesc": "Para onde o WhatsApp do CRM manda os avisos desta pessoa. Só número testado recebe aviso."
     },
     "invite": {
       "inviteCreated": "Convite criado",
@@ -1660,6 +1665,12 @@
       "description": "Duas maneiras de organizar contatos: etiquetas coloridas para agrupamento rápido e campos personalizados para dados estruturados.",
       "tagsTitle": "Etiquetas",
       "tagsDesc": "Rótulos coloridos para agrupar e filtrar contatos.",
+      "aiNeverTitle": "IA nunca responde",
+      "aiNeverDesc": "Para quem não é cliente: fornecedor, funcionário, a equipe. Um contato com uma destas etiquetas não recebe resposta da IA nem mensagem automática, não entra em fluxo e não vira card no funil. A conversa continua no inbox para a equipe responder.",
+      "aiNeverAria": "IA nunca responde quem tem a etiqueta {name}",
+      "aiNeverOn": "{name}: a IA não responde mais quem tem esta etiqueta",
+      "aiNeverOff": "{name}: a IA volta a responder quem tem esta etiqueta",
+      "aiNeverFailed": "Não foi possível salvar. Tente de novo.",
       "fieldsTitle": "Campos personalizados",
       "fieldsDesc": "Campos extras de contato (ex.: CEP, origem do lead). Eles aparecem em todos os contatos e na ação de automação “Atualizar campo do contato”.",
       "adminRole": "Administrador",
@@ -2963,5 +2974,33 @@
       "action": "Conectar uma origem",
       "ask": "Quem conecta as origens é o proprietário ou um administrador do CRM."
     }
+  },
+  "AlertWhatsapp": {
+    "title": "WhatsApp para avisos",
+    "hintSelf": "O WhatsApp do CRM manda para este número os avisos de cliente sem resposta. Se você responder um aviso, a IA não responde de volta.",
+    "hintOther": "O WhatsApp do CRM manda para este número os avisos desta pessoa. A resposta dela a um aviso não recebe resposta da IA.",
+    "placeholder": "(11) 99999-1234",
+    "save": "Salvar",
+    "remove": "Tirar o número",
+    "saved": "Número salvo. Agora toque em “Enviar teste”.",
+    "removed": "Número removido.",
+    "saveFailed": "Não consegui salvar o número.",
+    "invalid": "Escreva com DDD, por exemplo (11) 99999-1234.",
+    "tested": "Testado em {date}",
+    "untested": "Ainda não testado. Só número testado recebe aviso.",
+    "test": "Enviar teste",
+    "testSent": "Teste enviado. Confira no WhatsApp.",
+    "testFailed": "Não consegui mandar o teste.",
+    "loading": "Carregando o WhatsApp para avisos…",
+    "loadFailed": "Não consegui carregar o WhatsApp para avisos.",
+    "unavailable": "Os avisos pelo WhatsApp ainda não estão ligados neste sistema.",
+    "notConnected": "Conecte o WhatsApp do CRM em Configurações › WhatsApp para mandar avisos.",
+    "viaText": "Os avisos saem do WhatsApp do CRM, como mensagem de texto.",
+    "templateApproved": "Os avisos saem do WhatsApp do CRM pelo modelo aprovado pela Meta. Cada aviso conta como uma mensagem de Utilidade em Custos.",
+    "templatePending": "A Meta está aprovando o modelo do aviso. Até lá, nenhum aviso sai pelo WhatsApp.",
+    "templateMissing": "No primeiro teste, o CRM cria o modelo do aviso e manda para a Meta aprovar.",
+    "templateRejected": "A Meta recusou o modelo do aviso ({reason}). Nenhum aviso sai pelo WhatsApp.",
+    "templatePaused": "A Meta pausou o modelo do aviso. Nenhum aviso sai pelo WhatsApp.",
+    "templateMarketing": "A Meta classificou o modelo como Marketing, que custa mais por mensagem. Os avisos continuam saindo."
   }
 }

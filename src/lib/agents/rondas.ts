@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveWhatsAppProvider } from '@/lib/channels/whatsapp-route'
 import { contactOptedOut } from '@/lib/contacts/opt-out'
+import { contactAiBlocked } from '@/lib/contacts/ai-block'
 
 import { proactiveLimitReached } from './limites'
 import { findCandidates, type Candidate } from './rondas-checks'
@@ -32,7 +33,7 @@ export interface RondasSummary {
 }
 
 /** Why a case was left alone, counted per round run. */
-type SkipReason = 'opt_out' | 'ocupado' | 'limite' | 'nunca_conversou' | 'repetido'
+type SkipReason = 'opt_out' | 'etiqueta' | 'ocupado' | 'limite' | 'nunca_conversou' | 'repetido'
 
 async function hasInbound(db: SupabaseClient, accountId: string, contactId: string): Promise<boolean> {
   const { data: convs } = await db
@@ -57,6 +58,8 @@ async function skipReason(
 ): Promise<SkipReason | null> {
   const { accountId, agentId, c, now } = args
   if (await contactOptedOut(db, accountId, c.contactId)) return 'opt_out'
+  // A tag marked "IA nunca responde" (097).
+  if (await contactAiBlocked(db, accountId, c.contactId)) return 'etiqueta'
   // Already on this agent's desk.
   const { data: open } = await db
     .from('agent_tasks')

@@ -15,6 +15,58 @@ Documento de planejamento. Escrito em 08/12/2026 a partir do `main` do CRM
   migration 096, o selo "Sem resposta há X" e o filtro "Sem resposta" no
   inbox. Fora do ar: a 096 ainda não foi aplicada em produção e não houve
   merge.
+- 08/12/2026: **Fase 2 pronta** no ramo `feat/ia-nunca-responde` (em cima
+  da Fase 1), com a migration 097. Em Configurações > Etiquetas cada
+  etiqueta ganhou a chave "IA nunca responde". O contato com uma etiqueta
+  assim não recebe resposta da IA (resposta automática, agentes, rondas),
+  não dispara automação nem fluxo (uma sequência que uma pessoa inicia
+  continua valendo) e não ganha card no funil na primeira mensagem. Na
+  conversa aparece o aviso "A IA não responde este contato". Fora do ar:
+  a 097 ainda não foi aplicada em produção e não houve merge.
+- 08/12/2026: **Fase 3 pronta** no ramo `feat/whatsapp-avisos-equipe` (em
+  cima da Fase 2), com a migration 098. Cada pessoa tem o campo "WhatsApp
+  para avisos" em Configurações › Avisos, e o admin edita o de qualquer
+  pessoa em Membros da equipe. O botão "Enviar teste" manda um aviso de
+  teste pelo WhatsApp do próprio CRM e marca o número como testado. Na API
+  oficial, o primeiro teste cria o modelo `aviso_cliente_sem_resposta` e
+  manda para a Meta aprovar. O contato do número ganha a etiqueta "Equipe"
+  (IA nunca responde). Todo envio fica em `team_alerts`, com no máximo 1
+  aviso por número a cada 10 min e 20 por hora por CRM. Mudança em
+  relação ao §5.3: o número fica numa tabela por pessoa e por CRM
+  (`member_alert_whatsapp`), e não em `profiles`, porque o teste sai do
+  WhatsApp de cada CRM e o número só deve ser visto pela pessoa e pelos
+  admins. Fora do ar: a 098 ainda não foi aplicada em produção e não
+  houve merge.
+- 08/12/2026: **Fase 4 pronta** no ramo `feat/aviso-sem-resposta` (em cima
+  da Fase 3), com a migration 099. Em Configurações › Atendimento entrou
+  "Avisar quando o cliente ficar sem resposta": um ou dois níveis (5 min a
+  24 h), quem recebe (quem atende, gestores, gestor da agência, pessoas
+  escolhidas ou um número digitado), quais conversas (com ou sem
+  responsável, setores, etiquetas para ignorar), contar só no horário de
+  atendimento e mostrar o trecho da última mensagem. O botão "Enviar um
+  aviso de teste" manda um exemplo para o seu WhatsApp. O agendador grava
+  uma marca por conversa, espera, nível e pessoa em `wait_alerts` (não
+  avisa duas vezes), toca o sino (`cliente_esperando`) e junta num só
+  WhatsApp as conversas de cada número (até 5, "e mais N"). O link de
+  várias conversas abre o inbox no filtro "Sem resposta". Dois ajustes em
+  relação ao plano: (1) o aviso vale só para quem começou a esperar
+  **depois** de ligar, para não tocar o sino de cada conversa antiga de
+  uma vez; (2) a lista do agendador se chama `wait_alert_candidates`, e
+  as mensagens que esperam o intervalo de 10 min ficam em
+  `wait_alert_pending`. Fora do ar: a 099 ainda não foi aplicada em
+  produção e não houve merge.
+- 08/12/2026: **Fase 5 pronta** no ramo `feat/prazo-setor-whatsapp` (em
+  cima da Fase 4), com a migration 100. O prazo do setor passou a contar
+  a mesma espera da Fase 1: vale a mensagem do cliente que ninguém
+  respondeu, e não só a passagem da IA. Conta desde a espera ou desde que
+  a conversa chegou para a pessoa, o que vier depois, e uma espera nova
+  pode avisar de novo. Contato "IA nunca responde" não conta. Quando o
+  prazo estoura com "avisar", além do sino, vai um WhatsApp para as
+  mesmas pessoas (quem atende, dono e admins) que têm o número testado:
+  "passou do prazo do setor", pelo mesmo envio da Fase 4, junto com os
+  outros avisos do mesmo número, mesmo com o aviso de sem resposta
+  desligado. CRM suspenso fica só com o sino. Fora do ar: a 100 ainda não
+  foi aplicada em produção e não houve merge.
 
 ---
 

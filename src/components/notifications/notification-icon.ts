@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   CalendarDays,
   Clock,
+  Hourglass,
   ListTodo,
   Radar,
   ShieldCheck,
@@ -35,6 +36,7 @@ export const NOTIFICATION_ICON: Record<Notification["type"], LucideIcon> = {
   custos: Wallet,
   snooze_ended: Clock,
   mention: AtSign,
+  cliente_esperando: Hourglass,
 };
 
 export function notificationIcon(type: Notification["type"]): LucideIcon {
