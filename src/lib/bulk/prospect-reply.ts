@@ -15,7 +15,8 @@ import { normalizeLead } from '@/lib/leads/parse'
 //
 //   - "SAIR" (and the usual ways of saying it): the contact is marked
 //     as not wanting automatic messages (066), which also puts the
-//     number on the block list (073). Nothing else.
+//     number on the block list (073), and the SAIR does not leave the
+//     conversation waiting for an answer (096). Nothing else.
 //   - anything else: the reply is recorded (the campaign's report and
 //     its brake read it), the contact gets the "respondeu" tag, the card
 //     opens in the funnel — the extractor leaves it out until now — and
@@ -70,6 +71,8 @@ export async function handleProspectReply(
   account: { id: string; ownerUserId: string },
   contactId: string,
   text: string | null,
+  /** Where the reply arrived. */
+  conversationId: string | null = null,
 ): Promise<ProspectReplyOutcome> {
   try {
     const { data: rows, error } = await admin
@@ -120,6 +123,16 @@ export async function handleProspectReply(
         .eq('contact_id', contactId)
         .eq('status', 'scheduled')
         .not('bulk_send_id', 'is', null)
+      // Nobody owes this contact an answer: no "Sem resposta" in the
+      // inbox, no notice telling the team to write back to someone who
+      // asked not to be written to (096, 099).
+      if (conversationId) {
+        await admin
+          .from('conversations')
+          .update({ awaiting_reply_since: null })
+          .eq('id', conversationId)
+          .eq('account_id', account.id)
+      }
       return 'opted_out'
     }
 

@@ -30,7 +30,7 @@ Ela monta listas de **empresas** para prospectar, a partir de duas fontes, e lev
 6. **Quando o lead responde:**
    - o cartão abre no funil e ele ganha a etiqueta `respondeu`;
    - o evento "lead recebido" dispara com a origem do Extrator. Uma automação com o filtro de origem "Extrator · CNPJ" pode passar a conversa para o Agent SDR.
-   - Quem responde **SAIR** (ou "pare", "não quero", "me tira da lista") é marcado como "pediu para não receber" na hora e entra na lista de bloqueio do CRM.
+   - Quem responde **SAIR** (ou "pare", "não quero", "me tira da lista") é marcado como "pediu para não receber" na hora e entra na lista de bloqueio do CRM. A conversa não fica em "Sem resposta" nem gera o aviso de cliente esperando, porque ninguém precisa responder.
 
 **Primeira vez:** um administrador do CRM lê e aceita o termo de uso da ferramenta, uma vez por CRM.
 

@@ -249,7 +249,7 @@ export async function ingestUazapiInbound(
 
   // A reply to a prospecting send: SAIR, the card in the funnel, "lead
   // recebido" (lib/bulk/prospect-reply.ts). Never throws.
-  if (!msg.fromMe) await handleProspectReply(admin, account, contactId, msg.text)
+  if (!msg.fromMe) await handleProspectReply(admin, account, contactId, msg.text, conversationId)
 
   // A customer message counts as unread, like on the Meta path.
   let unread: number | undefined
