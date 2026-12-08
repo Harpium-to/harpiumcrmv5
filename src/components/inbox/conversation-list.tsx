@@ -15,6 +15,7 @@ import { initials as initialsOf, useMembers, useTeams } from "@/hooks/use-atendi
 import { useNow } from "@/hooks/use-now";
 import {
   formatWait,
+  noReplyInfo,
   waitInfo,
   waitingFirst,
   type WaitInfo,
@@ -104,6 +105,7 @@ type InboxFilter =
   | "all"
   | "unread"
   | "waiting"
+  | "noreply"
   | "mine"
   | "unassigned"
   | "myteams"
@@ -172,6 +174,7 @@ export function ConversationList({
     { label: t("filterUnassigned"), value: "unassigned" },
     ...(myTeamIds.length > 0 ? [{ label: t("filterMyTeams"), value: "myteams" as const }] : []),
     { label: t("filterWaiting"), value: "waiting" },
+    { label: t("filterNoReply"), value: "noreply" },
     { label: t("filterUnread"), value: "unread" },
     ...(statesAvailable ? [{ label: t("filterSnoozed"), value: "snoozed" as const }] : []),
     { label: t("filterOpen"), value: "open" },
@@ -365,6 +368,8 @@ export function ConversationList({
           return true;
         case "waiting":
           return !!c.needs_human_since;
+        case "noreply":
+          return noReplyInfo(c, now).waiting;
         case "mine":
           return !!userId && c.assigned_agent_id === userId && c.status !== "closed";
         case "unassigned":
@@ -380,14 +385,14 @@ export function ConversationList({
           return c.status === f;
       }
     },
-    [userId, myTeamIds, states],
+    [userId, myTeamIds, states, now],
   );
 
   // How many each filter holds, for the counters next to them.
   const filterCounts = useMemo(() => {
     const counts: Partial<Record<InboxFilter, number>> = {};
     const nowDate = new Date(now);
-    for (const opt of ["mine", "unassigned", "myteams", "waiting"] as InboxFilter[]) {
+    for (const opt of ["mine", "unassigned", "myteams", "waiting", "noreply"] as InboxFilter[]) {
       counts[opt] = conversations.filter(
         (c) => matchesFilter(c, opt) && !isSnoozed(states.get(c.id), nowDate),
       ).length;
@@ -824,6 +829,7 @@ export function ConversationList({
                 onSelect={handleSelect}
                 t={t}
                 wait={waitInfo(conv.needs_human_since, now)}
+                noReply={noReplyInfo(conv, now)}
                 currentUserId={user?.id ?? null}
                 ownerName={
                   conv.assigned_agent_id ? memberName.get(conv.assigned_agent_id) ?? null : null
@@ -857,6 +863,8 @@ interface ConversationItemProps {
   onSelect: (conversation: Conversation) => void;
   t: ReturnType<typeof useTranslations>;
   wait: WaitInfo;
+  /** The customer wrote and nobody answered yet (096); drawn when `wait` isn't. */
+  noReply?: WaitInfo;
   currentUserId: string | null;
   /** Who has it, for the initials chip. */
   ownerName?: string | null;
@@ -877,6 +885,7 @@ export function ConversationItem({
   onSelect,
   t,
   wait,
+  noReply,
   currentUserId,
   ownerName,
   team,
@@ -1045,6 +1054,21 @@ export function ConversationItem({
             </span>
           </span>
         )}
+        {!waitLabel && noReply?.waiting ? (
+          <span
+            className={cn(
+              "mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+              noReply.late
+                ? "bg-amber-400/20 text-amber-800 dark:text-amber-300"
+                : "bg-muted text-muted-foreground",
+            )}
+          >
+            <Clock className="h-3 w-3 shrink-0" />
+            <span className="truncate">
+              {t("noReplyChip", { wait: formatWait(noReply.minutes) })}
+            </span>
+          </span>
+        ) : null}
         {snoozedUntil && now !== undefined ? (
           <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
             <Clock className="h-3 w-3 shrink-0" />

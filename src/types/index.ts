@@ -404,6 +404,12 @@ export interface Conversation {
    * triggers; null/absent means nobody is waiting.
    */
   needs_human_since?: string | null;
+  /**
+   * The first customer message nobody (a person or the AI) has answered
+   * yet (migration 096). Automations and flows don't count as an answer.
+   * Kept by database triggers; null/absent means the last word is ours.
+   */
+  awaiting_reply_since?: string | null;
   /** The setor it is in (077): its queue when nobody owns it. */
   team_id?: string | null;
   /** When the current owner got it (076). */

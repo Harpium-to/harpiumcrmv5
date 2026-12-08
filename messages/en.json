@@ -184,6 +184,8 @@
       "noMessagesYet": "No messages yet",
       "unknown": "Unknown",
       "filterWaiting": "Waiting for a person",
+      "filterNoReply": "No reply",
+      "noReplyChip": "No reply for {wait}",
       "waitingStrip": "{count, plural, one {# conversation waiting for a person} other {# conversations waiting for a person}}",
       "waitingLate": "{count, plural, one {# late} other {# late}}",
       "waitingShow": "Show",
