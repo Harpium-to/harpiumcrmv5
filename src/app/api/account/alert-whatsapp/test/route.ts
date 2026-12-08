@@ -1,8 +1,10 @@
 // ============================================================
 // POST /api/account/alert-whatsapp/test — "Enviar teste" (098).
 //
-// { user_id? } — yourself, or an admin for someone in the team.
-// Sends a test notice from the CRM's own WhatsApp to the saved number.
+// { user_id?, sample? } — yourself, or an admin for someone in the team.
+// Sends a test notice from the CRM's own WhatsApp to the saved number;
+// with `sample` (the "sem resposta" screen, 099) it is a made-up
+// "cliente sem resposta" notice, as the real ones look.
 // When it goes out the number counts as tested: only tested numbers
 // get notices (Fase 4).
 //
@@ -20,6 +22,7 @@ import {
 } from '@/lib/atendimento/aviso-equipe'
 import { ensureAlertTemplate, siteUrl, type AlertTemplateState } from '@/lib/atendimento/aviso-modelo'
 import { ensureTeamContact } from '@/lib/atendimento/contato-equipe'
+import { sampleWaitNotice } from '@/lib/atendimento/regra-espera'
 import { MISSING_098 } from '@/lib/atendimento/telefone-aviso'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
 import { isMissingTable } from '@/lib/auth/account-context'
@@ -34,7 +37,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Este CRM está suspenso.' }, { status: 403 })
     }
 
-    let body: { user_id?: unknown } = {}
+    let body: { user_id?: unknown; sample?: unknown } = {}
     try {
       body = ((await request.json()) ?? {}) as typeof body
     } catch {
@@ -104,7 +107,10 @@ export async function POST(request: Request) {
       )
     }
 
-    const content = testAlertContent({ crmName, personName, site })
+    const content =
+      body.sample === true
+        ? sampleWaitNotice({ crmName, site, personName })
+        : testAlertContent({ crmName, personName, site })
     const result = await sendTeamAlert(admin, {
       accountId: ctx.accountId,
       phone,

@@ -181,14 +181,14 @@ describe('096 — since when the customer waits for an answer', () => {
 })
 
 describe('096 — backfill of what was already waiting', () => {
-  // Production gets 096 after everything else: build it that way.
+  // Production gets 096 on top of 001–095 (097+ build on it): build it that way.
   let db: PGlite
   let waiting: string, answered: string, onlyAutomation: string, closed: string, old: string
   const firstUnanswered = iso(200)
   beforeAll(async () => {
     db = await createDb()
     for (const f of migrationFiles()) {
-      if (f !== M096) await applyMigration(db, f)
+      if (f < M096) await applyMigration(db, f)
     }
     const owner = '00000000-0000-4000-8000-0000000009a1'
     await signUp(db, owner, 'Bia')
