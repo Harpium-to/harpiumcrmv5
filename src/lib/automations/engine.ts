@@ -26,6 +26,7 @@ import { engineSendText, engineSendTemplate, engineSendInteractive } from './met
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { contactOptedOut } from '@/lib/contacts/opt-out'
+import { contactAiBlocked } from '@/lib/contacts/ai-block'
 import { enqueueTask } from '@/lib/agents/tasks'
 import { handoffInput, leadMatchesTrigger, type LeadEventContext } from '@/lib/leads/trigger'
 import { contactVariables, loadContactProfile } from '@/lib/contacts/profile'
@@ -125,6 +126,9 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
         console.warn('[automations] contact not in account, refusing dispatch', input.contactId)
         return
       }
+      // A tag marked "IA nunca responde" (097): nothing automatic for
+      // this contact (a supplier, an employee, the manager).
+      if (await contactAiBlocked(db, input.accountId, input.contactId)) return
     }
 
     const { data: automations, error } = await db
@@ -181,6 +185,16 @@ export async function startAutomationRun(
   automation: Automation,
   input: DispatchInput,
 ): Promise<string | null> {
+  // The scheduler's look-back triggers come this way too: those are
+  // automatic, and a tag marked "IA nunca responde" (097) stops them.
+  // A sequence a person started by hand still runs.
+  if (
+    automation.trigger_type !== 'manual' &&
+    input.contactId &&
+    (await contactAiBlocked(supabaseAdmin(), automation.account_id, input.contactId))
+  ) {
+    return null
+  }
   return executeAutomation(automation, input)
 }
 
@@ -232,6 +246,17 @@ export async function resumePendingExecution(pending: {
   ) {
     await markPending(pending.id, 'done')
     await finalizeLog(pending.log_id, 'partial', 'Parada: o contato pediu para não receber.')
+    return
+  }
+  // …or got a tag marked "IA nunca responde" (097), unless a person
+  // started this sequence by hand.
+  if (
+    pending.contact_id &&
+    (automation as Automation).trigger_type !== 'manual' &&
+    (await contactAiBlocked(db, (automation as Automation).account_id, pending.contact_id))
+  ) {
+    await markPending(pending.id, 'done')
+    await finalizeLog(pending.log_id, 'partial', 'Parada: o contato tem uma etiqueta "IA nunca responde".')
     return
   }
 

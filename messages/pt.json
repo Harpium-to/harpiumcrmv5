@@ -357,6 +357,8 @@
       "addNotePlaceholder": "Adicionar uma nota..."
     },
     "aiBanner": {
+      "blockedTitle": "A IA não responde este contato",
+      "blockedDetail": "Etiqueta “{tag}”, marcada como “IA nunca responde”. A equipe responde por aqui normalmente.",
       "pausedTitle": "O assistente de IA está pausado aqui",
       "activeText": "O assistente de IA está respondendo automaticamente",
       "takeOver": "Assumir",
@@ -1660,6 +1662,12 @@
       "description": "Duas maneiras de organizar contatos: etiquetas coloridas para agrupamento rápido e campos personalizados para dados estruturados.",
       "tagsTitle": "Etiquetas",
       "tagsDesc": "Rótulos coloridos para agrupar e filtrar contatos.",
+      "aiNeverTitle": "IA nunca responde",
+      "aiNeverDesc": "Para quem não é cliente: fornecedor, funcionário, a equipe. Um contato com uma destas etiquetas não recebe resposta da IA nem mensagem automática, não entra em fluxo e não vira card no funil. A conversa continua no inbox para a equipe responder.",
+      "aiNeverAria": "IA nunca responde quem tem a etiqueta {name}",
+      "aiNeverOn": "{name}: a IA não responde mais quem tem esta etiqueta",
+      "aiNeverOff": "{name}: a IA volta a responder quem tem esta etiqueta",
+      "aiNeverFailed": "Não foi possível salvar. Tente de novo.",
       "fieldsTitle": "Campos personalizados",
       "fieldsDesc": "Campos extras de contato (ex.: CEP, origem do lead). Eles aparecem em todos os contatos e na ação de automação “Atualizar campo do contato”.",
       "adminRole": "Administrador",

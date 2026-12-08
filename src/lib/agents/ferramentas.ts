@@ -4,6 +4,7 @@ import type { JsonSchema, ToolSpec } from '@/lib/ai/tool-chat'
 import { channelOf, sendChannelText } from '@/lib/channels/send-text'
 import { resolveWhatsAppProvider } from '@/lib/channels/whatsapp-route'
 import { contactOptedOut } from '@/lib/contacts/opt-out'
+import { AI_BLOCKED_MESSAGE, contactAiBlocked } from '@/lib/contacts/ai-block'
 import { loadContactProfile, renderContactProfile } from '@/lib/contacts/profile'
 import { transferirConversa } from '@/lib/atendimento/transferir'
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation'
@@ -342,6 +343,9 @@ async function sendBlocker(ctx: AgentToolCtx, text: string): Promise<string | nu
   const contactId = requireContact(ctx)
   if (await contactOptedOut(ctx.db, ctx.accountId, contactId)) {
     return 'O cliente pediu para não receber mensagens automáticas. Não escreva; se for preciso, chame uma pessoa.'
+  }
+  if (await contactAiBlocked(ctx.db, ctx.accountId, contactId)) {
+    return `${AI_BLOCKED_MESSAGE} Não escreva; se for preciso, chame uma pessoa.`
   }
   const conversationId = await currentConversationId(ctx)
   if (conversationId) {

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { contactAiBlocked } from '@/lib/contacts/ai-block'
 import { DEFAULT_PIPELINE_NAME, DEFAULT_PIPELINE_STAGES } from './default-pipeline'
 
 // ============================================================
@@ -52,6 +53,8 @@ export type FirstContactDealOutcome =
   | 'has_open_deal'
   | 'no_stage'
   | 'contact_not_found'
+  /** A tag marked "IA nunca responde" (097): a supplier, an employee. */
+  | 'contact_ai_blocked'
   | 'error'
 
 export async function openFirstContactDeal(
@@ -69,6 +72,9 @@ export async function openFirstContactDeal(
       .maybeSingle()
     if (contactErr) throw contactErr
     if (!contact) return 'contact_not_found'
+
+    // A supplier, an employee, the manager: not a sale (097).
+    if (await contactAiBlocked(admin, input.accountId, input.contactId)) return 'contact_ai_blocked'
 
     // Someone may already have put this person in the funnel (by hand,
     // through the API, from a lead form). One open card per contact.

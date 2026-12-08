@@ -357,6 +357,8 @@
       "addNotePlaceholder": "Add a note..."
     },
     "aiBanner": {
+      "blockedTitle": "The AI does not reply to this contact",
+      "blockedDetail": "Tag “{tag}” is marked “AI never replies”. The team answers here as usual.",
       "pausedTitle": "AI assistant is paused here",
       "activeText": "AI assistant is replying automatically",
       "takeOver": "Take over",
@@ -1660,6 +1662,12 @@
       "description": "Two ways to organize contacts: colour-coded tags for quick grouping, and custom fields for structured data.",
       "tagsTitle": "Tags",
       "tagsDesc": "Colour-coded labels for grouping and filtering contacts.",
+      "aiNeverTitle": "AI never replies",
+      "aiNeverDesc": "For people who are not customers: suppliers, employees, the team. A contact with one of these tags gets no AI reply and no automatic message, starts no flow and gets no funnel card. The conversation stays in the inbox for the team to answer.",
+      "aiNeverAria": "AI never replies to contacts tagged {name}",
+      "aiNeverOn": "{name}: the AI no longer replies to contacts with this tag",
+      "aiNeverOff": "{name}: the AI may reply to contacts with this tag again",
+      "aiNeverFailed": "Could not save. Try again.",
       "fieldsTitle": "Custom fields",
       "fieldsDesc": "Extra contact fields (e.g. ZIP code, lead source). They appear on every contact and in the “Update Contact Field” automation action.",
       "adminRole": "Admin",

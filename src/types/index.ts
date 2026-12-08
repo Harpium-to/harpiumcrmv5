@@ -134,6 +134,11 @@ export interface Tag {
   name: string;
   color: string;
   created_at: string;
+  /**
+   * "IA nunca responde" (migration 097): a contact with this tag gets no
+   * AI reply, no automation, no flow and no funnel card. Absent before 097.
+   */
+  ai_never_reply?: boolean;
 }
 
 export interface ContactTag {

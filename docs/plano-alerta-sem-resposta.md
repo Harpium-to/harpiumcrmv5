@@ -15,6 +15,14 @@ Documento de planejamento. Escrito em 08/12/2026 a partir do `main` do CRM
   migration 096, o selo "Sem resposta há X" e o filtro "Sem resposta" no
   inbox. Fora do ar: a 096 ainda não foi aplicada em produção e não houve
   merge.
+- 08/12/2026: **Fase 2 pronta** no ramo `feat/ia-nunca-responde` (em cima
+  da Fase 1), com a migration 097. Em Configurações > Etiquetas cada
+  etiqueta ganhou a chave "IA nunca responde". O contato com uma etiqueta
+  assim não recebe resposta da IA (resposta automática, agentes, rondas),
+  não dispara automação nem fluxo (uma sequência que uma pessoa inicia
+  continua valendo) e não ganha card no funil na primeira mensagem. Na
+  conversa aparece o aviso "A IA não responde este contato". Fora do ar:
+  a 097 ainda não foi aplicada em produção e não houve merge.
 
 ---
 
