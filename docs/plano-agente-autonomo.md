@@ -111,6 +111,14 @@ Sem servidor novo (usa a UAZAPI que já temos). Média. Migration **102** (peque
   - ritmo baixo: só contatos que escreveram, uma vez por semana cada, nunca uma varredura. É o que a comunidade recomenda para o número não ser restringido.
 - **O que continua com letra:** quem esconde a foto ("Ninguém", ou "Meus contatos" sem ter o número salvo). Nem o próprio WhatsApp mostra essas.
 - **Risco, para você decidir (decisão 2):** conectar um aparelho não oficial ao número da API oficial é permitido pela Meta para aparelhos comuns, mas a Meta não fala de ferramentas como a UAZAPI. Se o WhatsApp restringir o número por isso, a restrição pega o número todo, inclusive a API oficial. O modo "só fotos" reduz muito o risco (nenhuma mensagem sai, poucas consultas), mas não zera.
+- **Como ficou (construído, 2b e 2c):**
+  - migration **102**: tabela `foto_leitores` (um leitor por CRM e um número da agência), `foto_agencia_reservar` (limite diário do número da agência, padrão 300, `FOTOS_AGENCIA_LIMITE_DIA`) e `contatos_para_foto` (quem escreveu e não foi consultado na semana);
+  - Configurações › WhatsApp, com a API oficial em coexistência: cartão "Fotos dos contatos", com QR code ou **código de 8 dígitos**. O mesmo passo aparece no link `/conectar-whatsapp` logo depois de conectar, e o link ainda abre só esse passo por 24 h;
+  - o webhook do leitor só recebe eventos de conexão; uma mensagem que chegue é descartada;
+  - a foto também é buscada quando chega mensagem pela API oficial (uma leitura quando não está na hora);
+  - Agência › Plataforma (super admin): "Número de consulta de fotos" — conectar o chip reserva, **testar com 30 contatos** (só a contagem é guardada; quando algum CRM tem UAZAPI, ele serve de referência) e ligar como último recurso. Começa desligado;
+  - rotina noturna (1h–6h de São Paulo) dentro do cron das automações: até 4 CRMs por rodada, 5 contatos cada;
+  - os leitores novos vão para a UAZAPI da Harpium; com `FOTOS_SERVIDOR=conecta`, vão para o Harpium Conecta (Fase 6).
 
 ### Fase 3 — Conversa limpa e animações fluidas
 

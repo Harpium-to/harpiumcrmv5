@@ -3006,5 +3006,49 @@
     "templateRejected": "A Meta recusou o modelo do aviso ({reason}). Nenhum aviso sai pelo WhatsApp.",
     "templatePaused": "A Meta pausou o modelo do aviso. Nenhum aviso sai pelo WhatsApp.",
     "templateMarketing": "A Meta classificou o modelo como Marketing, que custa mais por mensagem. Os avisos continuam saindo."
+  },
+  "Fotos": {
+    "leitor": {
+      "title": "Fotos dos contatos",
+      "description": "Mostra no CRM a foto de perfil do WhatsApp de cada cliente.",
+      "on": "Ligado",
+      "how1": "Conecta como um aparelho do WhatsApp Business (Aparelhos conectados), só para ler as fotos.",
+      "how2": "Nunca envia mensagem e não traz conversas: elas continuam chegando pela API oficial.",
+      "how3": "Quem esconde a foto no WhatsApp continua com a letra.",
+      "qr": "Mostrar QR code",
+      "code": "Usar código de 8 dígitos",
+      "phoneLabel": "Número do WhatsApp com DDD",
+      "phonePlaceholder": "Número com DDD, ex.: 11 91234-5678",
+      "phoneInvalid": "Digite o número com o código do país e o DDD (ex.: 55 11 91234-5678).",
+      "codeGo": "Gerar código",
+      "qrSteps": "No celular: WhatsApp Business › Configurações › Aparelhos conectados › Conectar aparelho, e aponte a câmera para o código.",
+      "codeSteps": "No celular: WhatsApp Business › Configurações › Aparelhos conectados › Conectar aparelho › Conectar com número de telefone, e digite este código.",
+      "cancel": "Cancelar",
+      "connectedToast": "Fotos ligadas. Elas aparecem aos poucos, conforme os clientes escrevem.",
+      "timeout": "O código expirou. Tente de novo.",
+      "failed": "Não deu certo: {message}",
+      "disconnect": "Desligar",
+      "disconnectConfirm": "Desligar as fotos dos contatos? As fotos que já estão no CRM continuam.",
+      "disconnected": "Fotos desligadas.",
+      "unavailable": "Ainda não está disponível neste sistema.",
+      "notEligible": "Disponível para o número que continua no WhatsApp Business do celular.",
+      "adminOnly": "Só administradores ligam as fotos."
+    },
+    "agencia": {
+      "title": "Número de consulta de fotos",
+      "description": "Último recurso para os CRMs na API oficial sem o app no celular. Use um chip reserva da Harpium.",
+      "testTitle": "Teste com 30 contatos",
+      "testHint": "Pergunta a foto de 30 contatos reais e conta as respostas. Nada é salvo além da contagem.",
+      "testRun": "Testar agora",
+      "testRunning": "Testando…",
+      "testNever": "Ainda não testado.",
+      "testResult": "{comFoto} de {total} com foto · {semFoto} sem foto · {erros} erros",
+      "testReference": "Das {referencia} fotos que o próprio número do CRM vê, o número da agência viu {acertos}.",
+      "testWhen": "Último teste: {when}",
+      "use": "Usar como último recurso",
+      "useHint": "Até {limite} fotos por dia, só de contatos que escreveram, cada um no máximo uma vez por semana.",
+      "useOn": "Número da agência ligado como último recurso.",
+      "useOff": "Número da agência desligado."
+    }
   }
 }

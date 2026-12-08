@@ -23,6 +23,7 @@ import {
   isCoexistenceWebhookField,
   type CoexConfig,
 } from '@/lib/whatsapp/coexistence-webhook'
+import { refreshAvatarAfterInbound } from '@/lib/contacts/avatar'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -945,6 +946,11 @@ async function processMessage(
     text: transcribed ? inboundText : contentText,
     ...(transcribed ? { transcribed: true } : {}),
   })
+
+  // Last, so it never holds up a reply: the person's WhatsApp picture,
+  // through the CRM's "só fotos" reader or the agency number (102), at
+  // most once a week per contact. One read when it is not due.
+  await refreshAvatarAfterInbound(supabaseAdmin(), accountId, contactRecord.id)
 }
 
 async function parseMessageContent(

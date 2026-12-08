@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { CircleAlert } from "lucide-react";
 
 import { supabaseAdmin } from "@/lib/whatsapp/admin-client";
-import { findUsableConnectLink } from "@/lib/whatsapp/connect-links";
+import { findFotosConnectLink, findUsableConnectLink } from "@/lib/whatsapp/connect-links";
 import { getEmbeddedSignupSettings } from "@/lib/whatsapp/embedded-signup";
-import { ConnectWhatsAppByLink } from "./connect-client";
+import { ConnectWhatsAppByLink, FotosByLink } from "./connect-client";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,19 @@ export default async function ConectarWhatsAppPage({
   const admin = supabaseAdmin();
   const link = await findUsableConnectLink(admin, token).catch(() => null);
   const settings = getEmbeddedSignupSettings();
+
+  // Already connected through this link (up to a day ago): only the
+  // optional photos step is left (Fase 2b).
+  if (!link) {
+    const fotos = await findFotosConnectLink(admin, token).catch(() => null);
+    if (fotos?.used) {
+      return (
+        <Shell>
+          <FotosByLink token={token} crmName={fotos.crmName} />
+        </Shell>
+      );
+    }
+  }
 
   if (!link || !settings) {
     return (

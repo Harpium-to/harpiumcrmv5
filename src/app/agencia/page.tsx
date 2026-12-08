@@ -27,6 +27,7 @@ import {
 import { hasAgenciaRole } from '@/lib/agencia/roles'
 import { PeriodTabs } from './ui'
 import { PlatformSettings } from './platform-settings'
+import { FotosAgencia } from './fotos-agencia'
 import { CrmTable } from './crm-table'
 import { loadWhatsAppStatuses } from '@/lib/agencia/whatsapp'
 import {
@@ -406,6 +407,9 @@ export default async function AgenciaHomePage({
       {role === 'super_admin' && platform.autoPersonalAccount !== null && (
         <Section title="Plataforma">
           <PlatformSettings autoPersonalAccount={platform.autoPersonalAccount} />
+          <div className="border-t border-border">
+            <FotosAgencia />
+          </div>
         </Section>
       )}
     </div>

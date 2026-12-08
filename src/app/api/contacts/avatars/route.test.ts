@@ -45,8 +45,8 @@ vi.mock('@/lib/uazapi/config', async (importOriginal) => ({
 vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: (v: string) => `plain:${v}` }))
 vi.mock('@/lib/contacts/avatar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/contacts/avatar')>()),
-  refreshContactAvatars: vi.fn(async (_admin: unknown, _acc: string, srv: { token: string }, ids: string[]) => {
-    expect(srv.token).toBe('plain:enc')
+  refreshContactAvatars: vi.fn(async (_admin: unknown, _acc: string, fontes: { kind: string; srv: { token: string } }[], ids: string[]) => {
+    expect(fontes).toEqual([{ kind: 'uazapi', srv: { baseUrl: 'https://uaz.example', token: 'plain:enc' } }])
     asked.push(ids)
     return new Map(ids.filter((id) => id === A).map((id) => [id, `https://storage/${id}.jpg`]))
   }),

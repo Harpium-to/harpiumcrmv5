@@ -139,6 +139,29 @@ export async function setUazapiWebhook(
   if (!res.ok) await failure(res, 'Falha ao configurar webhook')
 }
 
+/**
+ * Webhook for a "só fotos" connection (src/lib/fotos/leitor.ts): only
+ * connection events, never messages — they already reach the CRM
+ * through the official API and would arrive twice.
+ */
+export async function setUazapiConnectionWebhook(
+  srv: UazapiServer,
+  url: string,
+): Promise<void> {
+  const res = await fetch(endpoint(srv.baseUrl, 'webhook'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', token: srv.token },
+    body: JSON.stringify({
+      enabled: true,
+      url,
+      events: ['connection'],
+      addUrlEvents: false,
+      addUrlTypesMessages: false,
+    }),
+  })
+  if (!res.ok) await failure(res, 'Falha ao configurar webhook')
+}
+
 /** End the WhatsApp session on the phone. Reconnecting needs a new QR. */
 export async function disconnectUazapiInstance(srv: UazapiServer): Promise<void> {
   const res = await fetch(endpoint(srv.baseUrl, 'instance/disconnect'), {
