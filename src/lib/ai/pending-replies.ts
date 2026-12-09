@@ -7,6 +7,7 @@ import { TYPING_REFRESH_MS, type ShowTyping } from '@/lib/channels/typing'
 import type { Agent } from '@/lib/agents/types'
 import type { AiConfig } from './types'
 import { describeReplyFailure } from './reply-failure'
+import { IaDesligadaError } from './ia-desligada'
 import { typingMs } from './reply-parts'
 
 // ============================================================
@@ -473,6 +474,13 @@ export async function sweepPendingReplies(
         await closeRunById(db, row.run_id, { status: 'replied', output: parts.join('\n\n') })
         out.sent++
       } catch (err) {
+        if (err instanceof IaDesligadaError) {
+          // Switched off while it waited: it never goes.
+          await closePendingReply(db, row.id, 'dropped', { reason: 'ia_pausada' })
+          await closeRunById(db, row.run_id, { status: 'skipped', reason: 'ia_desligada' })
+          out.dropped++
+          continue
+        }
         const reason = describeReplyFailure(err)
         await closePendingReply(db, row.id, 'failed', { error: reason })
         await closeRunById(db, row.run_id, { status: 'failed', reason })

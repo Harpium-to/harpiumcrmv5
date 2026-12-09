@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   react: vi.fn(),
   schedule: vi.fn(),
+  iaPodeEnviar: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -62,6 +63,10 @@ vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/flows/meta-send', () => ({ engineSendText: h.engineSendText }))
 vi.mock('@/lib/channels/reaction', () => ({ reactToLastCustomerMessage: h.react }))
 vi.mock('@/lib/scheduled/messages', () => ({ createScheduledMessage: h.schedule }))
+vi.mock('@/lib/ai/ia-desligada', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ia-desligada')>()),
+  iaPodeEnviar: h.iaPodeEnviar,
+}))
 vi.mock('./admin-client', () => {
   /** A PostgREST-ish builder: chainable, and awaitable at any point. */
   function chain(result: () => unknown, extra: Record<string, unknown> = {}) {
@@ -317,6 +322,7 @@ beforeEach(() => {
   h.transferirConversa.mockResolvedValue({ ok: true, changed: true })
   h.react.mockReset().mockResolvedValue(true)
   h.schedule.mockReset().mockResolvedValue({})
+  h.iaPodeEnviar.mockReset().mockResolvedValue(true)
 })
 
 describe('dispatchInboundToAiReply — what it tells the arrival rule', () => {
@@ -347,6 +353,12 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
     )
+  })
+
+  it('sends nothing when the AI was switched off while it wrote', async () => {
+    h.iaPodeEnviar.mockResolvedValue(false)
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('engaged')
+    expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
   it('grounds the reply in retrieved knowledge', async () => {
