@@ -15,6 +15,7 @@ import {
   type HandoffReason,
 } from './handoff'
 import { describeReplyFailure } from './reply-failure'
+import { IaDesligadaError } from './ia-desligada'
 import { logAiUsage } from './usage'
 import { buildWebTools, webPrompt, withSources, WEB_TOOL_ID } from './web-tools'
 import {
@@ -412,6 +413,7 @@ async function runAutoReply(
         })
         return { status: 'handoff', output: notice }
       } catch (err) {
+        if (err instanceof IaDesligadaError) return { status: 'failed', reason: 'ia_desligada' }
         // The thread is paused either way. Record why the customer got
         // nothing, so the inbox banner can say it and what to fix.
         console.error('[ai auto-reply] handoff notice failed:', err)
@@ -570,7 +572,7 @@ async function runAutoReply(
           quickReplyId: null,
           sendAt: new Date(Date.now() + agent.retomarHoras * 3_600_000).toISOString(),
           onlyIfNoReply: true,
-        })
+        }, { agentId: agent.id })
       } catch (err) {
         console.error('[ai auto-reply] could not schedule the follow-up:', err)
       }
@@ -1112,6 +1114,15 @@ async function runAutoReply(
         })
       }
     } catch (err) {
+      // The AI was switched off while this reply was on its way: not a
+      // failure, a stop. Nothing went, and nothing should.
+      if (err instanceof IaDesligadaError) {
+        await closePendingReply(db, pendingId, 'dropped', { reason: 'ia_pausada' })
+        if (run) {
+          await finishAgentRun(db, run, { status: 'skipped', reason: 'ia_desligada' })
+        }
+        return
+      }
       // The provider call (or the send) blew up. Close the run as
       // failed so it doesn't sit in the monitor as perpetually
       // `running`, then rethrow into the outer handler which owns the

@@ -231,6 +231,15 @@ export async function resumePendingExecution(pending: {
     return
   }
 
+  // Switched off (or paused) while this run waited: it stops here. A
+  // person who turns an automation off expects every message of it to
+  // stop, including the ones already on their way.
+  if ((automation as Automation).is_active !== true) {
+    await markPending(pending.id, 'done')
+    await finalizeLog(pending.log_id, 'partial', 'Parada: a automação foi desligada.')
+    return
+  }
+
   // Set to stop when the customer replies (any trigger since 093; the
   // follow-up by default): if they wrote since the run started, it
   // ends here instead of going on.

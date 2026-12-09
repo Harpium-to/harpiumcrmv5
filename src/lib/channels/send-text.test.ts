@@ -14,6 +14,12 @@ const h = vi.hoisted(() => ({
   channelRow: null as { channel: string | null } | null,
   readError: null as { message: string } | null,
   adminThrows: false,
+  iaPodeEnviar: vi.fn(),
+}))
+
+vi.mock('@/lib/ai/ia-desligada', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/ia-desligada')>()),
+  iaPodeEnviar: h.iaPodeEnviar,
 }))
 
 vi.mock('@/lib/flows/meta-send', () => ({ engineSendText: h.engineSendText }))
@@ -36,6 +42,7 @@ vi.mock('@/lib/flows/admin-client', () => ({
 }))
 
 import { sendChannelText } from './send-text'
+import { IaDesligadaError } from '@/lib/ai/ia-desligada'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -55,6 +62,24 @@ describe('sendChannelText', () => {
     h.channelRow = { channel: 'whatsapp' }
     h.readError = null
     h.adminThrows = false
+    h.iaPodeEnviar.mockReset().mockResolvedValue(true)
+  })
+
+  it('sends nothing the AI wrote once the AI is off, on any channel', async () => {
+    h.iaPodeEnviar.mockResolvedValue(false)
+    await expect(sendChannelText(ARGS)).rejects.toBeInstanceOf(IaDesligadaError)
+    h.channelRow = { channel: 'instagram' }
+    await expect(sendChannelText(ARGS)).rejects.toBeInstanceOf(IaDesligadaError)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.sendInstagramToConversation).not.toHaveBeenCalled()
+    expect(h.iaPodeEnviar).toHaveBeenCalledWith(null, 'acct-1')
+  })
+
+  it('does not ask about the AI for a message a person sent', async () => {
+    h.iaPodeEnviar.mockResolvedValue(false)
+    await sendChannelText({ ...ARGS, aiGenerated: false })
+    expect(h.iaPodeEnviar).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
   })
 
   it('sends a WhatsApp thread through the WhatsApp path', async () => {

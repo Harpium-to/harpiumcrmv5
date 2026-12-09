@@ -245,6 +245,34 @@ describe('processScheduledMessages', () => {
     expect(t.scheduled_messages[0]).toMatchObject({ status: 'skipped' });
   });
 
+  it('skips a follow-up an AI agent scheduled once the AI or that agent is off', async () => {
+    const ia = (cfg: Row, agentOn: boolean) => ({
+      ai_configs: [{ account_id: ACC, ...cfg }],
+      agents: [{ id: 'ag-1', account_id: ACC, is_active: agentOn }],
+    });
+    const aiRow = () => row({ only_if_no_reply: true, da_ia: true, agent_id: 'ag-1' });
+    for (const [cfg, agentOn, expected] of [
+      [{ is_active: true, auto_reply_enabled: false }, true, 'sent'],
+      [{ is_active: true, auto_reply_enabled: true }, false, 'skipped'],
+      [{ is_active: false, auto_reply_enabled: true }, true, 'skipped'],
+    ] as const) {
+      const t = { ...world([aiRow()]), ...ia(cfg, agentOn) };
+      const d = deps();
+      await processScheduledMessages(fakeDb(t), d);
+      expect(t.scheduled_messages[0]).toMatchObject({ status: expected });
+      expect(d.send).toHaveBeenCalledTimes(expected === 'sent' ? 1 : 0);
+    }
+    // The agent was deleted meanwhile: never sent.
+    const t = { ...world([row({ da_ia: true, agent_id: null })]), ...ia({ is_active: true, auto_reply_enabled: true }, true) };
+    await processScheduledMessages(fakeDb(t), deps());
+    expect(t.scheduled_messages[0]).toMatchObject({ status: 'skipped' });
+  });
+
+  it('a message a person scheduled does not depend on the AI', async () => {
+    const t = { ...world([row()]), ai_configs: [{ account_id: ACC, is_active: false, auto_reply_enabled: false }] };
+    expect(await processScheduledMessages(fakeDb(t), deps())).toEqual({ sent: 1, skipped: 0, failed: 0 });
+  });
+
   it('still sends a follow-up when only we wrote, or the customer wrote before', async () => {
     const t = world(
       [row({ only_if_no_reply: true })],

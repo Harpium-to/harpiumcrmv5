@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { isMissingFunction, isMissingTable } from '@/lib/auth/account-context';
+import { isMissingColumn, isMissingFunction, isMissingTable } from '@/lib/auth/account-context';
+import { iaPodeEnviar } from '@/lib/ai/ia-desligada';
 import { isQuickReplyMediaKind, type QuickReplyMediaKind } from '@/lib/quick-replies/media';
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
@@ -102,6 +103,9 @@ export interface ScheduledRow {
   created_at: string;
   /** Set for a recipient of a bulk send (065). */
   bulk_send_id?: string | null;
+  /** A follow-up an AI agent scheduled ("retomar depois", 105). */
+  da_ia?: boolean | null;
+  agent_id?: string | null;
 }
 
 export interface PublicScheduledMessage {
@@ -182,6 +186,8 @@ export async function createScheduledMessage(
   contactId: string,
   createdBy: string | null,
   input: ScheduleInput,
+  /** Set when an AI agent schedules it: it then goes only while the AI is on (105). */
+  opts: { agentId?: string | null } = {},
 ): Promise<PublicScheduledMessage> {
   await ownContact(db, accountId, contactId);
 
@@ -229,22 +235,25 @@ export async function createScheduledMessage(
     );
   }
 
-  const { data, error } = await db
-    .from('scheduled_messages')
-    .insert({
-      account_id: accountId,
-      contact_id: contactId,
-      created_by: createdBy,
-      // The audio of a quick reply goes without a caption.
-      content_text: media?.media_kind === 'audio' ? null : input.text,
-      media_kind: media?.media_kind ?? null,
-      media_url: media?.media_url ?? null,
-      media_filename: media?.media_filename ?? null,
-      send_at: input.sendAt,
-      only_if_no_reply: input.onlyIfNoReply,
-    })
-    .select(COLUMNS)
-    .single();
+  const row = {
+    account_id: accountId,
+    contact_id: contactId,
+    created_by: createdBy,
+    // The audio of a quick reply goes without a caption.
+    content_text: media?.media_kind === 'audio' ? null : input.text,
+    media_kind: media?.media_kind ?? null,
+    media_url: media?.media_url ?? null,
+    media_filename: media?.media_filename ?? null,
+    send_at: input.sendAt,
+    only_if_no_reply: input.onlyIfNoReply,
+  };
+  const insert = (values: Record<string, unknown>) =>
+    db.from('scheduled_messages').insert(values).select(COLUMNS).single();
+  let { data, error } = await insert(
+    opts.agentId ? { ...row, da_ia: true, agent_id: opts.agentId } : row,
+  );
+  // A database without 105: scheduled as before, without the mark.
+  if (opts.agentId && isMissingColumn(error)) ({ data, error } = await insert(row));
   if (unavailable(error)) {
     throw new ScheduleError('unavailable', 'Agendar mensagens precisa da atualização 064 do CRM.', 503);
   }
@@ -367,6 +376,16 @@ async function processOne(db: SupabaseClient, row: ScheduledRow, deps: ProcessDe
       ))
     ) {
       await finish(db, row.id, 'skipped', 'O cliente respondeu antes, então não foi enviada.');
+      return 'skipped';
+    }
+
+    // A follow-up an AI agent scheduled goes only while the CRM's AI and
+    // that agent are still on (105): switching the AI off stops it too.
+    if (
+      row.da_ia &&
+      (!row.agent_id || !(await iaPodeEnviar(db, accountId, row.agent_id)))
+    ) {
+      await finish(db, row.id, 'skipped', 'A IA foi desligada, então não foi enviada.');
       return 'skipped';
     }
 

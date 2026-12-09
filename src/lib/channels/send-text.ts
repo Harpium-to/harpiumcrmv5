@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { sendInstagramToConversation } from '@/lib/instagram/send'
+import { IaDesligadaError, iaPodeEnviar } from '@/lib/ai/ia-desligada'
 
 // ============================================================
 // One outbound text, on whichever channel the thread belongs to.
@@ -64,6 +65,13 @@ export async function channelOf(
 }
 
 export async function sendChannelText(args: ChannelSendArgs): Promise<void> {
+  // What the AI wrote goes only while the AI is still on, checked now:
+  // it may have been written, held or queued before someone switched
+  // it off (lib/ai/ia-desligada.ts).
+  if (args.aiGenerated && !(await iaPodeEnviar(null, args.accountId))) {
+    throw new IaDesligadaError()
+  }
+
   const channel = await channelOf(args.conversationId)
 
   if (channel === 'instagram') {
