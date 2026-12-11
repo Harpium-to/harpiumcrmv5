@@ -83,6 +83,15 @@ describe('provider formats', () => {
     expect(out[2].content[1]).toEqual({ type: 'text', text: '[Sistema] confirmou' })
   })
 
+  it('Anthropic: never ends on an assistant turn (no prefill on Claude 4.6+)', () => {
+    const out = toAnthropicMessages([
+      { role: 'user', text: 'E qual o valor?' },
+      { role: 'assistant', blocks: [{ type: 'text', text: '80,00' }] },
+    ])
+    expect(out.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+    expect(out[2].content[0]).toMatchObject({ type: 'text' })
+  })
+
   it('OpenAI: system first, tool_calls with JSON arguments, role tool', () => {
     const out = toOpenAiMessages('regras', transcript)
     expect(out[0]).toEqual({ role: 'system', content: 'regras' })
