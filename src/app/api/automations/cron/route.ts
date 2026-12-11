@@ -12,6 +12,9 @@ import { refreshGoogleBusy } from '@/lib/agenda/google-busy'
 import { processGoogleCalendarSync } from '@/lib/agenda/google-sync'
 import { resolvePublicOrigin } from '@/lib/http/base-url'
 import { sweepQuizVisits } from '@/lib/quiz/sweep'
+import { applyProspectingBrakes } from '@/lib/bulk/prospect-brake'
+import { runPendingExtractions } from '@/lib/extractor/run'
+import { cleanUpUnusedResults } from '@/lib/extractor/store'
 import { processRoutines } from '@/lib/assistente/routines'
 import { processarAtendimento } from '@/lib/atendimento/chegada'
 import { processarAvisosSemResposta } from '@/lib/atendimento/aviso-sem-resposta'
@@ -44,6 +47,11 @@ const FOTOS_DEADLINE_MS = 28_000
 const WAIT_ALERTS_BUDGET_MS = 6_000
 /** The Radar's share of the tick (the rest is the routines'). */
 const RADAR_BUDGET_MS = 8_000
+/**
+ * The lead extractor's share: no new slice starts after it (the one
+ * running finishes); the jobs left go on next tick.
+ */
+const EXTRACTOR_BUDGET_MS = 5_000
 /**
  * Costs (lote B): the dollar, Meta's cost report and the budgets,
  * counted from the start of the request. Mostly nothing is due.
@@ -98,6 +106,8 @@ export async function GET(request: Request) {
   const startedAt = Date.now()
   const admin = supabaseAdmin()
   const task_reminders = await emitTaskReminders(admin)
+  // Prospecting sends that tripped the brake stop before anything goes (073).
+  const prospect_brakes = await applyProspectingBrakes(admin)
   // Conversations someone snoozed whose time came (095).
   const snooze_returns = await emitSnoozeReturns(admin)
   const scheduled_messages = await processScheduledMessages(admin)
@@ -123,6 +133,9 @@ export async function GET(request: Request) {
     console.error('[cron] transcriptions failed:', err)
     return null
   })
+  // Lead extractions nobody is watching, and old unused results (073).
+  const lead_extractions = await runPendingExtractions(admin, { deadline: Date.now() + EXTRACTOR_BUDGET_MS })
+  const extractor_cleanup = await cleanUpUnusedResults(admin)
   // Setor deadlines and queues (078): warn or pass on what is late,
   // hand queued conversations to whoever of the setor came online.
   const atendimento = await processarAtendimento(admin).catch((err) => {
@@ -205,5 +218,5 @@ export async function GET(request: Request) {
   const agentes = await processarAgentes(admin, { deadline: startedAt + AGENTS_DEADLINE_MS })
   const routines = await processRoutines(admin, { deadline: startedAt + ROUTINES_DEADLINE_MS })
   const fotos = await processarFotosNoturnas(admin, { deadline: startedAt + FOTOS_DEADLINE_MS })
-  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, atendimento, sem_resposta, radar, custos, agentes, routines, fotos, conectores })
+  return NextResponse.json({ processed, automation_events, automation_lookback, automation_suggestions, task_reminders, prospect_brakes, snooze_returns, transcriptions, scheduled_messages, agenda_messages, agenda_series, google_agenda, google_busy, quiz_visits, ai_replies, lead_extractions, extractor_cleanup, atendimento, sem_resposta, radar, custos, agentes, routines, fotos, conectores })
 }
