@@ -1,5 +1,5 @@
 import { AiError, type AiProvider, type AiUsage } from './types'
-import { normalizeUsage, providerHttpError, toNetworkError } from './providers/shared'
+import { NEXT_MESSAGE_NOTE, normalizeUsage, providerHttpError, toNetworkError } from './providers/shared'
 
 // ============================================================
 // Tool calling, for both providers, in one shape.
@@ -191,6 +191,11 @@ export function toAnthropicMessages(messages: LlmMessage[]): AnthropicMessage[] 
         })),
       )
     }
+  }
+  // Claude 4.6+ refuses a conversation ending on an assistant turn
+  // (prefill): close it with a user turn asking for the next message.
+  if (out.length > 0 && out[out.length - 1].role === 'assistant') {
+    out.push({ role: 'user', content: [{ type: 'text', text: NEXT_MESSAGE_NOTE }] })
   }
   return out
 }
