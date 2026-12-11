@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { messageVars, renderMessage, withRepeat, DEFAULT_RESCHEDULE_TEXT } from './message-text'
-import { describeRule, describeSeries, presetRule, ruleDays } from './recurrence'
+import { describeRule, describeSeries, nextRuleDay, presetRule, ruleDays } from './recurrence'
 
 // 2030-01-07 is a Monday.
 const MONDAY = '2030-01-07'
@@ -79,5 +79,38 @@ describe('the reschedule message', () => {
     )
     expect(withRepeat('Marcado, {repeticao}.', 'toda segunda às 06:00')).toBe('Marcado, {repeticao}.')
     expect(withRepeat('Marcado.', null)).toBe('Marcado.')
+  })
+})
+
+describe('nextRuleDay (repeating an appointment that already exists)', () => {
+  it('weekly: the same weekday next week', () => {
+    expect(nextRuleDay(presetRule('weekly', MONDAY), MONDAY)).toBe('2030-01-14')
+  })
+
+  it('every 2 weeks keeps the rhythm from the appointment\'s week', () => {
+    expect(nextRuleDay(presetRule('biweekly', MONDAY), MONDAY)).toBe('2030-01-21')
+  })
+
+  it('several weekdays: the next one, even in the same week', () => {
+    const rule = { freq: 'weekly' as const, interval: 1, weekdays: [1, 3, 5], until: null, count: null }
+    expect(nextRuleDay(rule, MONDAY)).toBe('2030-01-09')
+    expect(nextRuleDay(rule, '2030-01-11')).toBe('2030-01-14')
+  })
+
+  it('a weekday the appointment is not on still counts from its week', () => {
+    const rule = { freq: 'weekly' as const, interval: 2, weekdays: [3], until: null, count: null }
+    expect(nextRuleDay(rule, MONDAY)).toBe('2030-01-09')
+    expect(nextRuleDay(rule, '2030-01-10')).toBe('2030-01-23')
+  })
+
+  it('monthly, skipping a month without the day', () => {
+    expect(nextRuleDay(presetRule('monthly', '2030-01-15'), '2030-01-15')).toBe('2030-02-15')
+    expect(nextRuleDay(presetRule('monthly', '2030-01-31'), '2030-01-31')).toBe('2030-03-31')
+  })
+
+  it('an end before the next day: nothing to repeat', () => {
+    const rule = { ...presetRule('weekly', MONDAY), until: '2030-01-10' }
+    expect(nextRuleDay(rule, MONDAY)).toBeNull()
+    expect(nextRuleDay({ ...rule, until: '2030-01-14' }, MONDAY)).toBe('2030-01-14')
   })
 })

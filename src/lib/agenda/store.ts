@@ -183,6 +183,13 @@ export interface AgendaStore {
   sendReschedule(eventId: string, text: string): Promise<RescheduleOutcome>
   /** Create a repeating appointment, or (dryRun) only say which days are taken. */
   createSeries(input: SeriesInput, dryRun: boolean): Promise<{ ok: true; days: SeriesDay[] } | { ok: false; error: WriteError }>
+  /**
+   * Repeat an appointment that already exists: a series made from
+   * `input` (its first day is the next one after the appointment), and
+   * the appointment joins it as its first time. Or (dryRun) only say
+   * which of the new days are taken.
+   */
+  repeatEvent(eventId: string, input: SeriesInput, dryRun: boolean): Promise<{ ok: true; days: SeriesDay[] } | { ok: false; error: WriteError }>
   /** Change, cancel or delete "este e os próximos" / "todos" of a series. */
   applySeries(
     eventId: string,
@@ -493,6 +500,54 @@ export function createSupabaseAgendaStore(
         if (first && input.contact_id && input.notify) nudgeNotify(first)
         if (withGoogle) nudgeGoogle(null)
       }
+      return { ok: true, days }
+    },
+
+    async repeatEvent(eventId, input, dryRun) {
+      // The new days are created quiet: until the appointment is in the
+      // series, the first of them would look like the series' first and
+      // get a confirmation of its own. They take the series' notify after.
+      const { data, error } = await supabase.rpc('calendar_series_create', {
+        p_series: dryRun ? input : { ...input, notify: false },
+        p_dry_run: dryRun,
+      })
+      if (error) return { ok: false, error }
+      const rows = (data ?? []) as {
+        r_series: string | null
+        r_day: string
+        r_starts: string
+        r_busy: boolean
+        r_event: string | null
+      }[]
+      const days = rows.map((r) => ({ day: r.r_day, startsAt: r.r_starts, busy: r.r_busy, eventId: r.r_event }))
+      if (dryRun) return { ok: true, days }
+      const seriesId = rows.find((r) => r.r_series)?.r_series ?? null
+      if (!seriesId) return { ok: true, days }
+      const undo = async () => {
+        await supabase.from('calendar_events').delete().eq('account_id', accountId).eq('series_id', seriesId)
+        await supabase.from('calendar_series').delete().eq('account_id', accountId).eq('id', seriesId)
+      }
+      const { data: joined, error: joinError } = await supabase
+        .from('calendar_events')
+        .update({ series_id: seriesId })
+        .eq('account_id', accountId)
+        .eq('id', eventId)
+        .select('id')
+      if (joinError || !joined || joined.length === 0) {
+        // Nothing half-done: without the appointment the series is not what was asked.
+        await undo()
+        return { ok: false, error: joinError ?? { code: 'P0002', message: 'Agendamento não encontrado.' } }
+      }
+      if (input.notify) {
+        await supabase.from('calendar_series').update({ notify: true }).eq('account_id', accountId).eq('id', seriesId)
+        await supabase
+          .from('calendar_events')
+          .update({ notify: true })
+          .eq('account_id', accountId)
+          .eq('series_id', seriesId)
+          .neq('id', eventId)
+      }
+      if (withGoogle) nudgeGoogle(null)
       return { ok: true, days }
     },
 
