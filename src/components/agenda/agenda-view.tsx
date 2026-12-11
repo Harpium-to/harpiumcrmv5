@@ -14,6 +14,7 @@ import {
   Minus,
   Plus,
   Printer,
+  Repeat,
   Settings2,
   Users,
   SquarePen,
@@ -58,6 +59,7 @@ import type {
   CalendarsResult,
   EventWrite,
   SeriesAction,
+  SeriesDay,
   SeriesInput,
   SeriesPatch,
   SeriesScope,
@@ -689,10 +691,11 @@ export function AgendaView({
     openEvent(event);
   }, [events, eventsLoaded, linkEventId]);
 
-  function openEvent(event: AgendaEvent) {
+  function openEvent(event: AgendaEvent, options: { repeat?: boolean } = {}) {
     setSeed({
       key: `event-${event.id}-${Date.now()}`,
       event,
+      repeat: options.repeat,
       calendarId: event.calendar_id,
       kind: event.kind,
       start: new Date(event.starts_at),
@@ -719,6 +722,14 @@ export function AgendaView({
     const isStatus = (...list: AgendaEvent['status'][]) => list.includes(event.status);
     return [
       open,
+      // An appointment on its own can start repeating (the form opens on "Repetir").
+      teamAgenda &&
+        !event.series_id &&
+        !isStatus('cancelled', 'pending') && {
+          label: 'Repetir…',
+          icon: Repeat,
+          onSelect: () => openEvent(event, { repeat: true }),
+        },
       'separator',
       !isStatus('confirmed', 'done', 'cancelled') && {
         label: 'Confirmar presença',
@@ -922,11 +933,10 @@ export function AgendaView({
     return 'quiet';
   }
 
-  async function createSeries(input: SeriesInput): Promise<SaveOutcome> {
-    const dry = await store.createSeries(input, true);
-    if (!dry.ok) return dry.error;
-    const total = dry.days.length;
-    const busy = dry.days.filter((d) => d.busy);
+  /** Before creating a repetition: none of its days, all taken, or some taken (ask). */
+  function checkSeriesDays(days: SeriesDay[]): 'stay' | null {
+    const total = days.length;
+    const busy = days.filter((d) => d.busy);
     if (total === 0) {
       toast.error('Essa repetição não cai em nenhum dia. Confira os dias e até quando vai.');
       return 'stay';
@@ -936,12 +946,36 @@ export function AgendaView({
       return 'stay';
     }
     if (busy.length > 0) {
-      const days = busy.slice(0, 6).map((d) => formatDayShort(d.day)).join(', ');
+      const list = busy.slice(0, 6).map((d) => formatDayShort(d.day)).join(', ');
       const ok = window.confirm(
-        `${busy.length} de ${total} datas já estão ocupadas nesse horário (${days}${busy.length > 6 ? '…' : ''}). Marcar as outras ${total - busy.length}?`,
+        `${busy.length} de ${total} datas já estão ocupadas nesse horário (${list}${busy.length > 6 ? '…' : ''}). Marcar as outras ${total - busy.length}?`,
       );
       if (!ok) return 'stay';
     }
+    return null;
+  }
+
+  /** "Repetir…" on an appointment that already exists: it becomes the first time. */
+  async function repeatExisting(event: AgendaEvent, input: SeriesInput): Promise<SaveOutcome> {
+    const dry = await store.repeatEvent(event.id, input, true);
+    if (!dry.ok) return dry.error;
+    if (checkSeriesDays(dry.days)) return 'stay';
+    const created = await store.repeatEvent(event.id, input, false);
+    if (!created.ok) return created.error;
+    await reloadEvents();
+    const booked = created.days.filter((d) => d.eventId).length;
+    toast.success(
+      booked === 1
+        ? 'Repetição criada: mais 1 horário marcado.'
+        : `Repetição criada: mais ${booked} horários marcados${input.max_count || input.until_date ? '' : '. O CRM segue marcando as próximas semanas'}.`,
+    );
+    return 'quiet';
+  }
+
+  async function createSeries(input: SeriesInput): Promise<SaveOutcome> {
+    const dry = await store.createSeries(input, true);
+    if (!dry.ok) return dry.error;
+    if (checkSeriesDays(dry.days)) return 'stay';
     const created = await store.createSeries(input, false);
     if (!created.ok) return created.error;
     await reloadEvents();
@@ -1413,6 +1447,7 @@ export function AgendaView({
           return error;
         }}
         onCreateSeries={teamAgenda ? createSeries : undefined}
+        onRepeatEvent={teamAgenda ? repeatExisting : undefined}
         onSeriesApply={teamAgenda ? applySeriesFromDialog : undefined}
         seriesById={seriesById}
       />
