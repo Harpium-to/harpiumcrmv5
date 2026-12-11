@@ -28,6 +28,9 @@ const h = vi.hoisted(() => ({
     autoResponders: [] as { id: string }[],
     /** Rows `loadActiveAgents` sees. Empty → single-assistant mode. */
     agents: [] as Record<string, unknown>[],
+    /** Agents switched off: not loaded, but counted by
+     *  `accountHasAgents` — a CRM with any agent has no single assistant. */
+    inactiveAgents: 0,
     claim: true as boolean | string,
     /** Does the guarded handoff UPDATE (`… AND ai_autoreply_disabled =
      *  false`) match the row? false simulates losing that race. */
@@ -143,7 +146,11 @@ vi.mock('./admin-client', () => {
           }))
         }
         if (table === 'agents') {
-          return chain(() => ({ data: h.state.agents, error: null }))
+          return chain(() => ({
+            data: h.state.agents,
+            count: h.state.agents.length + h.state.inactiveAgents,
+            error: null,
+          }))
         }
         if (table === 'agent_runs') {
           return {
@@ -301,6 +308,7 @@ beforeEach(() => {
   h.state.conv = conv()
   h.state.autoResponders = []
   h.state.agents = []
+  h.state.inactiveAgents = 0
   h.state.claim = true
   h.state.handoffMatches = true
   h.state.updatePayload = null
@@ -849,14 +857,51 @@ describe('dispatchInboundToAiReply — channels', () => {
     ).toEqual({ autoReplyOn: false, agentMode: false })
   })
 
-  it('falls back to the single assistant on a channel no agent covers', async () => {
+  it('with agents, a channel no agent covers gets no AI, even with auto-reply on', async () => {
     h.state.agents = [agentRow({ channels: ['whatsapp'] })]
+    h.state.conv = conv({ channel: 'instagram' })
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: true }))
+    expect(await dispatchInboundToAiReply(ARGS)).toBe('off')
+
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.runInserts).toHaveLength(0)
+    expect(
+      autoReplyStatusFromConfig(
+        { ...base, auto_reply_enabled: true, agent_channels: ['whatsapp'], has_agents: true },
+        'instagram',
+      ),
+    ).toEqual({ autoReplyOn: false, agentMode: false })
+  })
+
+  it('every agent switched off: the old auto-reply switch does not bring the AI back', async () => {
+    // The agents screen shows "0 ativos"; ai_configs.auto_reply_enabled
+    // was left on from before the agents. Nobody answers.
+    h.state.agents = []
+    h.state.inactiveAgents = 1
+    h.state.conv = conv({ channel: 'whatsapp' })
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: true }))
+    expect(await dispatchInboundToAiReply(ARGS)).toBe('off')
+
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(
+      autoReplyStatusFromConfig(
+        { ...base, auto_reply_enabled: true, agent_channels: [], has_agents: true },
+        'whatsapp',
+      ),
+    ).toEqual({ autoReplyOn: false, agentMode: false })
+  })
+
+  it('a CRM that never created an agent keeps the single assistant', async () => {
+    h.state.agents = []
+    h.state.inactiveAgents = 0
     h.state.conv = conv({ channel: 'instagram' })
     h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: true }))
     await dispatchInboundToAiReply(ARGS)
 
     expect(h.generateReply).toHaveBeenCalled()
-    // The account's cap (3), not the agent's (10), and no agent run.
+    // The account's cap (3), and no agent run.
     expect(h.state.rpcCalls).toEqual([
       {
         name: 'claim_ai_reply',
@@ -864,12 +909,9 @@ describe('dispatchInboundToAiReply — channels', () => {
       },
     ])
     expect(h.state.runInserts).toHaveLength(0)
-    // The agent's persona stays out of the prompt.
-    const systemPrompt = h.generateReply.mock.calls[0][0].systemPrompt as string
-    expect(systemPrompt).not.toContain('Você atende clientes da Harpium.')
     expect(
       autoReplyStatusFromConfig(
-        { ...base, auto_reply_enabled: true, agent_channels: ['whatsapp'] },
+        { ...base, auto_reply_enabled: true, agent_channels: [], has_agents: false },
         'instagram',
       ),
     ).toEqual({ autoReplyOn: true, agentMode: false })

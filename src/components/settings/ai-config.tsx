@@ -78,6 +78,9 @@ export function AiConfig() {
   const [systemPrompt, setSystemPrompt] = useState('');
   const [isActive, setIsActive] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  // With agents created, the agents screen is the only switch and the
+  // auto-reply below does nothing (see `accountHasAgents`).
+  const [hasAgents, setHasAgents] = useState(false);
   // null = "Sem limite" (090). A new setup starts there; the anti-loop rule still applies.
   const [maxPerConversation, setMaxPerConversation] = useState<number | null>(null);
   // How replies go out (090). Off until someone turns it on, like the
@@ -110,6 +113,7 @@ export function AiConfig() {
         setSystemPrompt(data.system_prompt ?? '');
         setIsActive(data.is_active);
         setAutoReplyEnabled(data.auto_reply_enabled);
+        setHasAgents(data.has_agents === true);
         setMaxPerConversation(data.auto_reply_max_per_conversation ?? null);
         setReplyStyle(
           'split_replies' in data
@@ -465,13 +469,13 @@ export function AiConfig() {
                   {t('autoReply')}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t('autoReplyDesc')}
+                  {hasAgents ? t('autoReplyComAgentes') : t('autoReplyDesc')}
                 </p>
               </div>
               <Switch
-                checked={autoReplyEnabled}
+                checked={autoReplyEnabled && !hasAgents}
                 onCheckedChange={setAutoReplyEnabled}
-                disabled={disabled || !isActive}
+                disabled={disabled || !isActive || hasAgents}
               />
             </div>
 

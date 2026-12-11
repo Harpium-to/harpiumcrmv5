@@ -119,7 +119,19 @@ async function isBotOn(db: SupabaseClient, accountId: string): Promise<boolean> 
     .select('is_active, auto_reply_enabled')
     .eq('account_id', accountId)
     .maybeSingle();
-  return Boolean(data?.is_active && data?.auto_reply_enabled);
+  if (!data?.is_active) return false;
+  // An active agent, or — only in a CRM with no agents at all — the
+  // single assistant's auto-reply: the rule `dispatchInboundToAiReply`
+  // follows.
+  const agents = await db
+    .from('agents')
+    .select('is_active')
+    .eq('account_id', accountId);
+  // A database without the agents table: the old rule.
+  if (agents.error) return Boolean(data.auto_reply_enabled);
+  const rows = (agents.data ?? []) as { is_active: boolean | null }[];
+  if (rows.length === 0) return Boolean(data.auto_reply_enabled);
+  return rows.some((r) => r.is_active === true);
 }
 
 async function project(

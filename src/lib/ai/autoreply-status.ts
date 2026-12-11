@@ -25,6 +25,8 @@ export interface AiConfigSnapshot {
   auto_reply_enabled?: boolean
   /** Channels covered by at least one active agent, merged. */
   agent_channels?: string[]
+  /** The CRM created at least one agent, on or off. */
+  has_agents?: boolean
 }
 
 export interface AutoReplyStatus {
@@ -44,13 +46,16 @@ export function autoReplyStatusFromConfig(
   const ready = !!(config?.configured && config.has_key && config.is_active)
   // Past that the two modes have different switches. When an active
   // agent speaks on this thread's channel, the agent's own `is_active`
-  // is the switch and `auto_reply_enabled` is not read; otherwise that
-  // switch is it — the same split `dispatchInboundToAiReply` makes.
+  // is the switch and `auto_reply_enabled` is not read. In a CRM with
+  // agents nothing else answers; only a CRM without any agent falls
+  // back to that switch — the same split `dispatchInboundToAiReply`
+  // makes.
   const agentMode =
     ready &&
     speaksOn(config?.agent_channels ?? [], channel || DEFAULT_THREAD_CHANNEL)
   return {
-    autoReplyOn: agentMode || (ready && !!config?.auto_reply_enabled),
+    autoReplyOn:
+      agentMode || (ready && !config?.has_agents && !!config?.auto_reply_enabled),
     agentMode,
   }
 }
