@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { audioFileName, audioSource, parseTranscription, transcribeAudio } from './transcricao'
+import { audioFileName, audioSource, GROQ_TRANSCRIBE_MODEL, parseTranscription, TRANSCRIBE_MODEL, transcribeAudio } from './transcricao'
 
 const STORAGE = 'https://abc.supabase.co'
 
@@ -106,5 +106,24 @@ describe('transcribeAudio', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('Groq, the free transcription', () => {
+  it('a bare string is still an OpenAI key; a Groq key goes to Groq with Whisper', async () => {
+    const calls: { url: string; model: string | null }[] = []
+    const fetchMock = vi.fn(async (url: string, init: { body: FormData }) => {
+      calls.push({ url, model: init.body.get('model') as string | null })
+      return new Response(JSON.stringify({ text: ' oi ' }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const audio = { bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/ogg; codecs=opus' }
+    expect(await transcribeAudio('sk-x', audio)).toEqual({ text: 'oi', usage: null })
+    expect(await transcribeAudio({ provider: 'groq', key: 'gsk-x' }, audio)).toEqual({ text: 'oi', usage: null })
+    expect(calls).toEqual([
+      { url: 'https://api.openai.com/v1/audio/transcriptions', model: TRANSCRIBE_MODEL },
+      { url: 'https://api.groq.com/openai/v1/audio/transcriptions', model: GROQ_TRANSCRIBE_MODEL },
+    ])
+    vi.unstubAllGlobals()
   })
 })

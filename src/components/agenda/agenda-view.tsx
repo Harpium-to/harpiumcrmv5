@@ -16,6 +16,11 @@ import {
   Printer,
   Settings2,
   Users,
+  SquarePen,
+  CircleCheck,
+  CheckCheck,
+  UserX,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -91,6 +96,7 @@ import { FreeSlotsDialog } from './free-slots-dialog';
 import type { GoogleAgendaActions } from './google-card';
 import { RescheduleDialog, type ReschedulePrompt } from './reschedule-dialog';
 import { eventLabel, TimeGrid, type EventMove, type GridColumn } from './time-grid';
+import type { ContextAction } from '@/components/ui/context-menu';
 import { useNovo } from '@/hooks/use-novo';
 import { useLembrarAberto } from '@/hooks/use-lembrar-aberto';
 
@@ -694,6 +700,54 @@ export function AgendaView({
     });
   }
 
+  // ---- Right-click on an appointment ----
+
+  /** One appointment's status, straight from the menu (this one only). */
+  async function setEventStatus(event: AgendaEvent, status: AgendaEvent['status'], done: string) {
+    const error = await store.saveEvent(writeOf(event, { status }), event.id);
+    await reloadEvents();
+    if (error) {
+      toast.error(describeAgendaError(error, 'Não consegui mudar o horário.'));
+      return;
+    }
+    toast.success(done);
+  }
+
+  function eventActions(event: AgendaEvent): ContextAction[] {
+    const open: ContextAction = { label: 'Abrir', icon: SquarePen, onSelect: () => openEvent(event) };
+    if (!canBook || event.kind === 'block') return [open];
+    const isStatus = (...list: AgendaEvent['status'][]) => list.includes(event.status);
+    return [
+      open,
+      'separator',
+      !isStatus('confirmed', 'done', 'cancelled') && {
+        label: 'Confirmar presença',
+        icon: CircleCheck,
+        onSelect: () => void setEventStatus(event, 'confirmed', 'Presença confirmada.'),
+      },
+      !isStatus('done', 'cancelled') && {
+        label: 'Marcar como atendido',
+        icon: CheckCheck,
+        onSelect: () => void setEventStatus(event, 'done', 'Marcado como atendido.'),
+      },
+      !isStatus('no_show', 'cancelled') && {
+        label: 'Não compareceu',
+        icon: UserX,
+        onSelect: () => void setEventStatus(event, 'no_show', 'Marcado como falta.'),
+      },
+      'separator',
+      !isStatus('cancelled') && {
+        label: event.series_id ? 'Cancelar só este horário' : 'Cancelar horário',
+        icon: XCircle,
+        destructive: true,
+        onSelect: () => {
+          if (!window.confirm(`Cancelar ${eventLabel(event)}?`)) return;
+          void setEventStatus(event, 'cancelled', 'Horário cancelado.');
+        },
+      },
+    ];
+  }
+
   function pickFreeSlot(target: AgendaCalendar, slot: Slot) {
     setSlotsOpen(false);
     setAnchor(slot.dayKey);
@@ -1267,6 +1321,7 @@ export function AgendaView({
               dayKey={anchor}
               now={now}
               onOpenEvent={openEvent}
+              eventActions={eventActions}
             />
           ) : (
             <TimeGrid
@@ -1280,6 +1335,7 @@ export function AgendaView({
               onPickSlot={openSlot}
               onPickRange={openRange}
               onOpenEvent={openEvent}
+              eventActions={eventActions}
               onMoveEvent={moveEvent}
               onOpenColumn={view === 'team' && teamCalendars.length > 1 ? openColumnWeek : undefined}
               googleBusy={googleBusy}

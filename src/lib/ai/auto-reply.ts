@@ -30,7 +30,7 @@ import {
 import { conectoresParaIa, criarPedido, dispararPedido } from '@/lib/conectores/pedidos'
 import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
-import { loadActiveAgents } from '@/lib/agents/store'
+import { accountHasAgents, loadActiveAgents } from '@/lib/agents/store'
 import { acceptsContact, agentsForChannel, pickAgent } from '@/lib/agents/routing'
 import {
   finishAgentRun,
@@ -129,13 +129,14 @@ interface DispatchArgs {
  *   agent covers the channels ticked on it, and an empty list covers
  *   none (see `speaksOn`).
  *
- *   Every other thread keeps the original single-assistant behaviour
- *   exactly, gated on `ai_configs.auto_reply_enabled` — including an
- *   Instagram DM on an account whose agents are all WhatsApp-only.
- *   That switch is deliberately NOT consulted in agent mode: an
- *   agent's own `is_active` is its switch, and requiring both would
- *   mean a team that looks enabled on the agents screen but silently
- *   never answers.
+ *   A CRM that never created an agent keeps the original
+ *   single-assistant behaviour exactly, gated on
+ *   `ai_configs.auto_reply_enabled`. Once a CRM has agents (on or
+ *   off), that switch is not read at all: a thread no active agent
+ *   covers — every agent off, or an Instagram DM on an account whose
+ *   agents are all WhatsApp-only — gets no AI. An agent's own
+ *   `is_active` is its switch, and the agents screen is the one place
+ *   that says whether the AI answers.
  *
  * Eligibility gates (any → no reply):
  *   - AI off for the account, or nobody to answer
@@ -195,8 +196,25 @@ async function runAutoReply(
       // degrade to the single-assistant path, not take auto-reply down.
       console.error('[ai auto-reply] could not load agents:', err)
     }
+    // The single assistant answers only for a CRM that never created an
+    // agent. Once there are agents, the agents screen is the only
+    // switch: with every agent off, nobody answers, whatever
+    // `auto_reply_enabled` was left at (see `accountHasAgents`). An
+    // active agent means agents exist, so the count is read only when
+    // none is on and the old switch is.
+    let assistantOn = false
+    if (team.length === 0 && config.autoReplyEnabled) {
+      try {
+        assistantOn = !(await accountHasAgents(db, accountId))
+      } catch (err) {
+        // Fails closed: a reply nobody wanted cannot be taken back.
+        console.error('[ai auto-reply] could not count agents:', err)
+        assistantOn = false
+      }
+    }
+
     // Nobody could answer on any channel — skip the thread reads.
-    if (team.length === 0 && !config.autoReplyEnabled) {
+    if (team.length === 0 && !assistantOn) {
       report('off')
       return
     }
@@ -222,7 +240,7 @@ async function runAutoReply(
         ? agentsForChannel(team, await channelOf(conversationId, db))
         : []
     const agentMode = agents.length > 0
-    if (!agentMode && !config.autoReplyEnabled) {
+    if (!agentMode && !assistantOn) {
       report('off')
       return
     }

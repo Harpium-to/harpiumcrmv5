@@ -33,7 +33,7 @@ vi.mock('@/lib/rate-limit', () => ({
 vi.mock('@/lib/ai/usage', () => ({ logAiUsage: h.log }))
 vi.mock('@/lib/ai/transcricao', async (orig) => ({
   ...(await orig<typeof import('@/lib/ai/transcricao')>()),
-  loadOpenAiKey: async () => h.key,
+  loadTranscribeKey: async () => (h.key ? { provider: 'openai', key: h.key } : null),
   transcribeAudio: h.transcribe,
 }))
 
@@ -64,7 +64,7 @@ describe('POST /api/ai/transcrever-fala', () => {
     expect(await res.json()).toEqual({
       text: 'se o cliente não responder o orçamento em 2 dias, manda um lembrete',
     })
-    expect(h.transcribe).toHaveBeenCalledWith('sk-openai', {
+    expect(h.transcribe).toHaveBeenCalledWith({ provider: 'openai', key: 'sk-openai' }, {
       bytes: expect.any(Uint8Array),
       mimeType: 'audio/ogg',
     })

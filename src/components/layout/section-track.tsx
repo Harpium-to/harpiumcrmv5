@@ -1,26 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { revealDelta, scrollEdges } from "@/lib/scroll-edges";
+import { fitSections } from "@/lib/fit-sections";
 import { PillNav, type PillItem } from "@/components/ui/pill-nav";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /** Old `?tab=` values that now live inside another section. */
 const TAB_ALIASES: Record<string, string> = { playground: "setup" };
+
+/** `.pill-track` padding (0.3rem) and gap (0.25rem), in px. */
+const TRACK_PADDING = 4.8;
+const TRACK_GAP = 4;
 
 /**
  * The top bar's pill track for the current screen's sections.
  *
  * The bar shares its width with the brand, the chips and the account,
  * so a screen with many sections (Agentes has seven) does not fit on a
- * laptop. The track scrolls sideways, and two things make that visible
- * instead of leaving sections silently past the edge:
- *   - an arrow at each end that has more, which scrolls that way;
- *   - the selected section is brought into view, so landing on one
- *     near the end never looks like nothing is selected.
+ * laptop. Nothing scrolls sideways: the sections that fit stay in the
+ * bar, the rest go into a "Mais" menu at its end, and the selected
+ * section is always one of the visible ones (`fitSections`).
+ *
+ * Widths come from an invisible copy of every pill, measured again
+ * whenever the bar or the copy changes size (window, account name
+ * loading, fonts).
  *
  * Reads `?tab=` behind the Suspense boundary Next requires for
  * `useSearchParams`, so the rest of the bar never suspends.
@@ -38,96 +51,96 @@ export function SectionTrack({
   const raw = params.get("tab");
   const tab = raw ? (TAB_ALIASES[raw] ?? raw) : null;
   const value = tab && items.some((i) => i.value === tab) ? tab : fallbackValue;
+  const activeIndex = items.findIndex((i) => i.value === value);
 
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLSpanElement>(null);
+  // Until measured, everything shows (the server render and first paint).
+  const [fit, setFit] = useState<{ visible: number[]; overflow: number[] } | null>(null);
 
   const measure = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const next = scrollEdges(el.scrollLeft, el.scrollWidth, el.clientWidth);
-    setEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
-  }, []);
-
-  // Bring the selected section fully into view (room left for the arrow).
-  const revealActive = useCallback(() => {
-    const el = trackRef.current;
-    const active = el?.querySelector<HTMLElement>('[data-active="true"]');
-    if (!el || !active) return;
-    const delta = revealDelta(el.getBoundingClientRect(), active.getBoundingClientRect());
-    if (delta !== 0) el.scrollLeft += delta;
-  }, []);
-
-  // Watch for anything that changes what is cut off: scrolling, the
-  // bar resizing (window, account name loading), the items changing.
-  // A resize also re-reveals the selected section: the bar narrows
-  // after the first paint, when the account's name arrives, and a
-  // section revealed before that ends up half under the arrow.
-  useEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const frame = requestAnimationFrame(measure);
-    const observer = new ResizeObserver(() => {
-      revealActive();
-      measure();
+    const wrap = wrapRef.current;
+    const copy = measureRef.current;
+    const more = moreRef.current;
+    if (!wrap || !copy || !more) return;
+    const pills = Array.from(copy.querySelectorAll<HTMLElement>(".pill"));
+    if (pills.length !== items.length) return;
+    const next = fitSections({
+      widths: pills.map((p) => p.getBoundingClientRect().width),
+      available: wrap.clientWidth - TRACK_PADDING * 2,
+      moreWidth: more.getBoundingClientRect().width,
+      gap: TRACK_GAP,
+      activeIndex,
     });
-    observer.observe(el);
-    el.addEventListener("scroll", measure, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      el.removeEventListener("scroll", measure);
-    };
-  }, [measure, revealActive, items.length]);
+    setFit((prev) =>
+      prev &&
+      prev.visible.join() === next.visible.join() &&
+      prev.overflow.join() === next.overflow.join()
+        ? prev
+        : next,
+    );
+  }, [items.length, activeIndex]);
 
-  // And whenever the selection changes.
-  useEffect(() => {
-    revealActive();
-  }, [value, revealActive]);
+  useLayoutEffect(() => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (wrapRef.current) observer.observe(wrapRef.current);
+    if (measureRef.current) observer.observe(measureRef.current);
+    return () => observer.disconnect();
+  }, [measure]);
 
-  const scroll = (direction: 1 | -1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * Math.max(120, el.clientWidth * 0.6), behavior: "smooth" });
-  };
-
-  // Mouse affordance only: keyboard and screen-reader users reach
-  // every section through the links themselves (focus scrolls them in).
-  const arrow =
-    "absolute top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-background text-foreground shadow-md ring-1 ring-foreground/10 transition-colors hover:bg-muted";
+  const visibleItems = useMemo(
+    () => (fit ? fit.visible.map((i) => items[i]!) : items),
+    [fit, items],
+  );
+  const overflowItems = useMemo(
+    () => (fit ? fit.overflow.map((i) => items[i]!) : []),
+    [fit, items],
+  );
 
   return (
-    <div className={cn("relative max-w-full min-w-0", className)}>
+    <div
+      ref={wrapRef}
+      className={cn("relative flex min-w-0 flex-1 justify-center", className)}
+    >
+      {/* What every pill would measure, out of sight and out of reach. */}
+      <div
+        aria-hidden
+        inert
+        className="pointer-events-none invisible absolute top-0 left-0 flex"
+      >
+        <PillNav ref={measureRef} items={items} value={value} />
+        <span ref={moreRef} className="pill">
+          Mais <ChevronDown className="size-4" />
+        </span>
+      </div>
+
       <PillNav
-        ref={trackRef}
-        items={items}
+        items={visibleItems}
         value={value}
-        className="max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="max-w-full overflow-hidden"
+        trailing={
+          overflowItems.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger className="pill" title="Mais seções">
+                Mais <ChevronDown className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="w-auto min-w-48">
+                {overflowItems.map((item) => (
+                  <DropdownMenuItem
+                    key={item.value}
+                    render={item.href ? <Link href={item.href} /> : undefined}
+                  >
+                    {item.icon ? <item.icon className="size-4" /> : null}
+                    {item.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null
+        }
       />
-      {edges.left ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden
-          title="Seções anteriores"
-          onClick={() => scroll(-1)}
-          className={cn(arrow, "left-1")}
-        >
-          <ChevronLeft className="size-4" />
-        </button>
-      ) : null}
-      {edges.right ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden
-          title="Mais seções"
-          onClick={() => scroll(1)}
-          className={cn(arrow, "right-1")}
-        >
-          <ChevronRight className="size-4" />
-        </button>
-      ) : null}
     </div>
   );
 }

@@ -98,6 +98,32 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const NAV_GROUPS: NavGroup[] = ["work", "track", "build", "system"];
 
+/**
+ * Modo simples (see `useModoSimples`): the screens that stay in the
+ * menu, and the Agentes sections that stay in the top bar, live floor
+ * first.
+ */
+export const SIMPLE_NAV_HREFS = ["/inbox", "/agents"];
+export const SIMPLE_AGENT_SECTIONS = ["working", "team"];
+
+/** The menu's items for a group, narrowed in the simple mode. */
+export function navItemsFor(group: NavGroup, simple: boolean, withTopbar: boolean): NavItem[] {
+  return NAV_ITEMS.filter(
+    (i) =>
+      i.group === group &&
+      (withTopbar || !i.topbar) &&
+      (!simple || SIMPLE_NAV_HREFS.includes(i.href)),
+  );
+}
+
+/** The sections of a screen as the simple mode shows them. */
+export function simpleSections(href: string, sections: NavSection[] | undefined): NavSection[] | undefined {
+  if (!sections || href !== "/agents") return sections;
+  return SIMPLE_AGENT_SECTIONS.map((v) => sections.find((s) => s.value === v)).filter(
+    (s): s is NavSection => !!s,
+  );
+}
+
 /** Each group's name, in the `Sidebar` namespace. */
 export const NAV_GROUP_LABEL_KEYS: Record<NavGroup, string> = {
   work: "groupWork",

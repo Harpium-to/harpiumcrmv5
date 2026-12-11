@@ -1,14 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { agentsForChannel } from '@/lib/agents/routing'
-import { loadActiveAgents } from '@/lib/agents/store'
+import { accountHasAgents, loadActiveAgents } from '@/lib/agents/store'
 import type { Agent } from '@/lib/agents/types'
 import { aplicarChegada } from '@/lib/atendimento/chegada'
 import { channelOf } from '@/lib/channels/send-text'
 
 import { loadAiConfig } from './config'
 import { NO_SPEECH } from './media-marks'
-import { claimTranscription, FAILURE_TEXT, loadOpenAiKey, transcribeMessage } from './transcricao'
+import { claimTranscription, FAILURE_TEXT, loadTranscribeKey, transcribeMessage } from './transcricao'
 
 // ============================================================
 // A customer's audio or photo, the moment it arrives (plano IA áudio,
@@ -57,8 +57,9 @@ export function planoDoAudio(a: {
 
 /**
  * Whether the AI answers this conversation's channel: an active agent
- * speaks on it, or (with no agent on it) the assistant's auto-reply is
- * on. The same choice `dispatchInboundToAiReply` makes. Never throws.
+ * speaks on it, or (in a CRM with no agents at all) the assistant's
+ * auto-reply is on. The same choice `dispatchInboundToAiReply` makes.
+ * Never throws.
  */
 export async function iaAtendeConversa(
   db: SupabaseClient,
@@ -77,7 +78,9 @@ export async function iaAtendeConversa(
     if (team.length > 0 && agentsForChannel(team, await channelOf(conversationId, db)).length > 0) {
       return true
     }
-    return config.autoReplyEnabled
+    // The single assistant only for a CRM with no agents at all.
+    if (team.length > 0 || !config.autoReplyEnabled) return false
+    return !(await accountHasAgents(db, accountId))
   } catch (err) {
     console.error('[áudio na chegada] não consegui ler a IA do CRM:', err)
     return false
@@ -107,7 +110,7 @@ export async function audioNaChegada(
   try {
     const [autoTranscrever, chave] = await Promise.all([
       autoTranscreverLigado(db, a.accountId),
-      loadOpenAiKey(db, a.accountId),
+      loadTranscribeKey(db, a.accountId),
     ])
     const plano = planoDoAudio({ iaAtende, autoTranscrever, temChave: chave !== null })
     if (plano === 'nada') return { audio: { kind: 'sem_texto' }, iaAtende }

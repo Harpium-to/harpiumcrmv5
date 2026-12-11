@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -17,7 +18,8 @@ import {
 import type { Deal, PipelineStage } from "@/types";
 import { DealCard } from "./deal-card";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { ArrowRight, MessageSquare, Pencil, Plus } from "lucide-react";
+import { ItemContextMenu } from "@/components/ui/context-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency } from "@/lib/currency";
 import { useTranslations } from "next-intl";
@@ -123,8 +125,10 @@ export function PipelineBoard({
               deals={stageDeals}
               totalValue={totalValue}
               currency={defaultCurrency}
+              stages={sortedStages}
               onAddDeal={onAddDeal}
               onEditDeal={onEditDeal}
+              onDealMoved={onDealMoved}
               extras={extras}
               nowMs={nowMs}
             />
@@ -204,8 +208,10 @@ function StageColumn({
   deals,
   totalValue,
   currency,
+  stages,
   onAddDeal,
   onEditDeal,
+  onDealMoved,
   extras,
   nowMs,
 }: {
@@ -213,8 +219,11 @@ function StageColumn({
   deals: Deal[];
   totalValue: number;
   currency: string;
+  /** Every stage of the funnel, in order (the right-click "Mover para"). */
+  stages: PipelineStage[];
   onAddDeal: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
+  onDealMoved: (dealId: string, newStageId: string) => void;
   extras?: FunilExtras;
   nowMs: number;
 }) {
@@ -270,7 +279,9 @@ function StageColumn({
               key={deal.id}
               deal={deal}
               stage={stage}
+              stages={stages}
               onEdit={onEditDeal}
+              onMove={onDealMoved}
               age={stageAge(deal, stage, new Date(nowMs))}
               nextTask={extras?.nextTask.get(deal.id) ?? null}
               conversationId={
@@ -297,37 +308,67 @@ function StageColumn({
 function DraggableDealCard({
   deal,
   stage,
+  stages,
   onEdit,
+  onMove,
   age,
   nextTask,
   conversationId,
 }: {
   deal: Deal;
   stage: PipelineStage;
+  stages: PipelineStage[];
   onEdit: (deal: Deal) => void;
+  onMove: (dealId: string, newStageId: string) => void;
   age: ReturnType<typeof stageAge>;
   nextTask: { title: string; due_at: string | null } | null;
   conversationId: string | null;
 }) {
+  const router = useRouter();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: deal.id,
   });
 
+  // Right-click: the same things the card already does (open it, open the
+  // conversation, drag to another stage). The menu wraps the draggable from
+  // outside, so a press inside the menu (rendered in a portal, but still a
+  // React child of whatever wraps it) never reaches the drag listeners or
+  // the card's click. A right-click never starts a drag: dnd-kit's pointer
+  // sensor only picks up the main button.
   return (
-    <div
-      ref={setNodeRef}
-      {...listeners}
-      {...attributes}
-      style={{ opacity: isDragging ? 0.3 : 1, touchAction: "none" }}
+    <ItemContextMenu
+      actions={[
+        { label: "Abrir negócio", icon: Pencil, onSelect: () => onEdit(deal) },
+        !!conversationId && {
+          label: "Abrir conversa",
+          icon: MessageSquare,
+          onSelect: () => router.push(`/inbox?c=${conversationId}`),
+        },
+        "separator",
+        ...stages
+          .filter((s) => s.id !== stage.id)
+          .map((s) => ({
+            label: `Mover para ${s.name}`,
+            icon: ArrowRight,
+            onSelect: () => onMove(deal.id, s.id),
+          })),
+      ]}
     >
-      <DealCard
-        deal={deal}
-        stage={stage}
-        onEdit={onEdit}
-        age={age}
-        nextTask={nextTask}
-        conversationId={conversationId}
-      />
-    </div>
+      <div
+        ref={setNodeRef}
+        {...listeners}
+        {...attributes}
+        style={{ opacity: isDragging ? 0.3 : 1, touchAction: "none" }}
+      >
+        <DealCard
+          deal={deal}
+          stage={stage}
+          onEdit={onEdit}
+          age={age}
+          nextTask={nextTask}
+          conversationId={conversationId}
+        />
+      </div>
+    </ItemContextMenu>
   );
 }

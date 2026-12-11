@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ComponentType, Ref } from "react";
+import type { ComponentType, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 
 export interface PillItem {
@@ -24,8 +24,10 @@ interface PillNavProps {
   /** Visually hidden label for the surrounding nav/tablist. */
   ariaLabel?: string;
   className?: string;
-  /** The track element, for callers that scroll it (the top bar). */
+  /** The track element, for callers that measure it (the top bar). */
   ref?: Ref<HTMLDivElement>;
+  /** Rendered inside the track after the pills (the top bar's "Mais"). */
+  trailing?: ReactNode;
 }
 
 /**
@@ -46,6 +48,7 @@ export function PillNav({
   ariaLabel,
   className,
   ref,
+  trailing,
 }: PillNavProps) {
   return (
     <div
@@ -103,6 +106,7 @@ export function PillNav({
           </button>
         );
       })}
+      {trailing}
     </div>
   );
 }

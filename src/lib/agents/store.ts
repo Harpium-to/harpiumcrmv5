@@ -222,6 +222,31 @@ export async function loadActiveAgents(
   return ((data ?? []) as unknown as AgentRow[]).map((row) => mapAgentRow(row))
 }
 
+/**
+ * Whether this CRM has created any agent at all, on or off.
+ *
+ * Once it has, the agents screen is the only switch for the AI that
+ * answers customers: with every agent off, nothing answers. The old
+ * single assistant (`ai_configs.auto_reply_enabled`) only answers for
+ * a CRM that never set up an agent. Before this rule, switching the
+ * last agent off silently handed the customers back to that assistant
+ * whenever its switch had been left on, and the AI kept answering
+ * with "0 ativos" on the agents screen.
+ *
+ * Throws on a read error; each caller picks its own failure side.
+ */
+export async function accountHasAgents(
+  db: SupabaseClient,
+  accountId: string,
+): Promise<boolean> {
+  const { count, error } = await db
+    .from('agents')
+    .select('id', { count: 'exact', head: true })
+    .eq('account_id', accountId)
+  if (error) throw error
+  return (count ?? 0) > 0
+}
+
 function toAudienceMode(raw: string | null | undefined): AgentAudienceMode {
   return raw === 'com_etiquetas' || raw === 'sem_etiquetas' ? raw : 'todos'
 }

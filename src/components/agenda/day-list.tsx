@@ -5,6 +5,7 @@ import { Ban, Check, Hourglass, Repeat } from 'lucide-react';
 import { EVENT_STATUS_LABEL } from '@/lib/agenda/status';
 import { addDays, zonedToUtc } from '@/lib/agenda/time';
 import { cn } from '@/lib/utils';
+import { ItemContextMenu, type ContextAction } from '@/components/ui/context-menu';
 import type { AgendaCalendar, AgendaEvent } from '@/types';
 
 import { CalendarAvatar } from './calendar-avatar';
@@ -17,6 +18,8 @@ interface DayListProps {
   dayKey: string;
   now: Date;
   onOpenEvent: (event: AgendaEvent) => void;
+  /** What a right-click on an appointment offers. */
+  eventActions?: (event: AgendaEvent) => ContextAction[];
 }
 
 /** What is on a day, every professional together, in order of time. */
@@ -39,7 +42,7 @@ export function dayItems(calendars: AgendaCalendar[], events: AgendaEvent[], day
 }
 
 /** The day as a list: time, professional, who, what — easy to read on a phone. */
-export function DayList({ calendars, events, dayKey, now, onOpenEvent }: DayListProps) {
+export function DayList({ calendars, events, dayKey, now, onOpenEvent, eventActions }: DayListProps) {
   const items = dayItems(calendars, events, dayKey);
   if (items.length === 0) {
     return (
@@ -56,6 +59,7 @@ export function DayList({ calendars, events, dayKey, now, onOpenEvent }: DayList
         const subtitle = eventSubtitle(event);
         return (
           <li key={event.id}>
+            <ItemContextMenu actions={eventActions?.(event) ?? []}>
             <button
               type="button"
               onClick={() => onOpenEvent(event)}
@@ -91,6 +95,7 @@ export function DayList({ calendars, events, dayKey, now, onOpenEvent }: DayList
                 </span>
               </span>
             </button>
+            </ItemContextMenu>
           </li>
         );
       })}

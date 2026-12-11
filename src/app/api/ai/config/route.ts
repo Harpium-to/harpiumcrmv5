@@ -29,28 +29,29 @@ function bad(message: string) {
  * an empty list — no agent mode anywhere, like the dispatcher does —
  * never to a failed config read.
  */
-async function activeAgentChannels(
+async function agentsSummary(
   supabase: SupabaseClient,
   accountId: string,
-): Promise<string[]> {
+): Promise<{ channels: string[]; hasAgents: boolean }> {
   try {
     const { data, error } = await supabase
       .from('agents')
-      .select('channels')
+      .select('channels, is_active')
       .eq('account_id', accountId)
-      .eq('is_active', true)
     if (error) {
       console.error('[ai/config GET] agents lookup error:', error)
-      return []
+      return { channels: [], hasAgents: false }
     }
+    const rows = (data ?? []) as { channels: string[] | null; is_active: boolean | null }[]
     const merged = new Set<string>()
-    for (const row of (data ?? []) as { channels: string[] | null }[]) {
+    for (const row of rows) {
+      if (row.is_active !== true) continue
       for (const channel of row.channels ?? []) merged.add(channel)
     }
-    return [...merged]
+    return { channels: [...merged], hasAgents: rows.length > 0 }
   } catch (err) {
     console.error('[ai/config GET] agents lookup threw:', err)
-    return []
+    return { channels: [], hasAgents: false }
   }
 }
 
@@ -63,9 +64,11 @@ async function activeAgentChannels(
  *
  * `agent_channels` lists the channels covered by at least one active
  * agent. A thread on one of them is answered through the agents, which
- * ignore `auto_reply_enabled` (see `dispatchInboundToAiReply`); any
- * other thread falls back to that switch. The inbox banner needs both
- * to know whether the bot is live on the thread in front of it.
+ * ignore `auto_reply_enabled` (see `dispatchInboundToAiReply`).
+ * `has_agents` says whether the CRM created any agent, on or off: with
+ * agents, a thread no active agent covers gets no AI at all; only a CRM
+ * without agents falls back to that switch. The inbox banner needs all
+ * three to know whether the bot is live on the thread in front of it.
  */
 export async function GET() {
   try {
@@ -99,15 +102,17 @@ export async function GET() {
       )
     }
 
-    if (!data) return NextResponse.json({ configured: false, agent_channels: [] })
+    if (!data) return NextResponse.json({ configured: false, agent_channels: [], has_agents: false })
     // The keys are selected only to derive the has_* flags; neither is
     // returned to the client.
     const { api_key, embeddings_api_key, ...safe } = data as unknown as Record<string, unknown>
+    const agents = await agentsSummary(supabase, accountId)
     return NextResponse.json({
       configured: true,
       has_key: !!api_key,
       has_embeddings_key: !!embeddings_api_key,
-      agent_channels: await activeAgentChannels(supabase, accountId),
+      agent_channels: agents.channels,
+      has_agents: agents.hasAgents,
       ...safe,
     })
   } catch (err) {

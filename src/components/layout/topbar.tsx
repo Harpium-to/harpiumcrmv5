@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { useTranslations } from "next-intl";
-import { LifeBuoy, LogOut, Menu, Puzzle, Settings as SettingsIcon, User, Wrench } from "lucide-react";
+import { Focus, LifeBuoy, LogOut, Menu, Puzzle, Settings as SettingsIcon, User, Wrench } from "lucide-react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useBrand } from "@/hooks/use-brand";
-import { activeNavItem, defaultSectionFor, sectionsFor } from "@/lib/nav";
+import { activeNavItem, defaultSectionFor, sectionsFor, simpleSections } from "@/lib/nav";
+import { useModoSimples } from "@/hooks/use-modo-simples";
 import { AgentPulseChip } from "@/components/agents/agent-pulse-chip";
 import { SetupChip } from "@/components/setup/setup-chip";
 import { ModeToggle } from "@/components/layout/mode-toggle";
@@ -61,7 +62,11 @@ export function TopBar({ onOpenNav }: TopBarProps) {
   const brand = useBrand();
 
   const current = activeNavItem(pathname);
-  const sections = current ? sectionsFor(current.href, accountRole) : undefined;
+  const [simple, setSimple] = useModoSimples();
+  const allSections = current ? sectionsFor(current.href, accountRole) : undefined;
+  // Modo simples: Agentes keeps the live floor and the team, floor first.
+  const sections =
+    current && simple ? simpleSections(current.href, allSections) : allSections;
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
@@ -133,7 +138,11 @@ export function TopBar({ onOpenNav }: TopBarProps) {
                   icon: s.icon,
                   href: `${current.href}?tab=${s.value}`,
                 }))}
-                fallbackValue={defaultSectionFor(current.href, accountRole) ?? sections[0]!.value}
+                fallbackValue={
+                  simple && current.href === "/agents"
+                    ? sections[0]!.value
+                    : (defaultSectionFor(current.href, accountRole) ?? sections[0]!.value)
+                }
               />
             </Suspense>
           ) : (
@@ -150,16 +159,34 @@ export function TopBar({ onOpenNav }: TopBarProps) {
           <span aria-hidden className={DIVIDER} />
           {/* First steps, while the CRM is still being set up (083).
               On a phone the Painel's card does this job. */}
-          <SetupChip className="hidden sm:inline-flex" />
+          {simple ? null : <SetupChip className="hidden sm:inline-flex" />}
           {/* Busca global (⌘K) and "Novo" (C4). */}
           <BuscaGlobal className="hidden sm:inline-flex" />
-          <Suspense fallback={null}>
-            <NovoMenu className="hidden sm:inline-flex" />
-          </Suspense>
+          {simple ? null : (
+            <Suspense fallback={null}>
+              <NovoMenu className="hidden sm:inline-flex" />
+            </Suspense>
+          )}
           <AgentPulseChip className="hidden sm:inline-flex" />
+          {/* Modo simples: only the inbox and the agents (see
+              useModoSimples). Lit while on; a click switches. */}
+          <button
+            type="button"
+            onClick={() => setSimple(!simple)}
+            aria-pressed={simple}
+            title={simple ? "Sair do modo simples (mostrar tudo)" : "Modo simples: só Caixa de entrada e Agentes"}
+            data-active={simple}
+            className="chip hidden h-10 px-3 text-sm sm:inline-flex"
+          >
+            <Focus className="size-4" />
+            <span className={simple ? "inline" : "hidden 2xl:inline"}>
+              {simple ? "Modo simples" : "Simples"}
+            </span>
+          </button>
           {/* Ferramentas: the extra tools of the CRM (quiz e formulários
               first). Beside the agents chip; on a phone it is in the
               menu drawer instead. */}
+          {simple ? null : (
           <Link
             href="/ferramentas"
             aria-label={t("tools")}
@@ -172,6 +199,7 @@ export function TopBar({ onOpenNav }: TopBarProps) {
                 the room (Agentes has seven), and the icons have titles. */}
             <span className="hidden 2xl:inline">{t("tools")}</span>
           </Link>
+          )}
           <span aria-hidden className={DIVIDER} />
           <NotificationsBell />
           <PageHelp />

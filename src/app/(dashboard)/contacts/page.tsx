@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactTag } from '@/types';
@@ -55,6 +55,10 @@ import {
   MessageCircle,
   Merge,
   CopyCheck,
+  Copy,
+  Eye,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import Link from 'next/link';
 import { ContactForm } from '@/components/contacts/contact-form';
@@ -63,6 +67,12 @@ import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
 import { useCan } from '@/hooks/use-can';
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  type ContextAction,
+} from '@/components/ui/context-menu';
 import { GatedButton } from '@/components/ui/gated-button';
 import { useTranslations } from 'next-intl';
 import { HelpTip } from '@/components/help/help-tip';
@@ -95,6 +105,7 @@ interface ContactWithTags extends Contact {
 export default function ContactsPage() {
   const t = useTranslations('Contacts.page');
   const supabase = createClient();
+  const router = useRouter();
   const canEdit = useCan('send-messages');
   const canEditSettings = useCan('edit-settings');
 
@@ -422,6 +433,76 @@ export default function ContactsPage() {
   function clearTagFilters() {
     setSelectedTagIds([]);
     setPage(0);
+  }
+
+  // Right-click on a row: the same actions as its "…" menu and the
+  // selection bar, for that one contact.
+  function rowActions(contact: ContactWithTags): ContextAction[] {
+    const convId = convByContact[contact.id];
+    const isSelected = selected.has(contact.id);
+    return [
+      { label: 'Abrir contato', icon: Eye, onSelect: () => openDetail(contact.id) },
+      convId ? {
+        label: 'Abrir conversa',
+        icon: MessageCircle,
+        onSelect: () => router.push(`/inbox?c=${convId}`),
+      } : null,
+      contact.phone ? {
+        label: 'Copiar telefone',
+        icon: Copy,
+        onSelect: () => {
+          navigator.clipboard.writeText(contact.phone).then(
+            () => toast.success('Telefone copiado'),
+            () => toast.error('Não consegui copiar o telefone.'),
+          );
+        },
+      } : null,
+      'separator',
+      {
+        label: isSelected ? 'Desmarcar' : 'Selecionar',
+        icon: isSelected ? Square : CheckSquare,
+        onSelect: () => toggleSelect(contact.id),
+      },
+      canEdit && isSelected && selected.size >= 2 && selected.size <= 10 && {
+        label: 'Juntar selecionados',
+        icon: Merge,
+        onSelect: () => {
+          setMergeIds([...selected]);
+          setMergeMode('selected');
+        },
+      },
+      'separator',
+      canEdit && { label: t('editAction'), icon: Pencil, onSelect: () => openEditForm(contact) },
+      canEdit && {
+        label: t('deleteAction'),
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => confirmDelete(contact),
+      },
+    ];
+  }
+
+  function rowMenuItems(contact: ContactWithTags) {
+    const list = rowActions(contact).filter(Boolean) as Exclude<ContextAction, null | false | undefined>[];
+    // No separator at either end or twice in a row.
+    const clean = list.filter(
+      (a, i) => a !== 'separator' || (i > 0 && i < list.length - 1 && list[i - 1] !== 'separator'),
+    );
+    return clean.map((a, i) =>
+      a === 'separator' ? (
+        <DropdownMenuSeparator key={`sep-${i}`} className="bg-border" />
+      ) : (
+        <DropdownMenuItem
+          key={a.label}
+          variant={a.destructive ? 'destructive' : 'default'}
+          disabled={a.disabled}
+          onClick={a.onSelect}
+        >
+          {a.icon ? <a.icon /> : null}
+          {a.label}
+        </DropdownMenuItem>
+      ),
+    );
   }
 
   return (
@@ -766,128 +847,133 @@ export default function ContactsPage() {
               </TableRow>
             ) : (
               contacts.map((contact) => (
-                <TableRow
-                  key={contact.id}
-                  className="group border-border hover:bg-muted/50 cursor-pointer"
-                  onClick={() => openDetail(contact.id)}
-                >
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Checkbox
-                      checked={selected.has(contact.id)}
-                      onCheckedChange={() => toggleSelect(contact.id)}
-                      aria-label={`Selecionar ${contact.name || contact.phone}`}
-                    />
-                  </TableCell>
-                  <TableCell className="text-foreground font-medium">
-                    <span className="inline-flex items-center gap-1.5">
-                      {contact.name || <span className="text-muted-foreground italic">{t('unnamed')}</span>}
-                      {convByContact[contact.id] && (
-                        <Link
-                          href={`/inbox?c=${convByContact[contact.id]}`}
-                          onClick={(e) => e.stopPropagation()}
-                          title="Abrir conversa"
-                          aria-label={`Abrir a conversa com ${contact.name || contact.phone}`}
-                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-muted hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
-                        >
-                          <MessageCircle className="size-3.5" />
-                        </Link>
-                      )}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-xs">
-                    {contact.phone}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground hidden md:table-cell text-sm">
-                    {contact.email || <span className="text-muted-foreground">-</span>}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground hidden lg:table-cell text-sm">
-                    {contact.company || <span className="text-muted-foreground">-</span>}
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <div className="flex flex-wrap gap-1">
-                      {contact.tags && contact.tags.length > 0 ? (
-                        contact.tags.slice(0, 3).map((tag) => (
-                          <span
-                            key={tag.id}
-                            className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                            style={{
-                              backgroundColor: tag.color + '20',
-                              color: tag.color,
-                            }}
-                          >
-                            {tag.name}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                      {contact.tags && contact.tags.length > 3 && (
-                        <span className="text-[10px] text-muted-foreground">
-                          +{contact.tags.length - 3}
-                        </span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground text-xs hidden lg:table-cell">
-                    {new Date(contact.created_at).toLocaleDateString('pt-BR', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:hover)]:opacity-0"
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        }
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="end"
-                        className="bg-popover border-border"
-                      >
+                // A table row can't sit inside the menu's wrapper div, so
+                // the row itself is the right-click trigger (`table-row`
+                // replaces the trigger's default `contents`).
+                <ContextMenu key={contact.id}>
+                  <ContextMenuTrigger
+                    className="table-row group border-border hover:bg-muted/50 cursor-pointer"
+                    render={<TableRow onClick={() => openDetail(contact.id)} />}
+                  >
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        checked={selected.has(contact.id)}
+                        onCheckedChange={() => toggleSelect(contact.id)}
+                        aria-label={`Selecionar ${contact.name || contact.phone}`}
+                      />
+                    </TableCell>
+                    <TableCell className="text-foreground font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        {contact.name || <span className="text-muted-foreground italic">{t('unnamed')}</span>}
                         {convByContact[contact.id] && (
-                          <DropdownMenuItem
-                            render={<Link href={`/inbox?c=${convByContact[contact.id]}`} />}
+                          <Link
+                            href={`/inbox?c=${convByContact[contact.id]}`}
                             onClick={(e) => e.stopPropagation()}
+                            title="Abrir conversa"
+                            aria-label={`Abrir a conversa com ${contact.name || contact.phone}`}
+                            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-muted hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
+                          >
+                            <MessageCircle className="size-3.5" />
+                          </Link>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground font-mono text-xs">
+                      {contact.phone}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground hidden md:table-cell text-sm">
+                      {contact.email || <span className="text-muted-foreground">-</span>}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground hidden lg:table-cell text-sm">
+                      {contact.company || <span className="text-muted-foreground">-</span>}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <div className="flex flex-wrap gap-1">
+                        {contact.tags && contact.tags.length > 0 ? (
+                          contact.tags.slice(0, 3).map((tag) => (
+                            <span
+                              key={tag.id}
+                              className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                              style={{
+                                backgroundColor: tag.color + '20',
+                                color: tag.color,
+                              }}
+                            >
+                              {tag.name}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                        {contact.tags && contact.tags.length > 3 && (
+                          <span className="text-[10px] text-muted-foreground">
+                            +{contact.tags.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground text-xs hidden lg:table-cell">
+                      {new Date(contact.created_at).toLocaleDateString('pt-BR', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:hover)]:opacity-0"
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          }
+                        >
+                          <MoreHorizontal className="size-4" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align="end"
+                          className="bg-popover border-border"
+                        >
+                          {convByContact[contact.id] && (
+                            <DropdownMenuItem
+                              render={<Link href={`/inbox?c=${convByContact[contact.id]}`} />}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-popover-foreground focus:bg-muted focus:text-foreground"
+                            >
+                              <MessageCircle className="size-4" />
+                              Abrir conversa
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditForm(contact);
+                            }}
                             className="text-popover-foreground focus:bg-muted focus:text-foreground"
                           >
-                            <MessageCircle className="size-4" />
-                            Abrir conversa
+                            <Pencil className="size-4" />
+                            {t('editAction')}
                           </DropdownMenuItem>
-                        )}
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditForm(contact);
-                          }}
-                          className="text-popover-foreground focus:bg-muted focus:text-foreground"
-                        >
-                          <Pencil className="size-4" />
-                          {t('editAction')}
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator className="bg-border" />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            confirmDelete(contact);
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                          {t('deleteAction')}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
+                          <DropdownMenuSeparator className="bg-border" />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              confirmDelete(contact);
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                            {t('deleteAction')}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>{rowMenuItems(contact)}</ContextMenuContent>
+                </ContextMenu>
               ))
             )}
           </TableBody>
