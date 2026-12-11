@@ -12,8 +12,9 @@ import { supabaseAdmin } from '@/lib/flows/admin-client'
 // off; the person who switched it off expects silence, at once.
 //
 // The AI may still speak for a CRM when its master switch is on AND
-// something is meant to answer: the auto-reply switch, or an active
-// agent. Given an agent, that agent must still be active too.
+// something is meant to answer: an active agent, or — only in a CRM
+// that never created an agent — the auto-reply switch. Given an agent,
+// that agent must still be active too.
 //
 // Fails closed: when the switches cannot be read, nothing goes. A
 // missed reply lands in the inbox for a person; a reply nobody wanted
@@ -56,14 +57,23 @@ export async function iaPodeEnviar(
       return (agent as { is_active?: boolean } | null)?.is_active === true
     }
 
-    if (c.auto_reply_enabled === true) return true
+    // An active agent can speak. Without one, the single assistant's
+    // switch counts only in a CRM that never created an agent: once
+    // there are agents, every agent off means the AI is off.
     const { count, error: countErr } = await db
       .from('agents')
       .select('id', { count: 'exact', head: true })
       .eq('account_id', accountId)
       .eq('is_active', true)
     if (countErr) return false
-    return (count ?? 0) > 0
+    if ((count ?? 0) > 0) return true
+    if (c.auto_reply_enabled !== true) return false
+    const { count: total, error: totalErr } = await db
+      .from('agents')
+      .select('id', { count: 'exact', head: true })
+      .eq('account_id', accountId)
+    if (totalErr) return false
+    return (total ?? 0) === 0
   } catch (err) {
     console.error('[ia desligada] could not read the switches:', err)
     return false

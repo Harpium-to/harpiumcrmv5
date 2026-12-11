@@ -2205,6 +2205,7 @@
       "enableAssistantDesc": "Master switch. Turns on the “Draft with AI” button in the inbox.",
       "autoReply": "Auto-reply to inbound messages",
       "autoReplyDesc": "The bot answers new inbound messages automatically (only when no flow handles them and no agent is assigned). Hands off to a human when it can’t help.",
+      "autoReplyComAgentes": "This CRM has agents: the Agents screen decides who answers customers. With every agent off, the AI answers no one — this switch only applies to CRMs without agents.",
       "maxAutoReplies": "Auto-replies per conversation",
       "maxAutoRepliesDesc": "At the limit, the AI hands the conversation to a person. With or without a limit, if it sends too many replies within a few minutes (a robot on the other side), it pauses and calls someone.",
       "handoffTo": "Hand off to",

@@ -2205,6 +2205,7 @@
       "enableAssistantDesc": "Interruptor principal. Ativa o botão “Redigir com IA” na caixa de entrada.",
       "autoReply": "Resposta automática a mensagens recebidas",
       "autoReplyDesc": "O bot responde automaticamente a novas mensagens recebidas (apenas quando nenhum fluxo as trata e nenhum atendente está atribuído). Transfere para um humano quando não consegue ajudar.",
+      "autoReplyComAgentes": "Este CRM tem agentes: quem responde aos clientes é a tela de Agentes. Com todos os agentes desligados, a IA não responde ninguém — esta chave só vale para CRMs sem agentes.",
       "maxAutoReplies": "Respostas automáticas por conversa",
       "maxAutoRepliesDesc": "Ao chegar no limite, a IA passa a conversa para uma pessoa. Com ou sem limite, se ela mandar respostas demais em poucos minutos (um robô do outro lado), pausa e chama alguém.",
       "handoffTo": "Transferir para",
