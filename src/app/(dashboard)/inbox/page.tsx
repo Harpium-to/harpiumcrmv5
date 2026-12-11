@@ -8,7 +8,8 @@ import {
   CONVERSATION_SELECT,
   normalizeConversation,
 } from "@/lib/inbox/conversations";
-import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
+import type { Conversation, Message, Contact, ConversationStatus, Tag } from "@/types";
+import { IA_NUNCA_RESPONDE_EVENT, type IaNuncaRespondeDetail } from "@/components/inbox/conversation-state-menu";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useContactAvatars } from "@/hooks/use-contact-avatars";
 import { useSituacoes } from "@/hooks/use-situacoes";
@@ -138,10 +139,15 @@ export default function InboxPage() {
    * realtime channel). The ref is kept in sync via the effect below.
    */
   const knownConvIdsRef = useRef<Set<string>>(new Set());
+  // The rows themselves, for the link opener below.
+  const conversationsRef = useRef<Conversation[]>([]);
+  // The list came at least once (a link before that waits for it).
+  const listLoadedRef = useRef(false);
   useEffect(() => {
     const next = new Set<string>();
     for (const c of conversations) next.add(c.id);
     knownConvIdsRef.current = next;
+    conversationsRef.current = conversations;
   }, [conversations]);
 
   // Pull the conversation row with its `contact` joined and merge it
@@ -157,11 +163,16 @@ export default function InboxPage() {
     hydratingConvIdsRef.current.add(convId);
     try {
       const supabase = createClient();
-      const { data, error } = await supabase
-        .from("conversations")
-        .select(CONVERSATION_SELECT)
-        .eq("id", convId)
-        .maybeSingle();
+      const read = () =>
+        supabase.from("conversations").select(CONVERSATION_SELECT).eq("id", convId).maybeSingle();
+      let { data, error } = await read();
+      // A brand-new contact: the event can beat the row (or its
+      // contact) to this client's read. Try again once before giving
+      // up, so the person shows without a reload.
+      if (!data && !error) {
+        await new Promise((r) => setTimeout(r, 1500));
+        ({ data, error } = await read());
+      }
       if (error) {
         // Supabase errors have non-enumerable properties — log fields
         // explicitly so the console message isn't just `{}`.
@@ -458,8 +469,10 @@ export default function InboxPage() {
         setConversations((prev) => appendConversations(prev, loaded));
         return;
       }
-      if (mode === "refresh") setConversations((prev) => refreshConversations(prev, loaded));
-      else setConversations(loaded);
+      // The first read keeps what realtime brought before it landed
+      // (a new contact writing while the list was still loading).
+      setConversations((prev) => refreshConversations(prev, loaded));
+      listLoadedRef.current = true;
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
@@ -521,6 +534,75 @@ export default function InboxPage() {
     },
     [deepLinkConvId, activeConversation?.id]
   );
+
+  /**
+   * A link to a conversation while the inbox is already open — the
+   * "Nova mensagem de…" notice, a task, the waiting alert. The list
+   * doesn't read again then, so the block above never sees it: open it
+   * here, reading it first when it isn't in the list (a new contact).
+   */
+  useEffect(() => {
+    if (!deepLinkConvId || !listLoadedRef.current) return;
+    if (autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+    autoSelectedForDeepLinkRef.current = deepLinkConvId;
+    if (activeConversation?.id === deepLinkConvId) return;
+    const wanted = deepLinkConvId;
+    void (async () => {
+      let conv = conversationsRef.current.find((c) => c.id === wanted) ?? null;
+      if (!conv) {
+        const { data } = await createClient()
+          .from("conversations")
+          .select(CONVERSATION_SELECT)
+          .eq("id", wanted)
+          .maybeSingle();
+        if (!data || autoSelectedForDeepLinkRef.current !== wanted) return;
+        conv = normalizeConversation(data);
+      }
+      const opened = conv;
+      setConversations((prev) =>
+        prev.some((c) => c.id === opened.id)
+          ? prev.map((c) => (c.id === opened.id && c.unread_count > 0 ? { ...c, unread_count: 0 } : c))
+          : [{ ...opened, unread_count: 0 }, ...prev],
+      );
+      setActiveConversation(opened);
+      setActiveContact(opened.contact ?? null);
+      setMessages([]);
+    })();
+  }, [deepLinkConvId, activeConversation?.id]);
+
+  // "IA nunca responde" turned on or off from the list's menu: the
+  // mark on the photo and the thread's banner change at once; the next
+  // read of the list brings the real tag.
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const { contactId, ligar } = (e as CustomEvent<IaNuncaRespondeDetail>).detail;
+      const patch = (contact: Contact): Contact => {
+        const others = (contact.tags ?? []).filter((t) => !t.ai_never_reply);
+        return {
+          ...contact,
+          tags: ligar
+            ? [
+                ...others,
+                {
+                  id: `ia-nunca-responde-${contactId}`,
+                  name: "IA nunca responde",
+                  color: "#6b7280",
+                  ai_never_reply: true,
+                } as Tag,
+              ]
+            : others,
+        };
+      };
+      setConversations((prev) =>
+        prev.map((c) => (c.contact?.id === contactId ? { ...c, contact: patch(c.contact) } : c)),
+      );
+      setActiveConversation((prev) =>
+        prev?.contact?.id === contactId ? { ...prev, contact: patch(prev.contact) } : prev,
+      );
+    };
+    window.addEventListener(IA_NUNCA_RESPONDE_EVENT, onChange);
+    return () => window.removeEventListener(IA_NUNCA_RESPONDE_EVENT, onChange);
+  }, []);
 
   const handleSelectConversation = useCallback(
     (conv: Conversation) => {

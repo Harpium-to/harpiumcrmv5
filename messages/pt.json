@@ -392,7 +392,10 @@
         "since": "Esperando resposta há {time}",
         "justNow": "Acabou de ser passada para a equipe",
         "late": "atrasada",
-        "takeOver": "Assumir conversa"
+        "takeOver": "Assumir conversa",
+        "dismiss": "Descartar",
+        "dismissTitle": "Tira este aviso sem responder (um teste, ou alguém que não precisa de resposta). A conversa segue normal.",
+        "dismissed": "Aviso descartado."
       }
     },
     "newDeal": {

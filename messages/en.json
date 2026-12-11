@@ -392,7 +392,10 @@
         "since": "Waiting for a reply for {time}",
         "justNow": "Just handed to the team",
         "late": "late",
-        "takeOver": "Take this conversation"
+        "takeOver": "Take this conversation",
+        "dismiss": "Dismiss",
+        "dismissTitle": "Removes this warning without replying (a test, or someone who needs no answer). The conversation carries on as usual.",
+        "dismissed": "Warning dismissed."
       }
     },
     "newDeal": {

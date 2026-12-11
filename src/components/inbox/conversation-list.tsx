@@ -8,6 +8,7 @@ import {
   normalizeConversations,
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
+import { blockingTagOf } from "@/lib/contacts/ai-block";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import {
   AtSign,
@@ -932,6 +933,7 @@ export function ConversationItem({
       ? new Date(state.snoozed_until)
       : null;
   const displayName = contact?.name || contact?.phone || t("unknown");
+  const iaBloqueada = !!blockingTagOf(contact?.tags);
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
@@ -978,8 +980,19 @@ export function ConversationItem({
         isActive && wait.waiting && "ring-1 ring-inset ring-foreground/15",
       )}
     >
-      {/* Avatar */}
-      <ContactAvatar name={displayName} url={contact?.avatar_url} />
+      {/* Avatar, with a small mark when the AI never answers them (097). */}
+      <span className="relative shrink-0">
+        <ContactAvatar name={displayName} url={contact?.avatar_url} />
+        {iaBloqueada ? (
+          <span
+            className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-muted-foreground text-background ring-2 ring-card"
+            title="IA nunca responde este contato"
+            aria-label="IA nunca responde"
+          >
+            <X className="size-2.5" strokeWidth={3} />
+          </span>
+        ) : null}
+      </span>
 
       {/* Content */}
       <div className="min-w-0 flex-1">
@@ -1097,6 +1110,8 @@ export function ConversationItem({
       {withMenu ? (
         <ConversationStateMenu
           conversationId={conversation.id}
+          contactId={contact?.id ?? null}
+          iaBloqueada={iaBloqueada}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           className={cn(

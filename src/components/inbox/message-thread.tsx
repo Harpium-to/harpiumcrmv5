@@ -1364,7 +1364,11 @@ export function MessageThread({
               secondary actions folded in: Buscar, Lembrar amanhã,
               Atualizar and the contact panel (Fase 3 of
               docs/plano-agente-autonomo.md). */}
-          <ConversationStateMenu conversationId={conversation.id}>
+          <ConversationStateMenu
+            conversationId={conversation.id}
+            contactId={conversation.contact?.id ?? contact?.id ?? null}
+            iaBloqueada={!!blockingTagOf(conversation.contact?.tags)}
+          >
             <DropdownMenuItem
               onClick={() => setSearchFor(searchFor === conversation.id ? null : conversation.id)}
               className="text-sm"
