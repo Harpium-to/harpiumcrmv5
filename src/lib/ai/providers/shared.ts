@@ -16,6 +16,16 @@ export interface ProviderArgs {
 }
 
 /**
+ * The newer Claude models (4.6 and up) refuse a conversation that ends
+ * on an assistant turn ("does not support assistant message prefill").
+ * That happens whenever the business spoke last, e.g. "Redigir com IA"
+ * right after the attendant sent "80,00". This user turn closes the
+ * transcript and asks for the business's next message instead.
+ */
+export const NEXT_MESSAGE_NOTE =
+  "(The customer has not replied since the last message above. Write the business's next message, continuing the conversation naturally, without repeating what was already said.)"
+
+/**
  * Coerce a provider's usage block into our normalized `AiUsage`, tolerant
  * of missing/partial fields (providers differ and older API versions may
  * omit counts). Returns null when there's nothing usable, so logging can

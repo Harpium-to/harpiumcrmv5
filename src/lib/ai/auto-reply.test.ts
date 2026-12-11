@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { AiError, type AiConfig } from './types'
 import { MetaApiError } from '@/lib/whatsapp/meta-api'
 import { __resetRateLimitForTests } from '@/lib/rate-limit'
@@ -178,6 +178,10 @@ vi.mock('./admin-client', () => {
             update: (payload: Record<string, unknown>) => {
               const entry = { payload, filters: [] as [string, unknown][] }
               h.state.convUpdates.push(entry)
+              // A pass between agents re-reads the thread: keep its owner.
+              if ('agent_id' in payload && h.state.conv) {
+                h.state.conv = { ...h.state.conv, agent_id: payload.agent_id }
+              }
               if ('ai_autoreply_disabled' in payload) {
                 h.state.updatePayload = payload
               }
@@ -1437,5 +1441,122 @@ describe('dispatchInboundToAiReply — the agent looks things up in a system (Fa
     expect(call.systemPrompt).not.toContain('[[CONSULTAR')
     expect(JSON.stringify(h.engineSendText.mock.calls)).toContain('Tem sim, às 14h e às 16h.')
     expect(con.criarPedido).not.toHaveBeenCalled()
+  })
+})
+
+
+// ------------------------------------------------------------------
+// One agent passes the conversation to another (107), and the agent's
+// hours decide when it answers customers.
+// ------------------------------------------------------------------
+describe('dispatchInboundToAiReply — passing between agents', () => {
+  const atendimento = () =>
+    agentRow({ id: 'agent-1', name: 'Atendimento', objective: 'Dúvidas gerais.', priority: 10 })
+  const agenda = () =>
+    agentRow({
+      id: 'agent-2',
+      name: 'Gerenciador de Agenda',
+      objective: 'Marca e remarca horários.',
+      system_prompt: 'Você cuida da agenda.',
+      is_fallback: false,
+      keywords: ['agendar'],
+      priority: 20,
+    })
+
+  beforeEach(() => {
+    h.state.agents = [agenda(), atendimento()]
+    // Atendimento already owns the thread.
+    h.state.conv = conv({ agent_id: 'agent-1' })
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'user', content: 'quero reagendar minha aula' },
+    ])
+  })
+
+  it('tells the agent who else is on the team', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    const prompt = h.generateReply.mock.calls[0][0].systemPrompt as string
+    expect(prompt).toContain('- Gerenciador de Agenda (setor Atendimento): Marca e remarca horários.')
+    expect(prompt).not.toContain('- Atendimento (')
+  })
+
+  it('hands the thread over and the other agent answers the same message', async () => {
+    h.generateReply
+      .mockResolvedValueOnce({ text: '[[AGENTE Gerenciador de Agenda]]', handoff: false })
+      .mockResolvedValueOnce({ text: 'Claro, qual dia fica melhor?', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    const second = h.generateReply.mock.calls[1][0].systemPrompt as string
+    expect(second).toContain('Você cuida da agenda.')
+    // One hop per message: the second agent is not offered a pass.
+    expect(second).not.toContain('[[AGENTE Name]]')
+    expect(h.state.convUpdates.some((u) => u.payload.agent_id === 'agent-2')).toBe(true)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(h.engineSendText.mock.calls)).toContain('Claro, qual dia fica melhor?')
+    expect(runOutcomes()).toEqual(
+      expect.arrayContaining([
+        { status: 'skipped', reason: 'passou_para_agente' },
+        { status: 'replied', reason: null },
+      ]),
+    )
+  })
+
+  it('a name that is nobody\'s is just taken out of the reply', async () => {
+    h.generateReply.mockResolvedValue({ text: '[[AGENTE Financeiro]] Oi, tudo bem?', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    const sent = JSON.stringify(h.engineSendText.mock.calls)
+    expect(sent).toContain('Oi, tudo bem?')
+    expect(sent).not.toContain('AGENTE')
+  })
+
+  it('gives every reply the date with the next days worked out', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    const prompt = h.generateReply.mock.calls[0][0].systemPrompt as string
+    expect(prompt).toContain('- amanhã: ')
+    expect(prompt).toContain('- depois de amanhã: ')
+  })
+})
+
+describe('dispatchInboundToAiReply — when an agent answers (107)', () => {
+  // Saturday, 12 December 2026, 10:00 in São Paulo.
+  const SABADO = new Date('2026-12-12T13:00:00Z')
+  // Monday, 14 December 2026, 10:00 in São Paulo.
+  const SEGUNDA = new Date('2026-12-14T13:00:00Z')
+
+  const comercial = () =>
+    agentRow({ id: 'agent-1', name: 'Comercial', horario_conversas: 'no_horario', work_days: [1, 2, 3, 4, 5], work_start: '05:00', work_end: '20:00' })
+  const plantao = () =>
+    agentRow({ id: 'agent-2', name: 'Plantão', is_fallback: false, horario_conversas: 'fora_do_horario', work_days: [1, 2, 3, 4, 5], work_start: '05:00', work_end: '20:00' })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('on the weekend the plantão agent answers, even on a thread the business agent owned', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(SABADO)
+    h.state.agents = [comercial(), plantao()]
+    h.state.conv = conv({ agent_id: 'agent-1' })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.state.runInserts[0]).toMatchObject({ agent_id: 'agent-2' })
+  })
+
+  it('on Monday morning the business agent takes the thread back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(SEGUNDA)
+    h.state.agents = [comercial(), plantao()]
+    h.state.conv = conv({ agent_id: 'agent-2' })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.runInserts[0]).toMatchObject({ agent_id: 'agent-1' })
+  })
+
+  it('a business-hours agent alone stays quiet out of hours', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(SABADO)
+    h.state.agents = [comercial()]
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBe('no_route')
+    expect(h.generateReply).not.toHaveBeenCalled()
   })
 })

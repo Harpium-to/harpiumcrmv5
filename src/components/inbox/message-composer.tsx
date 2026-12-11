@@ -29,6 +29,8 @@ import {
   CalendarClock,
   StickyNote,
   Smile,
+  Wand2,
+  Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -70,6 +72,7 @@ import { NoteComposer } from "./note-composer";
 import { OPEN_NOTE_EVENT } from "@/lib/inbox/atalhos";
 import { ATTACH_FILE_EVENT, EMOJIS, kindForFile, PICKER_ACCEPT } from "@/lib/inbox/arquivos";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { REWRITE_IDLE_MS, shouldOfferRewrite } from "@/lib/ai/reescrever";
 import { matchQuickReplies, moveHighlight, slashQuery } from "@/lib/inbox/slash";
 import { fillQuickReply, type QuickReplyContact } from "@/lib/quick-replies/variables";
 
@@ -171,6 +174,20 @@ export function MessageComposer({
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // "Melhorar texto": once the person stops typing, a small button over
+  // the box rewrites what they wrote (spelling, punctuation, a little
+  // polish). `rewriteIdle` flips on REWRITE_IDLE_MS after the last key;
+  // `beforeRewrite` keeps the original so "Desfazer" can bring it back
+  // until they type again.
+  const [rewriteIdle, setRewriteIdle] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
+  const [beforeRewrite, setBeforeRewrite] = useState<string | null>(null);
+  useEffect(() => {
+    setRewriteIdle(false);
+    if (!text.trim()) return;
+    const id = window.setTimeout(() => setRewriteIdle(true), REWRITE_IDLE_MS);
+    return () => window.clearTimeout(id);
+  }, [text]);
 
   // Interactive-message builder dialog + quick-reply picker.
   const [interactiveOpen, setInteractiveOpen] = useState(false);
@@ -282,6 +299,7 @@ export function MessageComposer({
       onSend(trimmed, replyTo?.id);
       setLastSent(trimmed);
       setText("");
+      setBeforeRewrite(null);
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
       }
@@ -294,6 +312,7 @@ export function MessageComposer({
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const value = e.target.value;
       setText(value);
+      setBeforeRewrite(null);
       // A new "/…" opens the list again; a new search starts at the top.
       if (!value.startsWith("/")) setSlashClosed(false);
       setSlashIndex(0);
@@ -345,6 +364,64 @@ export function MessageComposer({
       setDrafting(false);
     }
   }, [drafting, conversationId, adjustHeight]);
+
+  // Put text in the box and keep the cursor at the end (after a rewrite
+  // or its undo).
+  const replaceText = useCallback(
+    (next: string) => {
+      setText(next);
+      requestAnimationFrame(() => {
+        adjustHeight();
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      });
+    },
+    [adjustHeight]
+  );
+
+  const handleRewrite = useCallback(async () => {
+    const original = text;
+    if (rewriting || !shouldOfferRewrite(original)) return;
+    setRewriting(true);
+    try {
+      const res = await fetch("/api/ai/reescrever", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: original, conversation_id: conversationId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.code === "ai_not_configured") {
+          toast.error("A IA ainda não está configurada — ative em Agentes › Configuração.");
+        } else {
+          toast.error(data.error ?? "Não consegui melhorar o texto.");
+        }
+        return;
+      }
+      const better = typeof data.text === "string" ? data.text.trim() : "";
+      // Typed meanwhile: what they wrote now wins over the old rewrite.
+      if (!better || textareaRef.current?.value !== original) return;
+      if (better === original.trim()) {
+        toast.success("O texto já estava certinho.");
+        return;
+      }
+      replaceText(better);
+      setBeforeRewrite(original);
+    } catch {
+      toast.error("Não consegui falar com a IA.");
+    } finally {
+      setRewriting(false);
+    }
+  }, [text, rewriting, conversationId, replaceText]);
+
+  const undoRewrite = useCallback(() => {
+    if (beforeRewrite === null) return;
+    replaceText(beforeRewrite);
+    setBeforeRewrite(null);
+  }, [beforeRewrite, replaceText]);
 
   // ---- Interactive message + quick replies --------------------------
 
@@ -1111,6 +1188,38 @@ export function MessageComposer({
             </GatedButton>
           ) : null}
 
+          <div className="relative min-w-0 flex-1">
+          {/* "Melhorar texto" / "Desfazer": floats over the box's top
+              right corner once the person stops typing. */}
+          {!readOnly && !sessionExpired && (rewriting || beforeRewrite !== null || (rewriteIdle && shouldOfferRewrite(text))) ? (
+            <div className="motion-enter absolute bottom-full right-1.5 z-10 mb-1.5 flex items-center gap-1">
+              {beforeRewrite !== null && !rewriting ? (
+                <button
+                  type="button"
+                  onClick={undoRewrite}
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  {t("rewriteUndo")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleRewrite()}
+                  disabled={rewriting}
+                  title={t("rewriteTitle")}
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-primary/30 bg-background px-2.5 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-primary/10 disabled:opacity-70"
+                >
+                  {rewriting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-3.5 w-3.5" />
+                  )}
+                  {rewriting ? t("rewriting") : t("rewrite")}
+                </button>
+              )}
+            </div>
+          ) : null}
           <textarea
             ref={textareaRef}
             data-composer
@@ -1132,10 +1241,11 @@ export function MessageComposer({
             // The placeholder text also surfaces the read-only state.
             title={readOnly ? t("readOnlyTitle") : undefined}
             className={cn(
-              "flex-1 resize-none rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground outline-none transition-colors focus:border-primary/50",
+              "block w-full resize-none rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground outline-none transition-colors focus:border-primary/50",
               (sessionExpired || readOnly) && "cursor-not-allowed opacity-50"
             )}
           />
+          </div>
 
           {/* Empty box: the mic, as in WhatsApp Web. Typing brings Send back. */}
           {text.trim() ? (

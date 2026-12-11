@@ -7,6 +7,7 @@
 // ============================================================
 
 import type { NadaAResponder } from '@/lib/ai/decisao'
+import type { HorarioConversas } from './horario-conversas'
 
 /** Live operational state, written by the runner — not the operator's switch. */
 export type AgentStatus =
@@ -91,6 +92,8 @@ export interface Agent {
   retomarHoras: number | null
   /** "Pesquisar na web": domains it may use; empty = any (101). */
   sitesPesquisa: string[]
+  /** When it answers customers: any hour, only in, or only out of its working hours (107). */
+  horarioConversas: HorarioConversas
   /** Human this agent hands off to; null → the shared queue. */
   handoffAgentId: string | null
   createdAt: string

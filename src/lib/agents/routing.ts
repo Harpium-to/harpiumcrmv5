@@ -102,7 +102,8 @@ export function agentsForChannel(agents: Agent[], channel: string): Agent[] {
  *   1. The highest-priority active agent with a matching keyword.
  *      Ties break on the older agent, so the choice is stable across
  *      deploys and reorderings rather than depending on row order.
- *   2. The account's fallback agent, if it is active.
+ *   2. The account's fallback agent, if it is active and on shift;
+ *      otherwise an agent that answers only outside its hours (107).
  *   3. Nobody — the caller leaves the thread to a human.
  *
  * Returns the matched keyword alongside the agent so the run log can
@@ -152,6 +153,10 @@ export function pickAgent(
 
   if (best) return best
 
-  const fallback = active.find((a) => a.isFallback)
+  // The default agent; when it is off shift (107), the "plantão" agent
+  // that answers only outside its hours takes the unmatched message.
+  const fallback =
+    active.find((a) => a.isFallback) ??
+    active.find((a) => a.horarioConversas === 'fora_do_horario')
   return fallback ? { agent: fallback, matchedKeyword: null } : null
 }

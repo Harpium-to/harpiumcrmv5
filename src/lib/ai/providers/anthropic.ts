@@ -9,6 +9,7 @@ import {
 } from '../web-tools'
 import {
   mergeConsecutive,
+  NEXT_MESSAGE_NOTE,
   normalizeUsage,
   providerHttpError,
   toNetworkError,
@@ -35,16 +36,22 @@ interface AnthropicResponse {
  * Anthropic's Messages API requires strictly alternating roles that
  * begin with `user`. Merge consecutive turns, then drop any leading
  * assistant turns (an agent greeting before the customer said anything)
- * so the transcript always starts on the customer. Guarantees a valid,
- * non-empty payload.
+ * so the transcript always starts on the customer, and close it with a
+ * user turn when the business spoke last (no prefill on Claude 4.6+).
+ * Guarantees a valid, non-empty payload.
  */
-function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
+export function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
   const merged = mergeConsecutive(messages)
   while (merged.length > 0 && merged[0].role === 'assistant') {
     merged.shift()
   }
   if (merged.length === 0) {
     return [{ role: 'user', content: '(The customer has not sent a message yet.)' }]
+  }
+  // Must end on the customer: Claude 4.6+ rejects a trailing assistant
+  // turn (prefill). The business spoke last → ask for its next message.
+  if (merged[merged.length - 1].role === 'assistant') {
+    merged.push({ role: 'user', content: NEXT_MESSAGE_NOTE })
   }
   return merged
 }

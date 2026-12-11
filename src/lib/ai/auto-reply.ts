@@ -32,6 +32,10 @@ import { latestUserMessage } from './query'
 import type { AiConfig, AiUsage } from './types'
 import { accountHasAgents, loadActiveAgents } from '@/lib/agents/store'
 import { acceptsContact, agentsForChannel, pickAgent } from '@/lib/agents/routing'
+import { atendeAgora } from '@/lib/agents/horario-conversas'
+import { agoraPrompt } from './agora'
+import { composePrompt } from '@/lib/agents/escolher'
+import { colegasParaPassar, parsePassagem, passagemPrompt, resolvePassagem } from '@/lib/agents/passagem'
 import {
   finishAgentRun,
   recordInstantRun,
@@ -110,6 +114,12 @@ interface DispatchArgs {
    * message, and the result goes in as a system note.
    */
   consulta?: ConsultaFeita
+  /**
+   * This turn was passed on by another agent ([[AGENTE Nome]],
+   * lib/agents/passagem.ts): the agent now stamped on the thread
+   * answers the same message, and may not pass it on again.
+   */
+  passadaPor?: string
 }
 
 /**
@@ -269,6 +279,9 @@ async function runAutoReply(
     // return before anyone is identified.
     let agent: Agent | null = null
     let matchedKeyword: string | null = null
+    // The agents that may take this thread right now (channel, tags,
+    // shift): who this agent can pass the conversation to.
+    let equipe: Agent[] = []
 
     if (agentMode) {
       // Who may take this contact at all, by its tags (090): an agent
@@ -280,6 +293,12 @@ async function runAutoReply(
         const contactTags = await loadContactTagIds(db, contactId)
         eligible = agents.filter((a) => acceptsContact(a, contactTags))
       }
+      // Who is on shift for customers now (107): a business-hours agent
+      // steps aside at night, the "plantão" agent steps aside by day.
+      // Before the owner check, so the thread moves between them.
+      const agora = new Date()
+      eligible = eligible.filter((a) => atendeAgora(a, agora))
+      equipe = eligible
 
       // A thread sticks to the agent that already owns it. Re-routing
       // every turn would let "quero comprar" land on sales and the
@@ -803,7 +822,17 @@ async function runAutoReply(
           ? await conectoresParaIa(db, accountId)
           : []
 
+      // Who else on the team could take this thread now, so the agent
+      // can pass a subject that is another's (lib/agents/passagem.ts).
+      // Not on a turn that was itself passed on: one hop per message.
+      const colegas =
+        agent && !args.passadaPor && !args.consulta ? colegasParaPassar(agent, equipe) : []
+      const passagemBlock = passagemPrompt(colegas)
+
       const capabilities = [
+        // The date, with the next days worked out (lib/ai/agora.ts).
+        agoraPrompt(new Date(), agent?.timezone),
+        passagemBlock,
         webOn ? webPrompt(webSites) : null,
         conectores.length > 0 ? conectoresPrompt(conectores) : null,
         scheduling
@@ -839,10 +868,46 @@ async function runAutoReply(
         messages: args.consulta ? [...messages, consultaParaMensagem(args.consulta)] : messages,
         serverTools: webOn ? buildWebTools(callConfig.model, webSites) : undefined,
       })
-      const { handoff, usage } = generated
+      const { usage } = generated
+      // [[AGENTE Nome]]: the subject is another agent's. The thread is
+      // stamped with it and it answers this same message now; this
+      // agent's words, if any, are dropped. A name that is nobody's is
+      // just taken out of the text.
+      const passagem = parsePassagem(generated.text)
+      const alvo = colegas.length > 0 ? resolvePassagem(passagem.alvo, colegas) : null
+      if (agent && alvo) {
+        void logAiUsage(db, {
+          accountId,
+          conversationId,
+          source: 'auto_reply',
+          provider: callConfig.provider,
+          model: callConfig.model,
+          usage,
+        })
+        await closePendingReply(db, pendingId, 'dropped', { reason: 'passou_para_agente' })
+        const { error: stampErr } = await db
+          .from('conversations')
+          .update({ agent_id: alvo.id })
+          .eq('id', conversationId)
+        if (stampErr) console.error('[ai auto-reply] could not pass the thread:', stampErr)
+        if (run) {
+          await finishAgentRun(db, run, {
+            status: 'skipped',
+            reason: 'passou_para_agente',
+            output: `Passou para ${alvo.name}`,
+            usage,
+          })
+        }
+        if (!stampErr) {
+          await runAutoReply({ ...args, passadaPor: agent.id }, report)
+        }
+        return
+      }
+      // A [[HANDOFF]] alongside a marker that named nobody still hands off.
+      const handoff = generated.handoff
       // Memory markers never reach the customer; what they hold is kept
       // for the next conversation (any agent of this CRM reads it).
-      const remembered = extractMemoryMarkers(generated.text)
+      const remembered = extractMemoryMarkers(passagem.text)
       if (agent && remembered.facts.length > 0) {
         for (const fact of remembered.facts) {
           await rememberFact(db, {
@@ -1175,24 +1240,6 @@ async function loadContactTagIds(
     return []
   }
   return ((data ?? []) as { tag_id: string }[]).map((r) => r.tag_id)
-}
-
-/**
- * The business context and the agent's role, in that order.
- *
- * They answer different questions — the account prompt says what the
- * company is, the agent prompt says who is speaking — and an agent
- * that loses the account's context would cheerfully invent the
- * business around itself. Labelled so the model reads the second block
- * as its own brief rather than as more facts about the company.
- */
-function composePrompt(config: AiConfig, agent: Agent | null): string | null {
-  const business = config.systemPrompt?.trim() || null
-  if (!agent) return business
-  const role = agent.systemPrompt.trim()
-  if (!role) return business
-  const block = `Your specific role in this conversation:\n${role}`
-  return business ? `${business}\n\n${block}` : block
 }
 
 /**

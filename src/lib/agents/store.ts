@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/auth/account-context'
 import { toNadaAResponder, toRetomarHoras } from '@/lib/ai/decisao'
 import type { Agent, AgentAudienceMode, AgentRun, AgentRunStatus } from './types'
+import { toHorarioConversas } from './horario-conversas'
 
 // ============================================================
 // Reading agents and their runs.
@@ -21,15 +22,20 @@ export const AGENT_COLUMNS_090 = `${AGENT_COLUMNS}, split_replies, reply_delay_s
 /** With what it does when there is nothing to answer, and where it may search (101). */
 export const AGENT_COLUMNS_101 = `${AGENT_COLUMNS_090}, quando_nada_a_responder, retomar_horas, sites_pesquisa`
 
+/** With when it answers customers (107). */
+export const AGENT_COLUMNS_107 = `${AGENT_COLUMNS_101}, horario_conversas`
+
 /**
  * Run a query with the newest columns, and again with fewer on a
- * database that does not have 101 (or 090) yet. Safe for writes too: a
+ * database that does not have 107 (or 101, or 090) yet. Safe for writes too: a
  * select naming a missing column fails the whole statement, so nothing
  * was written the first time.
  */
 export async function withAgentColumns<R extends { error: { code?: string } | null }>(
   run: (columns: string) => PromiseLike<R>,
 ): Promise<R> {
+  const newest = await run(AGENT_COLUMNS_107)
+  if (!isMissingColumn(newest.error)) return newest
   const first = await run(AGENT_COLUMNS_101)
   if (!isMissingColumn(first.error)) return first
   const second = await run(AGENT_COLUMNS_090)
@@ -77,6 +83,7 @@ interface AgentRow {
   // 101; absent on a database without it.
   quando_nada_a_responder?: string | null
   retomar_horas?: number | null
+  horario_conversas?: string | null
   sites_pesquisa?: string[] | null
   handoff_agent_id: string | null
   created_at: string
@@ -128,6 +135,7 @@ export function mapAgentRow(row: AgentRow): Agent {
     audienceTagIds: row.audience_tag_ids ?? [],
     nadaAResponder: toNadaAResponder(row.quando_nada_a_responder),
     retomarHoras: toRetomarHoras(row.retomar_horas),
+    horarioConversas: toHorarioConversas(row.horario_conversas),
     sitesPesquisa: row.sites_pesquisa ?? [],
     handoffAgentId: row.handoff_agent_id,
     createdAt: row.created_at,

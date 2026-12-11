@@ -45,6 +45,7 @@ function agent(over: Partial<Agent> & { id: string }): Agent {
     nadaAResponder: 'quieto',
     retomarHoras: null,
     sitesPesquisa: [],
+    horarioConversas: 'sempre',
     handoffAgentId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
