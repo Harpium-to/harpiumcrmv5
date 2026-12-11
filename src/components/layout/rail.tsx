@@ -4,15 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { X } from "lucide-react";
+import { LayoutGrid, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
   NAV_GROUP_LABEL_KEYS,
-  NAV_ITEMS,
+  navItemsFor,
   visibleNavGroups,
   type NavItem,
 } from "@/lib/nav";
+import { useModoSimples } from "@/hooks/use-modo-simples";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmContext } from "@/hooks/use-crm-context";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
@@ -73,6 +74,7 @@ export function Rail({ open = false, onClose }: RailProps) {
   // makes it a viewer here, but it still gets the whole menu.
   const crm = useCrmContext(accountId);
   const groups = visibleNavGroups(accountRole, crm?.viaAgency ?? false);
+  const [simple, setSimple] = useModoSimples();
   const totalUnread = useTotalUnread();
   const pendingApprovals = usePendingApprovals(
     accountId,
@@ -165,7 +167,7 @@ export function Rail({ open = false, onClose }: RailProps) {
           {groups.map((group, groupIndex) => {
             // Top-bar items (Ferramentas, Notificações, Ajuda) have
             // their own buttons up there.
-            const items = NAV_ITEMS.filter((i) => i.group === group && !i.topbar);
+            const items = navItemsFor(group, simple, false);
             if (items.length === 0) return null;
             const groupLabel = t(NAV_GROUP_LABEL_KEYS[group]);
             return (
@@ -290,6 +292,31 @@ export function Rail({ open = false, onClose }: RailProps) {
               </div>
             );
           })}
+          {simple ? (
+            // Modo simples: the rest of the CRM is one click away.
+            <>
+              <div aria-hidden className="mx-3 my-2 h-px shrink-0 bg-current opacity-20" />
+              <button
+                type="button"
+                onClick={() => setSimple(false)}
+                aria-label="Mostrar tudo"
+                title="Mostrar tudo"
+                className="flex h-10 shrink-0 items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground"
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center">
+                  <LayoutGrid className="size-[1.15rem]" />
+                </span>
+                <span
+                  className={cn(
+                    "truncate pr-3 text-sm whitespace-nowrap opacity-0 transition-opacity duration-150",
+                    RAIL_OPEN_SHOW,
+                  )}
+                >
+                  Mostrar tudo
+                </span>
+              </button>
+            </>
+          ) : null}
         </div>
       </nav>
 
@@ -328,7 +355,7 @@ export function Rail({ open = false, onClose }: RailProps) {
           {groups.map((group) => {
             // The phone has no room for the top bar's chips, so the
             // drawer lists every route, top-bar ones included.
-            const items = NAV_ITEMS.filter((i) => i.group === group);
+            const items = navItemsFor(group, simple, true);
             if (items.length === 0) return null;
             const groupLabel = t(NAV_GROUP_LABEL_KEYS[group]);
             return (
@@ -395,6 +422,16 @@ export function Rail({ open = false, onClose }: RailProps) {
               </section>
             );
           })}
+          {simple ? (
+            <button
+              type="button"
+              onClick={() => setSimple(false)}
+              className="flex items-center gap-3 rounded-full px-4 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <LayoutGrid className="size-[1.15rem]" />
+              Mostrar tudo
+            </button>
+          ) : null}
         </div>
       </aside>
     </>

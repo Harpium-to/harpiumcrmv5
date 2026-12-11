@@ -24,6 +24,8 @@ import { AgentCard } from "@/components/agents/agent-card";
 import { AgentForm } from "@/components/agents/agent-form";
 import { AgentLiveFeed } from "@/components/agents/agent-live-feed";
 import { AgentsWorking } from "@/components/agents/agents-working";
+import { AgentsStage } from "@/components/agents/agents-stage";
+import { useModoSimples } from "@/hooks/use-modo-simples";
 import { AgentNetwork } from "@/components/agents/agent-network";
 import { AgentApprovals } from "@/components/agents/agent-approvals";
 import { AgentRondas } from "@/components/agents/agent-rondas";
@@ -82,6 +84,8 @@ function AgentsPageInner() {
   const canDecide = accountRole ? hasMinRole(accountRole, "agent") : false;
 
   const tabParam = params.get("tab");
+  // Modo simples opens on the live floor, the stage on top.
+  const [simple] = useModoSimples();
   // "Teste" became part of Ajustes; an old ?tab=playground link opens
   // Ajustes scrolled to the test.
   const tab: Tab =
@@ -94,7 +98,9 @@ function AgentsPageInner() {
           tabParam === "approvals" ||
           tabParam === "setup"
         ? tabParam
-        : "team";
+        : simple
+          ? "working"
+          : "team";
 
   useEffect(() => {
     if (tabParam !== "playground") return;
@@ -420,6 +426,15 @@ function AgentsPageInner() {
 
       {tab === "working" ? (
         <div className="space-y-8">
+          {simple ? (
+            <AgentsStage
+              agents={agents}
+              stats={stats}
+              runs={runs}
+              freshIds={freshIds}
+              currentByAgent={currentByAgent}
+            />
+          ) : null}
           <AgentsWorking
             agents={agents}
             currentByAgent={currentByAgent}

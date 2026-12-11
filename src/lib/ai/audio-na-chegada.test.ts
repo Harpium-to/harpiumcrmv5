@@ -31,7 +31,7 @@ vi.mock('@/lib/channels/send-text', () => ({ channelOf: async () => h.channel })
 vi.mock('@/lib/atendimento/chegada', () => ({ aplicarChegada: h.chegada }))
 vi.mock('./transcricao', () => ({
   FAILURE_TEXT: { no_key: 'Falta a chave da OpenAI do CRM.' },
-  loadOpenAiKey: async () => h.key,
+  loadTranscribeKey: async () => (h.key ? { provider: 'openai', key: h.key } : null),
   claimTranscription: async () => h.claimed,
   transcribeMessage: h.transcribe,
 }))

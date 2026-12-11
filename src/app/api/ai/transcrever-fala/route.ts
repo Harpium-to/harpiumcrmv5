@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { supabaseAdmin } from '@/lib/ai/admin-client'
-import { FAILURE_TEXT, loadOpenAiKey, TRANSCRIBE_MODEL, transcribeAudio } from '@/lib/ai/transcricao'
+import { FAILURE_TEXT, loadTranscribeKey, TRANSCRIBE_MODEL, transcribeAudio } from '@/lib/ai/transcricao'
 import { logAiUsage } from '@/lib/ai/usage'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     }
 
     const db = supabaseAdmin()
-    const key = await loadOpenAiKey(db, accountId)
+    const key = await loadTranscribeKey(db, accountId)
     if (!key) {
       return NextResponse.json({ error: FAILURE_TEXT.no_key, code: 'no_key' }, { status: 400 })
     }
@@ -58,16 +58,19 @@ export async function POST(request: Request) {
       mimeType,
     })
     if (!result) {
-      return NextResponse.json({ error: 'A OpenAI não conseguiu transcrever agora. Tente de novo.' }, { status: 502 })
+      return NextResponse.json({ error: 'Não consegui transcrever agora. Tente de novo.' }, { status: 502 })
     }
-    await logAiUsage(db, {
-      accountId,
-      conversationId: null,
-      source: 'transcription',
-      provider: 'openai',
-      model: TRANSCRIBE_MODEL,
-      usage: result.usage,
-    })
+    // Groq is free and reports no tokens: only OpenAI goes to Custos.
+    if (key.provider === 'openai') {
+      await logAiUsage(db, {
+        accountId,
+        conversationId: null,
+        source: 'transcription',
+        provider: 'openai',
+        model: TRANSCRIBE_MODEL,
+        usage: result.usage,
+      })
+    }
 
     const text = result.text.trim().slice(0, TEXTO_MAX)
     if (!text) {

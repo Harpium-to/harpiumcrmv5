@@ -8,7 +8,7 @@ import { channelOf } from '@/lib/channels/send-text'
 
 import { loadAiConfig } from './config'
 import { NO_SPEECH } from './media-marks'
-import { claimTranscription, FAILURE_TEXT, loadOpenAiKey, transcribeMessage } from './transcricao'
+import { claimTranscription, FAILURE_TEXT, loadTranscribeKey, transcribeMessage } from './transcricao'
 
 // ============================================================
 // A customer's audio or photo, the moment it arrives (plano IA áudio,
@@ -110,7 +110,7 @@ export async function audioNaChegada(
   try {
     const [autoTranscrever, chave] = await Promise.all([
       autoTranscreverLigado(db, a.accountId),
-      loadOpenAiKey(db, a.accountId),
+      loadTranscribeKey(db, a.accountId),
     ])
     const plano = planoDoAudio({ iaAtende, autoTranscrever, temChave: chave !== null })
     if (plano === 'nada') return { audio: { kind: 'sem_texto' }, iaAtende }
