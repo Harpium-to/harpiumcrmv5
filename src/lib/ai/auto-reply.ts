@@ -447,6 +447,7 @@ async function runAutoReply(
           contactId,
           text: notice,
           aiGenerated: true,
+          aiAgentName: agent?.name ?? null,
         })
         return { status: 'handoff', output: notice }
       } catch (err) {
@@ -1160,6 +1161,7 @@ async function runAutoReply(
         contactId,
         parts,
         typing,
+        agentName: agent?.name ?? null,
       })
       await closePendingReply(db, pendingId, 'sent', { parts })
       if (pedido && agent) {

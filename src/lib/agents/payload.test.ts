@@ -142,3 +142,16 @@ describe('parseSites', () => {
     expect(parseSites('')).toEqual([])
   })
 })
+
+describe('mais de um horário (108)', () => {
+  it('aceita e normaliza os horários a mais', () => {
+    const r = parseAgentPayload({ faixas_extras: [{ dias: [1, 2], inicio: '16:00', fim: '20:00' }] }, { partial: true })
+    expect('values' in r && r.values.faixas_extras).toEqual([{ dias: [1, 2], inicio: '16:00', fim: '20:00' }])
+  })
+
+  it('recusa um horário sem dia ou com hora inválida', () => {
+    expect(parseAgentPayload({ faixas_extras: [{ dias: [], inicio: '16:00', fim: '20:00' }] }, { partial: true })).toHaveProperty('error')
+    expect(parseAgentPayload({ faixas_extras: [{ dias: [1], inicio: '25:00', fim: '20:00' }] }, { partial: true })).toHaveProperty('error')
+    expect(parseAgentPayload({ faixas_extras: 'x' }, { partial: true })).toHaveProperty('error')
+  })
+})

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, MailOpen, MailWarning, MoreHorizontal, Pin, PinOff, X } from "lucide-react";
+import { Bot, BotOff, Clock, MailOpen, MailWarning, MoreHorizontal, Pin, PinOff, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,10 @@ import {
 } from "@/lib/inbox/estado";
 import { cn } from "@/lib/utils";
 
+/** Fired after "IA nunca responde" changes on a contact, so the list redraws it at once. */
+export const IA_NUNCA_RESPONDE_EVENT = "harpium:ia-nunca-responde";
+export type IaNuncaRespondeDetail = { contactId: string; ligar: boolean };
+
 /** "2026-12-05T09:00" for a datetime-local input, in local time. */
 function localInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -52,6 +57,8 @@ export function ConversationStateMenu({
   open,
   onOpenChange,
   children,
+  contactId,
+  iaBloqueada = false,
 }: {
   conversationId: string;
   className?: string;
@@ -65,13 +72,45 @@ export function ConversationStateMenu({
    * header keeps three buttons — Fase 3 of docs/plano-agente-autonomo.md).
    */
   children?: React.ReactNode;
+  /**
+   * The conversation's contact, for "IA nunca responde" (a shortcut to
+   * the tags marked that way, 097), and whether it is on now.
+   */
+  contactId?: string | null;
+  iaBloqueada?: boolean;
 }) {
   const { states, available, pin, markUnread, snooze } = useConversationStates();
+  const [mudandoIa, setMudandoIa] = useState(false);
+  const alternarIa = async () => {
+    if (!contactId || mudandoIa) return;
+    const ligar = !iaBloqueada;
+    setMudandoIa(true);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}/ia-nunca-responde`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ligar }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        toast.error(j?.error ?? "Não foi possível mudar a IA deste contato.");
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent<IaNuncaRespondeDetail>(IA_NUNCA_RESPONDE_EVENT, { detail: { contactId, ligar } }),
+      );
+      toast.success(ligar ? "A IA não vai mais responder este contato." : "A IA volta a responder este contato.");
+    } catch {
+      toast.error("Sem conexão. Tente de novo.");
+    } finally {
+      setMudandoIa(false);
+    }
+  };
   const nowMs = useNow(60_000);
   const [customOpen, setCustomOpen] = useState(false);
   const [custom, setCustom] = useState("");
 
-  if (!available && !children) return null;
+  if (!available && !children && !contactId) return null;
   const now = new Date(nowMs);
   const state = states.get(conversationId);
   const pinned = isPinned(state);
@@ -105,6 +144,16 @@ export function ConversationStateMenu({
             {unread ? <MailOpen className="h-4 w-4" /> : <MailWarning className="h-4 w-4" />}
             {unread ? "Marcar como lida" : "Marcar como não lida"}
           </DropdownMenuItem>
+          </>
+          ) : null}
+          {contactId ? (
+            <DropdownMenuItem onClick={() => void alternarIa()} disabled={mudandoIa} className="text-sm">
+              {iaBloqueada ? <Bot className="h-4 w-4" /> : <BotOff className="h-4 w-4" />}
+              {iaBloqueada ? "Deixar a IA responder" : "IA nunca responde"}
+            </DropdownMenuItem>
+          ) : null}
+          {available ? (
+          <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-xs text-muted-foreground">

@@ -20,6 +20,7 @@ export async function sendEngineUnofficial(args: {
   conversationId: string
   content: UnofficialContent
   aiGenerated?: boolean
+  aiAgentName?: string | null
 }): Promise<{ whatsapp_message_id: string } | null> {
   const db = supabaseAdmin()
   const provider = await resolveWhatsAppProvider(db, args.accountId)
@@ -34,6 +35,7 @@ export async function sendEngineUnofficial(args: {
     content: args.content,
     senderType: 'bot',
     aiGenerated: args.aiGenerated,
+    aiAgentName: args.aiAgentName,
   })
   return { whatsapp_message_id: r.externalId ?? '' }
 }

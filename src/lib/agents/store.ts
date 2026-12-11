@@ -3,6 +3,7 @@ import { isMissingColumn } from '@/lib/auth/account-context'
 import { toNadaAResponder, toRetomarHoras } from '@/lib/ai/decisao'
 import type { Agent, AgentAudienceMode, AgentRun, AgentRunStatus } from './types'
 import { toHorarioConversas } from './horario-conversas'
+import { toFaixas } from './schedule'
 
 // ============================================================
 // Reading agents and their runs.
@@ -25,6 +26,9 @@ export const AGENT_COLUMNS_101 = `${AGENT_COLUMNS_090}, quando_nada_a_responder,
 /** With when it answers customers (107). */
 export const AGENT_COLUMNS_107 = `${AGENT_COLUMNS_101}, horario_conversas`
 
+/** With more than one working window (108). */
+export const AGENT_COLUMNS_108 = `${AGENT_COLUMNS_107}, faixas_extras`
+
 /**
  * Run a query with the newest columns, and again with fewer on a
  * database that does not have 107 (or 101, or 090) yet. Safe for writes too: a
@@ -34,6 +38,8 @@ export const AGENT_COLUMNS_107 = `${AGENT_COLUMNS_101}, horario_conversas`
 export async function withAgentColumns<R extends { error: { code?: string } | null }>(
   run: (columns: string) => PromiseLike<R>,
 ): Promise<R> {
+  const latest = await run(AGENT_COLUMNS_108)
+  if (!isMissingColumn(latest.error)) return latest
   const newest = await run(AGENT_COLUMNS_107)
   if (!isMissingColumn(newest.error)) return newest
   const first = await run(AGENT_COLUMNS_101)
@@ -84,6 +90,7 @@ interface AgentRow {
   quando_nada_a_responder?: string | null
   retomar_horas?: number | null
   horario_conversas?: string | null
+  faixas_extras?: unknown
   sites_pesquisa?: string[] | null
   handoff_agent_id: string | null
   created_at: string
@@ -136,6 +143,7 @@ export function mapAgentRow(row: AgentRow): Agent {
     nadaAResponder: toNadaAResponder(row.quando_nada_a_responder),
     retomarHoras: toRetomarHoras(row.retomar_horas),
     horarioConversas: toHorarioConversas(row.horario_conversas),
+    faixasExtras: toFaixas(row.faixas_extras),
     sitesPesquisa: row.sites_pesquisa ?? [],
     handoffAgentId: row.handoff_agent_id,
     createdAt: row.created_at,

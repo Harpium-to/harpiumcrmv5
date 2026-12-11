@@ -280,6 +280,8 @@ export async function sendParts(args: {
   typing: ShowTyping | null
   /** Off for the scheduler's leftovers: they are late already. */
   pauses?: boolean
+  /** The agent that wrote it, for the inbox's AI badge (108). */
+  agentName?: string | null
 }): Promise<void> {
   const { parts, typing, pauses = true } = args
   for (let i = 0; i < parts.length; i++) {
@@ -291,6 +293,7 @@ export async function sendParts(args: {
       contactId: args.contactId,
       text: parts[i],
       aiGenerated: true,
+      aiAgentName: args.agentName,
     })
   }
 }
@@ -378,6 +381,7 @@ interface LateRow {
   conversation_id: string
   contact_id: string | null
   agent_id: string | null
+  agent_name?: string | null
   sender_user_id: string | null
   run_id: string | null
   parts: string[] | null
@@ -423,7 +427,7 @@ export async function sweepPendingReplies(
 
     const { data: late } = await db
       .from('ai_pending_replies')
-      .select('id, account_id, conversation_id, contact_id, agent_id, sender_user_id, run_id, parts, created_at')
+      .select('id, account_id, conversation_id, contact_id, agent_id, agent_name, sender_user_id, run_id, parts, created_at')
       .eq('status', 'waiting')
       .lt('send_at', new Date(now.getTime() - LATE_AFTER_MS).toISOString())
       .order('send_at', { ascending: true })
@@ -467,6 +471,7 @@ export async function sweepPendingReplies(
           parts,
           typing: null,
           pauses: false,
+          agentName: row.agent_name ?? null,
         })
         await closePendingReply(db, row.id, 'sent', { parts })
         if (row.agent_id) {

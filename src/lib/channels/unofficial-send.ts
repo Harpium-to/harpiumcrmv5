@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { comAgente, gravarMensagem } from './agente-na-mensagem'
 import { sendEvolutionText } from '@/lib/evolution/api'
 import { getEvolutionConfig, isEvolutionReady } from '@/lib/evolution/config'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
@@ -56,6 +57,8 @@ export interface UnofficialSendArgs {
   senderType: 'agent' | 'bot'
   /** Marks an AI reply so the inbox badges it. */
   aiGenerated?: boolean
+  /** The AI agent that wrote it (108). */
+  aiAgentName?: string | null
   /** Internal id of the message being quoted. */
   replyToMessageId?: string | null
 }
@@ -134,11 +137,10 @@ export async function sendUnofficialToConversation(
     reply_to_message_id: args.replyToMessageId ?? null,
     ai_generated: args.aiGenerated ?? false,
   }
-  const { data: msg, error: msgErr } = await db
-    .from('messages')
-    .insert(row)
-    .select('id')
-    .single()
+  const { data: msg, error: msgErr } = await gravarMensagem(
+    comAgente(row, args.aiAgentName),
+    (r) => db.from('messages').insert(r).select('id').single(),
+  )
   if (msgErr || !msg) {
     throw new UnofficialSendError(
       `Mensagem enviada, mas falhou ao salvar: ${msgErr?.message ?? 'sem retorno'}`,

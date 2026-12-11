@@ -528,6 +528,8 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /** The AI agent that wrote it, shown on the badge (migration 108). */
+  ai_agent_name?: string | null;
 }
 
 export type ReactionActor = 'customer' | 'agent';

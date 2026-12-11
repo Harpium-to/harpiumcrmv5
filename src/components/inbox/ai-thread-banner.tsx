@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { BotOff, Sparkles, Hand, Undo2, Loader2, TriangleAlert, X } from "lucide-react";
+import { BotOff, Sparkles, Hand, Undo2, Loader2, TriangleAlert, X, EyeOff } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
 import { formatWait, waitInfo } from "@/lib/inbox/handoff-wait";
 import { cn } from "@/lib/utils";
@@ -254,9 +254,31 @@ export function AiThreadBanner({
     [conversationId, currentUserId, onChange, t],
   );
 
+  // "Descartar": clears the wait (and the "sem resposta" one) on the
+  // server; hidden here at once, the realtime update follows.
+  const [descartado, setDescartado] = useState<string | null>(null);
+  const descartar = useCallback(async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/descartar-aviso`, { method: "POST" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        toast.error(j?.error ?? t("updateError"));
+        return;
+      }
+      setDescartado(needsHumanSince ?? null);
+      toast.success(t("waiting.dismissed"));
+    } catch {
+      toast.error(t("networkError"));
+    } finally {
+      setBusy(false);
+    }
+  }, [conversationId, needsHumanSince, t]);
+
   // Handed off and nobody answered yet: the loudest state, shown even
-  // if the AI was switched off for the account since the handoff.
-  if (wait.waiting && paused) {
+  // if the AI was switched off for the account since the handoff —
+  // unless someone just hit "Descartar" on this very wait.
+  if (wait.waiting && paused && descartado !== needsHumanSince) {
     const mine = !!assignedAgentId && assignedAgentId === currentUserId;
     const title = mine
       ? t("waiting.mineTitle")
@@ -320,6 +342,18 @@ export function AiThreadBanner({
           >
             <Undo2 className="h-3 w-3" />
             {t("resume")}
+          </button>
+          {/* A test, or a customer nobody needs to answer: the warning
+              goes, and everything else stays as it is. */}
+          <button
+            type="button"
+            onClick={descartar}
+            disabled={busy}
+            title={t("waiting.dismissTitle")}
+            className="inline-flex items-center gap-1 rounded-md border border-current/30 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-black/10 disabled:opacity-60"
+          >
+            <EyeOff className="h-3 w-3" />
+            {t("waiting.dismiss")}
           </button>
         </div>
       </div>

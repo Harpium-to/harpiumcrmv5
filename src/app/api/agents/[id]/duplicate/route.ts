@@ -163,12 +163,22 @@ export async function POST(
     // 107 must still duplicate everything else.
     const { data: horario, error: horarioError } = await supabase
       .from('agents')
-      .select('horario_conversas')
+      .select('horario_conversas, faixas_extras')
       .eq('id', id)
       .eq('account_id', accountId)
       .maybeSingle<Record<string, unknown>>()
     if (!horarioError && horario && 'horario_conversas' in horario) {
       values.horario_conversas = horario.horario_conversas
+      values.faixas_extras = horario.faixas_extras
+    } else if (horarioError) {
+      // A database with 107 but not 108 still keeps when it answers.
+      const { data: so107 } = await supabase
+        .from('agents')
+        .select('horario_conversas')
+        .eq('id', id)
+        .eq('account_id', accountId)
+        .maybeSingle<Record<string, unknown>>()
+      if (so107 && 'horario_conversas' in so107) values.horario_conversas = so107.horario_conversas
     }
 
     const { data, error } = await withAgentColumns((columns) =>

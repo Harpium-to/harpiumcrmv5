@@ -379,11 +379,19 @@ export function MessageBubble({
               glance. */}
           {message.ai_generated && (
             <span
-              className="inline-flex items-center gap-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-px text-[9px] font-semibold uppercase leading-none tracking-wide text-primary-foreground"
-              title={t("aiBadgeTitle")}
+              className="inline-flex max-w-[14rem] items-center gap-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-px text-[9px] font-semibold leading-none tracking-wide text-primary-foreground"
+              title={
+                message.ai_agent_name
+                  ? t("aiBadgeAgentTitle", { agent: message.ai_agent_name })
+                  : t("aiBadgeTitle")
+              }
             >
-              <Sparkles className="h-2.5 w-2.5" />
-              {t("aiBadge")}
+              <Sparkles className="h-2.5 w-2.5 shrink-0" />
+              <span className="uppercase">{t("aiBadge")}</span>
+              {/* Which agent wrote it (108), when the row says. */}
+              {message.ai_agent_name ? (
+                <span className="truncate font-medium normal-case">· {message.ai_agent_name}</span>
+              ) : null}
             </span>
           )}
           <span

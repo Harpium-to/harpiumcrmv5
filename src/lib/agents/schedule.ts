@@ -15,6 +15,15 @@
 //   the task to the next opening.
 // ============================================================
 
+/** One more working window: days, start and end (108). */
+export interface FaixaHorario {
+  /** ISO weekdays, 1 = Monday … 7 = Sunday. */
+  dias: number[]
+  /** "HH:MM", in the agent's zone. */
+  inicio: string
+  fim: string
+}
+
 export interface WorkSchedule {
   /** ISO weekdays the agent works: 1 = Monday … 7 = Sunday. */
   workDays: number[]
@@ -23,6 +32,40 @@ export interface WorkSchedule {
   workEnd: string
   /** IANA zone, e.g. "America/Sao_Paulo". */
   timezone: string
+  /**
+   * More windows on top of the main one (108): the agent works in the
+   * main window OR any of these ("06–11h e 16–20h"). Empty = only the
+   * main one.
+   */
+  faixasExtras?: FaixaHorario[]
+}
+
+/** At most this many extra windows per agent (the database agrees). */
+export const MAX_FAIXAS_EXTRAS = 6
+
+/** Read extra windows from the database, dropping anything malformed. */
+export function toFaixas(raw: unknown): FaixaHorario[] {
+  if (!Array.isArray(raw)) return []
+  const out: FaixaHorario[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const f = item as Record<string, unknown>
+    const dias = Array.isArray(f.dias)
+      ? [...new Set(f.dias.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b)
+      : []
+    const inicio = typeof f.inicio === 'string' ? f.inicio : ''
+    const fim = typeof f.fim === 'string' ? f.fim : ''
+    const a = parseTimeOfDay(inicio)
+    const b = parseTimeOfDay(fim)
+    if (dias.length === 0 || a === null || b === null) continue
+    out.push({ dias, inicio: hhmm(a), fim: hhmm(b) })
+    if (out.length >= MAX_FAIXAS_EXTRAS) break
+  }
+  return out
+}
+
+function hhmm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 }
 
 interface ZonedNow {
@@ -107,14 +150,19 @@ export function isWithinWorkingHours(
   schedule: WorkSchedule,
   now: Date,
 ): boolean {
-  const start = parseTimeOfDay(schedule.workStart)
-  const end = parseTimeOfDay(schedule.workEnd)
+  const here = zonedNow(now, schedule.timezone)
+  if (inWindow(schedule.workDays, schedule.workStart, schedule.workEnd, here)) return true
+  // Any extra window (108) counts too.
+  return (schedule.faixasExtras ?? []).some((f) => inWindow(f.dias, f.inicio, f.fim, here))
+}
+
+function inWindow(days: number[], from: string, to: string, { weekday, minutes }: ZonedNow): boolean {
+  const start = parseTimeOfDay(from)
+  const end = parseTimeOfDay(to)
   // A schedule we can't read should not silently become a 24/7 agent.
   if (start === null || end === null) return false
-  if (schedule.workDays.length === 0) return false
-
-  const { weekday, minutes } = zonedNow(now, schedule.timezone)
-  if (!schedule.workDays.includes(weekday)) return false
+  if (days.length === 0) return false
+  if (!days.includes(weekday)) return false
 
   // A window that starts and ends at the same minute means all day —
   // the natural way to express "always" without a separate flag.
