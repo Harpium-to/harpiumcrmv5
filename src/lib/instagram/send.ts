@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { comAgente, gravarMensagem } from '@/lib/channels/agente-na-mensagem'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { getInstagramConfig, isInstagramReady } from './config'
 import { InstagramApiError, sendInstagramText } from './api'
@@ -26,6 +27,8 @@ export interface InstagramSendOptions {
    */
   senderType?: 'agent' | 'bot'
   aiGenerated?: boolean
+  /** The AI agent that wrote it (108). */
+  aiAgentName?: string | null
 }
 
 export async function sendInstagramToConversation(
@@ -70,19 +73,21 @@ export async function sendInstagramToConversation(
   }
 
   const nowIso = new Date().toISOString()
-  const { data: msg, error: msgErr } = await db
-    .from('messages')
-    .insert({
-      conversation_id: conversationId,
-      sender_type: options.senderType ?? 'agent',
-      content_type: 'text',
-      content_text: text,
-      message_id: externalId,
-      status: 'sent',
-      ai_generated: options.aiGenerated ?? false,
-    })
-    .select('id')
-    .single()
+  const { data: msg, error: msgErr } = await gravarMensagem(
+    comAgente(
+      {
+        conversation_id: conversationId,
+        sender_type: options.senderType ?? 'agent',
+        content_type: 'text',
+        content_text: text,
+        message_id: externalId,
+        status: 'sent',
+        ai_generated: options.aiGenerated ?? false,
+      },
+      options.aiAgentName,
+    ),
+    (r) => db.from('messages').insert(r).select('id').single(),
+  )
   if (msgErr || !msg) throw new Error('Falha ao salvar a mensagem.')
 
   await db

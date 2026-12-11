@@ -1493,6 +1493,10 @@ describe('dispatchInboundToAiReply — passing between agents', () => {
     expect(h.state.convUpdates.some((u) => u.payload.agent_id === 'agent-2')).toBe(true)
     expect(h.engineSendText).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(h.engineSendText.mock.calls)).toContain('Claro, qual dia fica melhor?')
+    // The inbox badge names the agent that answered (108).
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ aiGenerated: true, aiAgentName: 'Gerenciador de Agenda' }),
+    )
     expect(runOutcomes()).toEqual(
       expect.arrayContaining([
         { status: 'skipped', reason: 'passou_para_agente' },

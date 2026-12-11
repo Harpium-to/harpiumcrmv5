@@ -7,6 +7,7 @@ import {
   type InteractiveListSection,
   type MediaKind,
 } from '@/lib/whatsapp/meta-api'
+import { comAgente, gravarMensagem } from '@/lib/channels/agente-na-mensagem'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
@@ -49,6 +50,8 @@ interface SendTextEngineArgs {
    *  badges it as an AI reply. Only the auto-reply bot sets this;
    *  deterministic Flow/automation sends leave it false. */
   aiGenerated?: boolean
+  /** The AI agent that wrote it, shown on the inbox badge (108). */
+  aiAgentName?: string | null
 }
 
 /**
@@ -72,6 +75,7 @@ export async function engineSendText(
     conversationId: args.conversationId,
     content: { kind: 'text', text: args.text },
     aiGenerated: args.aiGenerated,
+    aiAgentName: args.aiAgentName,
   })
   if (unofficial) return unofficial
 
@@ -135,15 +139,21 @@ export async function engineSendText(
     await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
   }
 
-  const { error: msgErr } = await db.from('messages').insert({
-    conversation_id: args.conversationId,
-    sender_type: 'bot',
-    content_type: 'text',
-    content_text: args.text,
-    message_id: waMessageId,
-    status: 'sent',
-    ai_generated: args.aiGenerated ?? false,
-  })
+  const { error: msgErr } = await gravarMensagem(
+    comAgente(
+      {
+        conversation_id: args.conversationId,
+        sender_type: 'bot',
+        content_type: 'text',
+        content_text: args.text,
+        message_id: waMessageId,
+        status: 'sent',
+        ai_generated: args.aiGenerated ?? false,
+      },
+      args.aiAgentName,
+    ),
+    (r) => db.from('messages').insert(r),
+  )
   if (msgErr) {
     throw new Error(`enviado à Meta, mas falhou ao salvar no banco: ${msgErr.message}`)
   }

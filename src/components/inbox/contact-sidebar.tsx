@@ -179,7 +179,7 @@ export function ContactSidebar({
         <div className="p-4">
           {/* Contact Info */}
           <div className="flex flex-col items-center text-center">
-            <ContactAvatar name={displayName} url={contact.avatar_url} size="xl" />
+            <ContactAvatar name={displayName} url={contact.avatar_url} size="2xl" ampliavel />
             <h3 className="mt-3 flex items-center gap-1 text-sm font-semibold text-foreground">
               {displayName}
               {canEditContact ? (

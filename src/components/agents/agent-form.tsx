@@ -13,7 +13,7 @@ import { modelLabel } from "@/lib/ai/models";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Loader2, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { Loader2, Plus, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 
 import {
   Dialog,
@@ -37,6 +37,7 @@ import { AGENT_TOOLS, AGENT_CHANNELS } from "@/lib/agents/tools";
 import { WEB_TOOL_ID } from "@/lib/ai/web-tools";
 import { AgentDecisaoFields, type AgentDecisao } from "./agent-decisao-fields";
 import { HORARIOS_CONVERSAS, type HorarioConversas } from "@/lib/agents/horario-conversas";
+import { MAX_FAIXAS_EXTRAS, type FaixaHorario } from "@/lib/agents/schedule";
 import { AUTONOMY_LEVELS } from "@/lib/agents/autonomy";
 import {
   AGENT_GOAL_METRICS,
@@ -102,6 +103,8 @@ interface FormState {
   sitesPesquisa: string;
   /** When it answers customers (107). Sent only when changed. */
   horarioConversas: HorarioConversas;
+  /** More working windows (108). Sent only when changed. */
+  faixasExtras: FaixaHorario[];
 }
 
 const EMPTY: FormState = {
@@ -132,6 +135,7 @@ const EMPTY: FormState = {
   decisao: { nadaAResponder: "quieto", retomarHoras: null },
   sitesPesquisa: "",
   horarioConversas: "sempre",
+  faixasExtras: [],
 };
 
 type Source = "factory" | "library" | "blank";
@@ -186,6 +190,7 @@ export function AgentForm({
   // still saves the agent (same reason as the handoff above).
   const [decisaoDirty, setDecisaoDirty] = useState(false);
   const [horarioDirty, setHorarioDirty] = useState(false);
+  const [faixasDirty, setFaixasDirty] = useState(false);
   const [sitesDirty, setSitesDirty] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -261,6 +266,7 @@ export function AgentForm({
             },
             sitesPesquisa: agent.sitesPesquisa.join("\n"),
             horarioConversas: agent.horarioConversas ?? "sempre",
+            faixasExtras: agent.faixasExtras ?? [],
           }
         : EMPTY,
     );
@@ -332,6 +338,12 @@ export function AgentForm({
         ? prev[key].filter((v) => v !== value)
         : [...prev[key], value],
     }));
+  }
+
+  /** Change the extra windows (108), and mark them to be saved. */
+  function setFaixas(update: (faixas: FaixaHorario[]) => FaixaHorario[]) {
+    setForm((prev) => ({ ...prev, faixasExtras: update(prev.faixasExtras) }));
+    setFaixasDirty(true);
   }
 
   function toggleDay(day: number) {
@@ -477,6 +489,7 @@ export function AgentForm({
           : {}),
         ...(sitesDirty ? { sites_pesquisa: form.sitesPesquisa } : {}),
         ...(horarioDirty ? { horario_conversas: form.horarioConversas } : {}),
+        ...(faixasDirty ? { faixas_extras: form.faixasExtras } : {}),
         ...(handoffDirty
           ? {
               handoff_mode: handoff.mode,
@@ -1076,6 +1089,82 @@ export function AgentForm({
                       />
                     </div>
                   </div>
+                  {form.faixasExtras.map((faixa, i) => (
+                    <div key={i} className="space-y-2 border-t border-border/50 pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label>{t("formFaixaLabel", { n: i + 2 })}</Label>
+                        <button
+                          type="button"
+                          aria-label={t("formFaixaRemove")}
+                          title={t("formFaixaRemove")}
+                          onClick={() => setFaixas((all) => all.filter((_, j) => j !== i))}
+                          className="rounded-full p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {[1, 2, 3, 4, 5, 6, 7].map((day) => (
+                          <button
+                            key={day}
+                            type="button"
+                            data-active={faixa.dias.includes(day)}
+                            onClick={() =>
+                              setFaixas((all) =>
+                                all.map((f, j) =>
+                                  j !== i
+                                    ? f
+                                    : {
+                                        ...f,
+                                        dias: f.dias.includes(day)
+                                          ? f.dias.filter((d) => d !== day)
+                                          : [...f.dias, day].sort((a, b) => a - b),
+                                      },
+                                ),
+                              )
+                            }
+                            className="chip px-3"
+                          >
+                            {t(`day${day}`)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-3">
+                        <Input
+                          type="time"
+                          aria-label={t("formFaixaStart")}
+                          value={faixa.inicio}
+                          onChange={(e) =>
+                            setFaixas((all) => all.map((f, j) => (j === i ? { ...f, inicio: e.target.value } : f)))
+                          }
+                        />
+                        <Input
+                          type="time"
+                          aria-label={t("formFaixaEnd")}
+                          value={faixa.fim}
+                          onChange={(e) =>
+                            setFaixas((all) => all.map((f, j) => (j === i ? { ...f, fim: e.target.value } : f)))
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {form.faixasExtras.length < MAX_FAIXAS_EXTRAS ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setFaixas((all) => [
+                          ...all,
+                          { dias: [...form.workDays], inicio: "16:00", fim: "20:00" },
+                        ])
+                      }
+                    >
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                      {t("formFaixaAdd")}
+                    </Button>
+                  ) : null}
                   <p className="text-xs text-muted-foreground">
                     {t("formWorkHint")}
                   </p>

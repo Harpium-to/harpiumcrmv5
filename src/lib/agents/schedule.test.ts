@@ -3,6 +3,7 @@ import {
   isWithinWorkingHours,
   nextWorkingSlot,
   parseTimeOfDay,
+  toFaixas,
   type WorkSchedule,
 } from './schedule'
 
@@ -130,5 +131,52 @@ describe('nextWorkingSlot', () => {
     expect(
       nextWorkingSlot(schedule({ workDays: [] }), utc('2026-05-18T13:00:00Z')),
     ).toBeNull()
+  })
+})
+
+describe('mais de um horário (108)', () => {
+  // Weekday 06–11h plus 16–20h in São Paulo, as the studio answers WhatsApp.
+  const studio = {
+    workDays: [1, 2, 3, 4, 5],
+    workStart: '06:00',
+    workEnd: '11:00',
+    timezone: 'America/Sao_Paulo',
+    faixasExtras: [{ dias: [1, 2, 3, 4, 5], inicio: '16:00', fim: '20:00' }],
+  }
+  // Friday 11 December 2026, São Paulo = UTC-3.
+  const sexta = (hhmm: string) => new Date(`2026-12-11T${hhmm}:00-03:00`)
+
+  it('conta o horário principal e o horário a mais', () => {
+    expect(isWithinWorkingHours(studio, sexta('08:00'))).toBe(true)
+    expect(isWithinWorkingHours(studio, sexta('17:30'))).toBe(true)
+  })
+
+  it('o intervalo entre os dois fica fora', () => {
+    expect(isWithinWorkingHours(studio, sexta('12:00'))).toBe(false)
+    expect(isWithinWorkingHours(studio, sexta('21:00'))).toBe(false)
+  })
+
+  it('o próximo horário depois do intervalo é o das 16h', () => {
+    expect(nextWorkingSlot(studio, sexta('12:00'))?.toISOString()).toBe(sexta('16:00').toISOString())
+  })
+
+  it('um horário a mais pode ter outros dias', () => {
+    const sabado = { ...studio, faixasExtras: [{ dias: [6], inicio: '08:00', fim: '12:00' }] }
+    expect(isWithinWorkingHours(sabado, new Date('2026-12-12T09:00:00-03:00'))).toBe(true)
+    expect(isWithinWorkingHours(sabado, new Date('2026-12-13T09:00:00-03:00'))).toBe(false)
+  })
+})
+
+describe('toFaixas', () => {
+  it('limpa e normaliza o que veio do banco', () => {
+    expect(
+      toFaixas([
+        { dias: [5, 1, 1, 9], inicio: '6:00', fim: '11:00:00' },
+        { dias: [], inicio: '08:00', fim: '09:00' },
+        { dias: [2], inicio: 'x', fim: '09:00' },
+        'lixo',
+      ]),
+    ).toEqual([{ dias: [1, 5], inicio: '06:00', fim: '11:00' }])
+    expect(toFaixas(null)).toEqual([])
   })
 })

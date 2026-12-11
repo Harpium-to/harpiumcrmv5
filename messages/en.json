@@ -310,7 +310,8 @@
       "interactiveReply": "[Interactive reply]",
       "unsupported": "[Unsupported message type]",
       "aiBadge": "AI",
-      "aiBadgeTitle": "Sent automatically by the AI assistant"
+      "aiBadgeTitle": "Sent automatically by the AI assistant",
+      "aiBadgeAgentTitle": "Sent automatically by the AI agent {agent}"
     },
     "actions": {
       "reply": "Reply",
@@ -2389,7 +2390,12 @@
     "formHorarioConversas_sempre": "At any hour",
     "formHorarioConversas_no_horario": "Only in these hours",
     "formHorarioConversas_fora_do_horario": "Only outside these hours",
-    "formHorarioConversasHint": "For a business-hours agent plus an on-call one for nights and weekends, give both the same hours: one “Only in these hours”, the other “Only outside these hours”. Outside the hours the on-call agent takes the conversations and hands them back when the hours return.",
+    "formHorarioConversasHint": "For a business-hours agent plus an on-call one, give both the same hours: one “Only in these hours”, the other “Only outside these hours”. With two windows (say 06–11 and 16–20) the on-call agent covers the gap, nights and weekends, and hands the conversation back when the hours return.",
+    "formFaixaLabel": "Hours {n}",
+    "formFaixaRemove": "Remove these hours",
+    "formFaixaStart": "Start",
+    "formFaixaEnd": "End",
+    "formFaixaAdd": "Add more hours",
     "formAlwaysApprove": "Always require approval for",
     "tabBasics": "Identity",
     "tabBehavior": "Behaviour",

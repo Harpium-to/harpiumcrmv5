@@ -310,7 +310,8 @@
       "interactiveReply": "[Resposta interativa]",
       "unsupported": "[Tipo de mensagem não suportado]",
       "aiBadge": "IA",
-      "aiBadgeTitle": "Enviada automaticamente pelo assistente de IA"
+      "aiBadgeTitle": "Enviada automaticamente pelo assistente de IA",
+      "aiBadgeAgentTitle": "Enviada automaticamente pelo agente de IA {agent}"
     },
     "actions": {
       "reply": "Responder",
@@ -2389,7 +2390,12 @@
     "formHorarioConversas_sempre": "A qualquer hora",
     "formHorarioConversas_no_horario": "Só nesse horário",
     "formHorarioConversas_fora_do_horario": "Só fora desse horário",
-    "formHorarioConversasHint": "Para um agente no horário comercial e outro de plantão à noite e no fim de semana, use o mesmo horário nos dois: um com “Só nesse horário” e o outro com “Só fora desse horário”. Fora do horário, o agente de plantão assume as conversas e devolve quando o horário volta.",
+    "formHorarioConversasHint": "Para um agente no horário comercial e outro de plantão, use os mesmos horários nos dois: um com “Só nesse horário” e o outro com “Só fora desse horário”. Com dois horários (por exemplo 06h às 11h e 16h às 20h), o plantão cobre o intervalo, a noite e o fim de semana, e devolve a conversa quando o horário volta.",
+    "formFaixaLabel": "Horário {n}",
+    "formFaixaRemove": "Tirar este horário",
+    "formFaixaStart": "Início",
+    "formFaixaEnd": "Fim",
+    "formFaixaAdd": "Adicionar outro horário",
     "formAlwaysApprove": "Sempre pedir aprovação para",
     "tabBasics": "Identidade",
     "tabBehavior": "Comportamento",

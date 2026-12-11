@@ -32,6 +32,8 @@ export interface ChannelSendArgs {
   text: string
   /** Marks the row as an AI reply so the inbox badges it. */
   aiGenerated?: boolean
+  /** The AI agent that wrote it, shown on that badge (108). */
+  aiAgentName?: string | null
 }
 
 /**
@@ -80,7 +82,7 @@ export async function sendChannelText(args: ChannelSendArgs): Promise<void> {
       args.accountId,
       args.conversationId,
       args.text,
-      { senderType: 'bot', aiGenerated: args.aiGenerated ?? false },
+      { senderType: 'bot', aiGenerated: args.aiGenerated ?? false, aiAgentName: args.aiAgentName },
     )
     return
   }

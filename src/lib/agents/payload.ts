@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { fold } from './routing'
 import { sanitizeChannels, sanitizeTools } from './tools'
 import { HORARIOS_CONVERSAS, type HorarioConversas } from './horario-conversas'
-import { parseTimeOfDay } from './schedule'
+import { MAX_FAIXAS_EXTRAS, parseTimeOfDay, toFaixas, type FaixaHorario } from './schedule'
 import { toAutonomy, type ActionKind } from './autonomy'
 import { AGENT_AUDIENCE_MODES, type AgentAudienceMode } from './types'
 import { clampDelaySeconds } from '@/lib/ai/reply-parts'
@@ -71,6 +71,8 @@ export interface AgentValues {
   sites_pesquisa?: string[]
   /** When it answers customers (107). */
   horario_conversas?: HorarioConversas
+  /** More working windows (108). */
+  faixas_extras?: FaixaHorario[]
 }
 
 /**
@@ -344,6 +346,17 @@ export function parseAgentPayload(
       return { error: 'Escolha quando o agente atende nas conversas' }
     }
     values.horario_conversas = v as HorarioConversas
+  }
+  if ('faixas_extras' in b) {
+    const raw = b.faixas_extras
+    if (!Array.isArray(raw) || raw.length > MAX_FAIXAS_EXTRAS) {
+      return { error: `Use no máximo ${MAX_FAIXAS_EXTRAS} horários a mais` }
+    }
+    const faixas = toFaixas(raw)
+    if (faixas.length !== raw.length) {
+      return { error: 'Cada horário a mais precisa de pelo menos um dia, início e fim' }
+    }
+    values.faixas_extras = faixas
   }
   if ('sites_pesquisa' in b) {
     const parsedSites = parseSites(b.sites_pesquisa)

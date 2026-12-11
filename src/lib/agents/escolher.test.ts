@@ -69,3 +69,18 @@ describe('composePrompt', () => {
     expect(composePrompt(config, null)).toBe('Studio de pilates.')
   })
 })
+
+describe('plantão com dois horários (108)', () => {
+  const faixas = { workDays: [1, 2, 3, 4, 5], workStart: '06:00', workEnd: '11:00', faixasExtras: [{ dias: [1, 2, 3, 4, 5], inicio: '16:00', fim: '20:00' }] }
+  const comercial = agente('comercial', { ...faixas, isFallback: true, horarioConversas: 'no_horario' })
+  const plantao = agente('plantao', { ...faixas, horarioConversas: 'fora_do_horario' })
+  const sexta = (hhmm: string) => new Date(`2026-12-11T${hhmm}:00-03:00`)
+
+  it('no intervalo do almoço responde o plantão; de manhã e à tarde, o comercial', () => {
+    const quem = (h: string) => escolherAgente([comercial, plantao], { channel: 'whatsapp', said: 'oi', now: sexta(h) }).agent?.id
+    expect(quem('09:00')).toBe('comercial')
+    expect(quem('12:30')).toBe('plantao')
+    expect(quem('17:00')).toBe('comercial')
+    expect(quem('22:00')).toBe('plantao')
+  })
+})
