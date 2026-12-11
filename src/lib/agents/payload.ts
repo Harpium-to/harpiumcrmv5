@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { fold } from './routing'
 import { sanitizeChannels, sanitizeTools } from './tools'
+import { HORARIOS_CONVERSAS, type HorarioConversas } from './horario-conversas'
 import { parseTimeOfDay } from './schedule'
 import { toAutonomy, type ActionKind } from './autonomy'
 import { AGENT_AUDIENCE_MODES, type AgentAudienceMode } from './types'
@@ -68,6 +69,8 @@ export interface AgentValues {
   quando_nada_a_responder?: NadaAResponder
   retomar_horas?: number | null
   sites_pesquisa?: string[]
+  /** When it answers customers (107). */
+  horario_conversas?: HorarioConversas
 }
 
 /**
@@ -335,6 +338,13 @@ export function parseAgentPayload(
     values.quando_nada_a_responder = v
   }
   if ('retomar_horas' in b) values.retomar_horas = toRetomarHoras(b.retomar_horas)
+  if ('horario_conversas' in b) {
+    const v = b.horario_conversas
+    if (!HORARIOS_CONVERSAS.includes(v as HorarioConversas)) {
+      return { error: 'Escolha quando o agente atende nas conversas' }
+    }
+    values.horario_conversas = v as HorarioConversas
+  }
   if ('sites_pesquisa' in b) {
     const parsedSites = parseSites(b.sites_pesquisa)
     if (parsedSites === null) return { error: 'Sites inválidos: use só o endereço, como clinica.com.br' }

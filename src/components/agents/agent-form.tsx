@@ -36,6 +36,7 @@ import { AGENT_ROLES } from "@/lib/agents/roles";
 import { AGENT_TOOLS, AGENT_CHANNELS } from "@/lib/agents/tools";
 import { WEB_TOOL_ID } from "@/lib/ai/web-tools";
 import { AgentDecisaoFields, type AgentDecisao } from "./agent-decisao-fields";
+import { HORARIOS_CONVERSAS, type HorarioConversas } from "@/lib/agents/horario-conversas";
 import { AUTONOMY_LEVELS } from "@/lib/agents/autonomy";
 import {
   AGENT_GOAL_METRICS,
@@ -99,6 +100,8 @@ interface FormState {
   decisao: AgentDecisao;
   /** "Pesquisar só nestes sites" (101, Fase 4), one per line. */
   sitesPesquisa: string;
+  /** When it answers customers (107). Sent only when changed. */
+  horarioConversas: HorarioConversas;
 }
 
 const EMPTY: FormState = {
@@ -128,6 +131,7 @@ const EMPTY: FormState = {
   audienceTagIds: [],
   decisao: { nadaAResponder: "quieto", retomarHoras: null },
   sitesPesquisa: "",
+  horarioConversas: "sempre",
 };
 
 type Source = "factory" | "library" | "blank";
@@ -181,6 +185,7 @@ export function AgentForm({
   // 101's settings go only when touched, so a database without 101
   // still saves the agent (same reason as the handoff above).
   const [decisaoDirty, setDecisaoDirty] = useState(false);
+  const [horarioDirty, setHorarioDirty] = useState(false);
   const [sitesDirty, setSitesDirty] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -255,6 +260,7 @@ export function AgentForm({
               retomarHoras: agent.retomarHoras,
             },
             sitesPesquisa: agent.sitesPesquisa.join("\n"),
+            horarioConversas: agent.horarioConversas ?? "sempre",
           }
         : EMPTY,
     );
@@ -470,6 +476,7 @@ export function AgentForm({
             }
           : {}),
         ...(sitesDirty ? { sites_pesquisa: form.sitesPesquisa } : {}),
+        ...(horarioDirty ? { horario_conversas: form.horarioConversas } : {}),
         ...(handoffDirty
           ? {
               handoff_mode: handoff.mode,
@@ -1072,6 +1079,30 @@ export function AgentForm({
                   <p className="text-xs text-muted-foreground">
                     {t("formWorkHint")}
                   </p>
+                  <div className="space-y-2 pt-1">
+                    <Label>{t("formHorarioConversas")}</Label>
+                    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("formHorarioConversas")}>
+                      {HORARIOS_CONVERSAS.map((modo) => (
+                        <button
+                          key={modo}
+                          type="button"
+                          role="radio"
+                          aria-checked={form.horarioConversas === modo}
+                          data-active={form.horarioConversas === modo}
+                          onClick={() => {
+                            set("horarioConversas", modo);
+                            setHorarioDirty(true);
+                          }}
+                          className="chip px-3"
+                        >
+                          {t(`formHorarioConversas_${modo}`)}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {t("formHorarioConversasHint")}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="space-y-3 rounded-2xl bg-foreground/5 p-4">

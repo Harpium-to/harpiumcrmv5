@@ -12,7 +12,13 @@ import { findBusinessGreeting } from '@/lib/ai/greeting'
 import { latestUserMessage } from '@/lib/ai/query'
 import { logAiUsage } from '@/lib/ai/usage'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
-import { AiError } from '@/lib/ai/types'
+import { AiError, type AiConfig } from '@/lib/ai/types'
+import { agoraPrompt } from '@/lib/ai/agora'
+import { loadActiveAgents } from '@/lib/agents/store'
+import { composePrompt, escolherAgente } from '@/lib/agents/escolher'
+import { parsePassagem } from '@/lib/agents/passagem'
+import { channelOf } from '@/lib/channels/send-text'
+import type { Agent } from '@/lib/agents/types'
 
 /**
  * POST /api/ai/draft  (agent+)
@@ -22,6 +28,11 @@ import { AiError } from '@/lib/ai/types'
  *
  * Uses the account's configured provider/key (BYO). Read-only: it never
  * sends or stores anything, just hands text back to the composer.
+ *
+ * Written in the voice of the agent that owns the conversation (or the
+ * one the live reply would pick), with its prompt and model, so the
+ * draft says what that agent would say; the single assistant's prompt
+ * only when no agent would answer.
  */
 export async function POST(request: Request) {
   try {
@@ -50,7 +61,7 @@ export async function POST(request: Request) {
     // row means "not yours / not found" either way.
     const { data: conversation, error: convErr } = await supabase
       .from('conversations')
-      .select('id, contact_id')
+      .select('id, contact_id, agent_id')
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr) {
@@ -110,15 +121,35 @@ export async function POST(request: Request) {
         )
       : null
 
+    // The agent whose voice the draft is in (lib/agents/escolher.ts).
+    let agent: Agent | null = null
+    try {
+      const active = await loadActiveAgents(supabase, accountId)
+      if (active.length > 0) {
+        agent = escolherAgente(active, {
+          channel: await channelOf(conversationId, supabase),
+          said: withoutMediaMark(latestUserMessage(messages)),
+          ownerId: (conversation as { agent_id?: string | null }).agent_id ?? null,
+        }).agent
+      }
+    } catch (err) {
+      console.error('[ai/draft] could not pick the agent:', err)
+    }
+
     const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
+      userPrompt: composePrompt(config, agent),
       mode: 'draft',
       knowledge,
       customerProfile,
       priorGreeting: findBusinessGreeting(messages),
+      capabilities: [agoraPrompt(new Date(), agent?.timezone)],
     })
 
-    const { text, usage } = await generateReply({ config, systemPrompt, messages })
+    const callConfig: AiConfig =
+      agent?.model && agent.model !== config.model ? { ...config, model: agent.model } : config
+    const generated = await generateReply({ config: callConfig, systemPrompt, messages })
+    const { usage } = generated
+    const text = parsePassagem(generated.text).text
 
     // Record spend on the account's BYO key. Best-effort + via the
     // service role (the log has no `authenticated` INSERT policy). This
@@ -132,8 +163,8 @@ export async function POST(request: Request) {
         accountId,
         conversationId,
         source: 'draft',
-        provider: config.provider,
-        model: config.model,
+        provider: callConfig.provider,
+        model: callConfig.model,
         usage,
       })
     } catch (logErr) {

@@ -159,6 +159,18 @@ export async function POST(
       }
     }
 
+    // When it answers customers (107), apart again: a database without
+    // 107 must still duplicate everything else.
+    const { data: horario, error: horarioError } = await supabase
+      .from('agents')
+      .select('horario_conversas')
+      .eq('id', id)
+      .eq('account_id', accountId)
+      .maybeSingle<Record<string, unknown>>()
+    if (!horarioError && horario && 'horario_conversas' in horario) {
+      values.horario_conversas = horario.horario_conversas
+    }
+
     const { data, error } = await withAgentColumns((columns) =>
       supabase
         .from('agents')

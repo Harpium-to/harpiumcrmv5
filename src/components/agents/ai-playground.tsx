@@ -13,6 +13,12 @@ interface Turn {
   handoff?: boolean;
   /** Where the handoff would go: "setor Financeiro", a person, "fila geral". */
   handoffTo?: string | null;
+  /** assistant-only: the agent that answered, and the one that passed to it. */
+  agentId?: string | null;
+  agentName?: string | null;
+  passedFrom?: string | null;
+  /** assistant-only: why no agent would answer at all. */
+  noAgent?: string | null;
 }
 
 export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
@@ -38,8 +44,12 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Send only role+content — the server ignores anything else.
+        // The agent that answered last keeps the thread, as it would live.
         body: JSON.stringify({
-          messages: next.map((t) => ({ role: t.role, content: t.content })),
+          messages: next
+            .filter((t) => t.role === 'user' || t.content.trim())
+            .map((t) => ({ role: t.role, content: t.content })),
+          agent_id: [...turns].reverse().find((t) => t.agentId)?.agentId ?? null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -64,6 +74,10 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
               : '',
           handoff: Boolean(data.handoff),
           handoffTo: typeof data.handoff_to === 'string' ? data.handoff_to : null,
+          agentId: typeof data.agent_id === 'string' ? data.agent_id : null,
+          agentName: typeof data.agent_name === 'string' ? data.agent_name : null,
+          passedFrom: typeof data.passed_from === 'string' ? data.passed_from : null,
+          noAgent: typeof data.no_agent === 'string' ? data.no_agent : null,
         },
       ]);
     } catch {
@@ -111,8 +125,9 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
             <Bot className="mb-2 h-8 w-8 text-muted-foreground/60" />
             <p>Mande uma mensagem para ver como o seu agente responderia.</p>
             <p className="mt-1 text-xs">
-              Ele usa a sua base de conhecimento e se comporta exatamente como
-              a resposta automática — inclusive ao passar para uma pessoa.
+              Responde o agente que responderia no WhatsApp agora, com a base de
+              conhecimento, e se comporta como a resposta automática — inclusive
+              ao passar para outro agente ou para uma pessoa.
             </p>
             {onGoToSetup && (
               <Button
@@ -146,7 +161,15 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
                   : 'rounded-bl-sm bg-muted text-foreground',
               )}
             >
+              {t.role === 'assistant' && t.agentName && (
+                <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                  {t.passedFrom ? `${t.passedFrom} passou para ${t.agentName}` : t.agentName}
+                </p>
+              )}
               {t.content && <p className="whitespace-pre-wrap">{t.content}</p>}
+              {t.role === 'assistant' && t.noAgent && (
+                <p className="text-xs text-muted-foreground">{t.noAgent}</p>
+              )}
               {t.role === 'assistant' && t.handoff && (
                 <p
                   className={cn(

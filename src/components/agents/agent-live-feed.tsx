@@ -33,6 +33,7 @@ interface AgentLiveFeedProps {
 /** The agent's own decisions (101): read as words, not as codes. */
 const DECISAO_LABEL: Record<string, string> = {
   nada_a_responder: "Nada a responder",
+  passou_para_agente: "Passou para outro agente",
   reagiu: "Reagiu com 👍",
   encerrou: "Encerrou a conversa",
   reagiu_e_encerrou: "Reagiu com 👍 e encerrou",
