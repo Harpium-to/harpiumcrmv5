@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Copy, Pencil, Plus, Power, PowerOff, Trash2 } from "lucide-react";
 
 import { useAuth } from "@/hooks/use-auth";
 import { canEditSettings, hasMinRole } from "@/lib/auth/roles";
@@ -37,6 +37,9 @@ import {
 import { AiPlayground } from "@/components/agents/ai-playground";
 import { AiUsageCard } from "@/components/agents/ai-usage";
 import { AiConfig } from "@/components/settings/ai-config";
+import { ItemContextMenu } from "@/components/ui/context-menu";
+import { createClient } from "@/lib/supabase/client";
+import { removeReplacedAvatar } from "@/lib/storage/avatars";
 
 type Tab =
   | "team"
@@ -239,6 +242,26 @@ function AgentsPageInner() {
     }
   }
 
+  /**
+   * Delete from the card's right-click menu. Same confirmation, call
+   * and picture clean-up as the Excluir button inside the form.
+   */
+  async function remove(agent: Agent) {
+    if (!window.confirm(t("deleteConfirm"))) return;
+    try {
+      const res = await fetch(`/api/agents/${agent.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "erro");
+      void removeReplacedAvatar(createClient(), agent.avatarUrl, null, {
+        agentId: agent.id,
+      });
+      toast.success(t("deleted"));
+      handleDeleted(agent.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "erro");
+    }
+  }
+
   function handleSaved(saved: Agent) {
     setAgents((prev) => {
       const list = prev ?? [];
@@ -330,21 +353,64 @@ function AgentsPageInner() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {visible.map((agent, i) => (
                 <Reveal key={agent.id} index={i}>
-                  <AgentCard
-                    agent={agent}
-                    handled={stats.handledByAgent[agent.id] ?? 0}
-                    lastRun={stats.lastRunByAgent[agent.id]}
-                    working={workingIds.has(agent.id)}
-                    canEdit={canEdit}
-                    pending={pendingId === agent.id}
-                    duplicating={duplicatingId === agent.id}
-                    onToggle={(next) => void toggle(agent, next)}
-                    onDuplicate={() => void duplicate(agent)}
-                    onEdit={() => {
-                      setEditing(agent);
-                      setFormOpen(true);
-                    }}
-                  />
+                  <ItemContextMenu
+                    actions={
+                      canEdit
+                        ? [
+                            {
+                              label: t("edit"),
+                              icon: Pencil,
+                              onSelect: () => {
+                                setEditing(agent);
+                                setFormOpen(true);
+                              },
+                            },
+                            {
+                              label: t("duplicate"),
+                              icon: Copy,
+                              disabled: duplicatingId !== null,
+                              onSelect: () => void duplicate(agent),
+                            },
+                            agent.isActive
+                              ? {
+                                  label: t("turnOff"),
+                                  icon: PowerOff,
+                                  disabled: pendingId === agent.id,
+                                  onSelect: () => void toggle(agent, false),
+                                }
+                              : {
+                                  label: t("turnOn"),
+                                  icon: Power,
+                                  disabled: pendingId === agent.id,
+                                  onSelect: () => void toggle(agent, true),
+                                },
+                            "separator",
+                            {
+                              label: t("delete"),
+                              icon: Trash2,
+                              destructive: true,
+                              onSelect: () => void remove(agent),
+                            },
+                          ]
+                        : []
+                    }
+                  >
+                    <AgentCard
+                      agent={agent}
+                      handled={stats.handledByAgent[agent.id] ?? 0}
+                      lastRun={stats.lastRunByAgent[agent.id]}
+                      working={workingIds.has(agent.id)}
+                      canEdit={canEdit}
+                      pending={pendingId === agent.id}
+                      duplicating={duplicatingId === agent.id}
+                      onToggle={(next) => void toggle(agent, next)}
+                      onDuplicate={() => void duplicate(agent)}
+                      onEdit={() => {
+                        setEditing(agent);
+                        setFormOpen(true);
+                      }}
+                    />
+                  </ItemContextMenu>
                 </Reveal>
               ))}
             </div>

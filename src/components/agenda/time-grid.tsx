@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, Hourglass, Repeat } from 'lucide-react';
 
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/lib/agenda/layout';
 import { dayRanges, type HoursRow } from '@/lib/agenda/slots';
 import { EVENT_STATUS_LABEL } from '@/lib/agenda/status';
+import { ItemContextMenu, type ContextAction } from '@/components/ui/context-menu';
 import {
   addDays,
   formatClock,
@@ -87,6 +88,8 @@ interface TimeGridProps {
   /** Dragged across empty time: book exactly that stretch. */
   onPickRange?: (column: GridColumn, startMinute: number, endMinute: number) => void;
   onOpenEvent: (event: AgendaEvent) => void;
+  /** What a right-click on an event offers (empty: no menu). */
+  eventActions?: (event: AgendaEvent) => ContextAction[];
   /** Dragged to another time, day or professional, or stretched. */
   onMoveEvent?: (event: AgendaEvent, move: EventMove) => void;
   /** The column's title was clicked (the team's day: that professional's week). */
@@ -333,6 +336,7 @@ export function TimeGrid({
   onPickSlot,
   onPickRange,
   onOpenEvent,
+  eventActions,
   onMoveEvent,
   onOpenColumn,
   googleBusy = [],
@@ -355,21 +359,47 @@ export function TimeGrid({
     setDragState(next);
   };
 
-  // Open on "now" when today is on screen, otherwise at the top.
+  // Open on the first appointment on screen (an hour mark at or before
+  // it), so the day starts where the work starts; scrolling up shows
+  // the earlier hours. With no appointment: on "now" when today is on
+  // screen, otherwise at the top. Blocks (férias, almoço) do not count.
   const todayVisible = columns.some((c) => c.isToday);
   const firstZone = columns[0]?.zone;
   const dayKeys = columns.map((c) => c.dayKey).join(',');
+  const firstAppointment = useMemo(() => {
+    const appointments = events.filter((e) => e.kind !== 'block' && e.status !== 'cancelled');
+    let first: number | null = null;
+    for (const column of columns) {
+      for (const placed of placeEvents(column, appointments, range, hourPx)) {
+        const minute = from + placed.top / perMinute;
+        if (first === null || minute < first) first = minute;
+      }
+    }
+    return first;
+  }, [columns, events, range, hourPx, from, perMinute]);
+  // Moved to the first appointment once per set of days: events that
+  // arrive after the grid (still loading) may still move it there, but
+  // a later re-read never pulls the view away from where you are.
+  const placedFor = useRef<string | null>(null);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    if (placedFor.current === dayKeys) return;
+    if (firstAppointment !== null) {
+      const hourMark = Math.floor(firstAppointment / 60) * 60;
+      el.scrollTop = Math.max(0, (hourMark - from) * perMinute);
+      placedFor.current = dayKeys;
+      return;
+    }
     const nowMinute = todayVisible && firstZone ? minutesOfDay(new Date(), firstZone) : null;
     el.scrollTop =
       nowMinute !== null && nowMinute > from && nowMinute < until
         ? Math.max(0, (nowMinute - from - 60) * perMinute)
         : 0;
-    // Only when the days on screen change, not on every re-read.
+    // Only when the days on screen change or their first appointment
+    // appears, not on every re-read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dayKeys]);
+  }, [dayKeys, firstAppointment]);
 
   // ---- Dragging ----
 
@@ -692,8 +722,8 @@ export function TimeGrid({
                     const draggable = canBook && !!onMoveEvent && canDrag(event, zone);
                     const lifted = ghost && 'event' in ghost && ghost.event.id === event.id;
                     return (
+                      <ItemContextMenu key={event.id} actions={eventActions?.(event) ?? []}>
                       <button
-                        key={event.id}
                         type="button"
                         title={[
                           time,
@@ -787,6 +817,7 @@ export function TimeGrid({
                           />
                         ) : null}
                       </button>
+                      </ItemContextMenu>
                     );
                   })}
 

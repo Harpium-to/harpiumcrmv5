@@ -14,7 +14,11 @@ import {
   ImageOff,
   CornerDownLeft,
   Sparkles,
+  Download,
+  ExternalLink,
+  RotateCw,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { AudioTranscript } from "./audio-transcript";
 import { ReplyQuote } from "./reply-quote";
@@ -61,9 +65,13 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const loadImage = useCallback(async () => {
     if (!url) return;
+    setError(false);
+    setLoading(true);
 
     // Proxy URLs need auth fetch to create blob URL
     if (url.startsWith("/api/whatsapp/media/")) {
@@ -82,7 +90,9 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
       setSrc(url);
       setLoading(false);
     }
-  }, [url]);
+    // `attempt` re-runs the load after "Tentar de novo".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, attempt]);
 
   useEffect(() => {
     loadImage();
@@ -95,9 +105,30 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
   }, [loadImage]);
 
   if (error) {
+    // Still offer the original: a link that expired for the preview
+    // may open, and "Tentar de novo" covers a network blip.
     return (
-      <div className="flex h-40 w-60 items-center justify-center rounded-lg bg-muted">
-        <ImageOff className="h-8 w-8 text-muted-foreground" />
+      <div className="flex h-40 w-60 flex-col items-center justify-center gap-2 rounded-lg bg-muted text-xs text-muted-foreground">
+        <ImageOff className="h-8 w-8" />
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+            className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline"
+          >
+            <RotateCw className="size-3" /> Tentar de novo
+          </button>
+          {url.startsWith("/api/") ? null : (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline"
+            >
+              <ExternalLink className="size-3" /> Abrir
+            </a>
+          )}
+        </div>
       </div>
     );
   }
@@ -111,12 +142,51 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
   }
 
   return (
-    <img
-      src={src ?? ""}
-      alt={alt}
-      className="max-h-64 max-w-60 rounded-lg object-cover"
-      onError={() => setError(true)}
-    />
+    <>
+      {/* Click opens the photo at full size. */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Abrir foto"
+        className="block cursor-zoom-in rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- blob/remote media URLs */}
+        <img
+          src={src ?? ""}
+          alt={alt}
+          className="max-h-64 max-w-60 rounded-lg object-cover"
+          onError={() => setError(true)}
+        />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="w-auto max-w-[calc(100vw-2rem)] gap-3 bg-popover p-3 sm:max-w-[min(90vw,72rem)]">
+          <DialogTitle className="sr-only">{alt}</DialogTitle>
+          {/* eslint-disable-next-line @next/next/no-img-element -- blob/remote media URLs */}
+          <img
+            src={src ?? ""}
+            alt={alt}
+            className="max-h-[80vh] max-w-full rounded-lg object-contain"
+          />
+          <div className="flex items-center justify-end gap-2 pr-8 text-sm">
+            <a
+              href={src ?? url}
+              download="foto"
+              className="chip h-8 px-3"
+            >
+              <Download className="size-4" /> Baixar
+            </a>
+            <a
+              href={src ?? url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="chip h-8 px-3"
+            >
+              <ExternalLink className="size-4" /> Abrir em nova aba
+            </a>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

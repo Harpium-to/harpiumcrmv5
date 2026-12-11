@@ -72,7 +72,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         over it and the top bar sticks to it, so there is no nested
         scroll region and no bordered frame — just the warm plane with
         the chrome resting on top. */}
-    <div className="relative isolate h-screen overflow-y-auto bg-background">
+    <div data-scroll-root className="relative isolate h-screen overflow-y-auto bg-background">
       {/* Reports this tab's online/away presence once we know a user is
           signed in. Headless — renders nothing. */}
       <PresenceHeartbeat />
@@ -98,7 +98,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       {/* The left padding is the rail's gutter: it only exists on lg+,
           where the rail is actually there to clear. */}
       <div className="lg:pl-[5.25rem]" data-print="flatten">
-        <div data-print="hide">
+        <div data-print="hide" data-chrome>
           <TopBar onOpenNav={() => setNavOpen(true)} />
           <CrmContextBanner accountId={profile?.account_id ?? null} />
         </div>

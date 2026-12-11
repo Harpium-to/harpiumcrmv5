@@ -36,6 +36,7 @@ import {
 } from "@/components/inbox/new-conversation-dialog";
 import { InboxEmptyState } from "@/components/inbox/inbox-empty-state";
 import { ConversationStatesProvider } from "@/hooks/use-conversation-states";
+import { useFillViewport } from "@/hooks/use-fill-viewport";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -708,9 +709,20 @@ export default function InboxPage() {
   // before, unchanged.
   const hasActiveConv = !!activeConversation;
 
+  // The inbox fills the window below whatever is above it (top bar,
+  // support banner) instead of guessing that height.
+  const fill = useFillViewport<HTMLDivElement>(0);
+
   return (
     <ConversationStatesProvider activeId={activeConversation?.id ?? null}>
-    <div className="-m-4 flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden sm:-m-6">
+    {/* The side margins match <main>'s padding exactly (a wider
+        negative margin scrolled the whole page sideways), and the
+        bottom one cancels <main>'s padding so nothing scrolls. */}
+    <div
+      ref={fill.ref}
+      style={fill.style}
+      className="-mx-3 -mb-10 flex flex-col overflow-hidden sm:-mx-4 sm:-mb-14"
+    >
       {/* WhatsApp connection banner — in the flex column, not absolute,
           so it pushes the panels down instead of overlapping them. */}
       {whatsappConnected === false && (

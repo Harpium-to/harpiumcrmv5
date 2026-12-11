@@ -24,6 +24,8 @@ import {
   AlertTriangle,
   ChefHat,
   Rocket,
+  Power,
+  PowerOff,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -57,6 +59,7 @@ import {
 } from "@/lib/automations/templates"
 import { triggerMeta, formatRelative } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
+import { ItemContextMenu } from "@/components/ui/context-menu"
 import { HelpTip } from "@/components/help/help-tip";
 import { DescribeBox } from "@/components/automations/describe-box"
 import { SuggestionCards } from "@/components/automations/suggestion-cards"
@@ -428,101 +431,115 @@ function AutomationCard({
   const meta = triggerMeta(automation.trigger_type)
   return (
     <li className="rounded-xl border border-border bg-card transition-colors hover:border-border">
-      <div className="flex items-center gap-4 p-4">
-        <div
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10"
-          aria-hidden
-        >
-          <Zap className="h-5 w-5 text-primary" />
-        </div>
+      {/* Right-click: the same actions as the ⋮ menu, plus the switch. */}
+      <ItemContextMenu
+        actions={[
+          { label: t("edit"), icon: Pencil, onSelect: onEdit },
+          { label: t("duplicate"), icon: Copy, onSelect: onDuplicate },
+          automation.is_active
+            ? { label: t("deactivate"), icon: PowerOff, onSelect: () => onToggle(false) }
+            : { label: t("activate"), icon: Power, onSelect: () => onToggle(true) },
+          { label: t("viewLogs"), icon: FileText, onSelect: onLogs },
+          "separator",
+          { label: t("delete"), icon: Trash2, destructive: true, onSelect: onDelete },
+        ]}
+      >
+        <div className="flex items-center gap-4 p-4">
+          <div
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10"
+            aria-hidden
+          >
+            <Zap className="h-5 w-5 text-primary" />
+          </div>
 
-        <button
-          type="button"
-          onClick={onEdit}
-          className="min-w-0 flex-1 text-left"
-        >
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {automation.name}
-            </span>
-            {automation.is_active && (
-              <span className="relative flex h-2 w-2" aria-label="active">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+          <button
+            type="button"
+            onClick={onEdit}
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-semibold text-foreground">
+                {automation.name}
               </span>
-            )}
-          </div>
-          {automation.description && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{automation.description}</p>
-          )}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                meta.pillClass,
+              {automation.is_active && (
+                <span className="relative flex h-2 w-2" aria-label="active">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+                </span>
               )}
-            >
-              {meta.label}
-            </span>
-            <span className="tabular-nums">
-              {automation.execution_count === 1
-                ? t("runs", { count: automation.execution_count })
-                : t("runsPlural", { count: automation.execution_count })}
-            </span>
-            <span aria-hidden>·</span>
-            <span>{t("lastRun", { time: formatRelative(automation.last_executed_at) })}</span>
+            </div>
+            {automation.description && (
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{automation.description}</p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                  meta.pillClass,
+                )}
+              >
+                {meta.label}
+              </span>
+              <span className="tabular-nums">
+                {automation.execution_count === 1
+                  ? t("runs", { count: automation.execution_count })
+                  : t("runsPlural", { count: automation.execution_count })}
+              </span>
+              <span aria-hidden>·</span>
+              <span>{t("lastRun", { time: formatRelative(automation.last_executed_at) })}</span>
+            </div>
+            {results && results.started > 0 && (
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{t("results", { ...results })}</p>
+            )}
+          </button>
+
+          <div className="flex items-center gap-3">
+            <Switch
+              checked={automation.is_active}
+              onCheckedChange={(v) => onToggle(!!v)}
+              aria-label={automation.is_active ? t("deactivate") : t("activate")}
+            />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="Abrir menu"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={onEdit}>
+                  <Pencil className="h-4 w-4" />
+                  {t("edit")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onDuplicate}>
+                  <Copy className="h-4 w-4" />
+                  {t("duplicate")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onLogs}>
+                  <FileText className="h-4 w-4" />
+                  {t("viewLogs")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                  <Trash2 className="h-4 w-4" />
+                  {t("delete")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-          {results && results.started > 0 && (
-            <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{t("results", { ...results })}</p>
-          )}
-        </button>
-
-        <div className="flex items-center gap-3">
-          <Switch
-            checked={automation.is_active}
-            onCheckedChange={(v) => onToggle(!!v)}
-            aria-label={automation.is_active ? t("deactivate") : t("activate")}
-          />
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label="Abrir menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
-            >
-              <MoreVertical className="h-4 w-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={onEdit}>
-                <Pencil className="h-4 w-4" />
-                {t("edit")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onDuplicate}>
-                <Copy className="h-4 w-4" />
-                {t("duplicate")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onLogs}>
-                <FileText className="h-4 w-4" />
-                {t("viewLogs")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                <Trash2 className="h-4 w-4" />
-                {t("delete")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
-      </div>
-      {oldFollowUp && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-amber-500/30 bg-amber-500/5 px-4 py-2 text-xs text-foreground">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
-          <span className="min-w-0 flex-1">{t("oldFollowUp")}</span>
-          <Button size="sm" variant="outline" onClick={onSwap} disabled={swapping}>
-            {swapping ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {t("oldFollowUpSwap")}
-          </Button>
-        </div>
-      )}
+        {oldFollowUp && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-amber-500/30 bg-amber-500/5 px-4 py-2 text-xs text-foreground">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
+            <span className="min-w-0 flex-1">{t("oldFollowUp")}</span>
+            <Button size="sm" variant="outline" onClick={onSwap} disabled={swapping}>
+              {swapping ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {t("oldFollowUpSwap")}
+            </Button>
+          </div>
+        )}
+      </ItemContextMenu>
     </li>
   )
 }
