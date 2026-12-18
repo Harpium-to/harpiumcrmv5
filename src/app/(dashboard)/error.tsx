@@ -16,6 +16,7 @@ import { useTranslations } from "next-intl";
 import { AlertTriangle, RotateCw } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { claimReload, isChunkError, reportError } from "@/lib/erros/navegador";
 
 export default function DashboardError({
   error,
@@ -27,7 +28,20 @@ export default function DashboardError({
   const t = useTranslations("AppError");
 
   useEffect(() => {
+    // A piece of an older version (a tab open across a deploy): one
+    // reload gets the new one. Anything else goes to the server log.
+    let storage: Storage | null = null;
+    try {
+      storage = window.sessionStorage;
+    } catch {
+      storage = null;
+    }
+    if (isChunkError(error) && claimReload(storage, Date.now())) {
+      window.location.reload();
+      return;
+    }
     console.error("[dashboard] a screen failed:", error);
+    reportError(error, "tela");
   }, [error]);
 
   return (

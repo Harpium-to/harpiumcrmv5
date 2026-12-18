@@ -103,7 +103,10 @@ export function buildDigestData(args: {
   if (waits > 0) {
     lines.push({
       key: 'primeira_resposta_min',
-      label: 'Tempo médio da primeira resposta',
+      // Each day is a median (079), averaged by volume: the usual wait, not the mean
+      // the Painel shows. An AI that answers at once pulls it to ~0 even
+      // when some customers waited hours, so say what it is.
+      label: 'Tempo típico da primeira resposta (mediana; a média do Painel sobe com quem esperou muito)',
       unit: 'minutes',
       value: Math.round((weighted / waits) * 10) / 10,
       normal: null,
