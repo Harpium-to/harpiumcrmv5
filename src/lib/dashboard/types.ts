@@ -55,11 +55,23 @@ export type ActivityKind =
   | 'automation'
   | 'contact'
 
+export type ActivityLabel =
+  | { key: 'messages'; values: { who: string; count: number } }
+  | { key: 'contact'; values: { who: string } }
+  | { key: 'dealStage'; values: { title: string; stage: string } }
+  | { key: 'dealUpdated'; values: { title: string } }
+  | { key: 'broadcast'; values: { name: string; status: string; count: number } }
+  | { key: 'automation'; values: { name: string; who: string; failed: 'yes' | 'no' } }
+
 export interface ActivityItem {
   id: string
   kind: ActivityKind
-  /** Primary line of text rendered in the feed. Pre-formatted. */
-  text: string
+  /**
+   * What happened, as a message key under `Dashboard.activityFeed.items`
+   * and its values. The feed writes the sentence in the user's language
+   * (it used to arrive here already written, in English).
+   */
+  label: ActivityLabel
   /** ISO timestamp the item happened at, drives relative-time + sort. */
   at: string
   /** Optional deep-link for the whole row (not all items have a target). */

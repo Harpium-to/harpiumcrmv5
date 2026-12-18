@@ -125,7 +125,16 @@
       "timeS": "há {sec}s",
       "timeM": "há {min}min",
       "timeH": "há {hr}h",
-      "timeD": "há {day}d"
+      "timeD": "há {day}d",
+      "items": {
+        "messages": "{count, plural, one {Mensagem} other {# mensagens}} de {who}",
+        "contact": "Novo contato: {who}",
+        "dealStage": "Negócio \"{title}\" em {stage}",
+        "dealUpdated": "Negócio \"{title}\" atualizado",
+        "broadcast": "Transmissão \"{name}\" {status, select, sent {enviada para {count} contatos} sending {enviando para {count} contatos} scheduled {agendada para {count} contatos} draft {em rascunho} failed {falhou} cancelled {cancelada} other {({count} contatos)}}",
+        "automation": "Automação \"{name}\" {failed, select, yes {falhou com} other {rodou para}} {who}"
+      },
+      "someone": "alguém"
     },
     "conversationsChart": {
       "title": "Conversas ao longo do tempo",

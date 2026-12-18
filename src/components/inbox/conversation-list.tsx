@@ -35,8 +35,7 @@ import {
   waitingFirst,
   type WaitInfo,
 } from "@/lib/inbox/handoff-wait";
-import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { esperaCurta, horaCurta } from "@/lib/inbox/hora-curta";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import {
@@ -939,12 +938,10 @@ export function ConversationItem({
     onSelect(conversation);
   }, [onSelect, conversation]);
 
-  const timeAgo = conversation.last_message_at
-    ? formatDistanceToNow(new Date(conversation.last_message_at), {
-        addSuffix: false,
-        locale: ptBR,
-      })
-    : "";
+  const timeAgo = horaCurta(
+    conversation.last_message_at,
+    now !== undefined ? new Date(now) : undefined,
+  );
 
   const owner = conversation.assigned_agent_id;
   const waitLabel = !wait.waiting
@@ -971,7 +968,7 @@ export function ConversationItem({
     <button
       onClick={handleClick}
       className={cn(
-        "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50",
+        "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/50",
         wait.waiting &&
           (wait.late
             ? "border-l-4 border-red-600 bg-red-500/10 hover:bg-red-500/15"
@@ -1022,7 +1019,14 @@ export function ConversationItem({
             ) : null}
             <SituacaoBadge situacao={situacao} compact />
           </span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
+          <span
+            className={cn(
+              "shrink-0 text-[11px] tabular-nums",
+              conversation.unread_count > 0 ? "font-medium text-primary" : "text-muted-foreground",
+            )}
+          >
+            {timeAgo}
+          </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -1038,19 +1042,33 @@ export function ConversationItem({
                 aria-label={`Setor: ${team.name}`}
               />
             )}
-            {owner && (
+            {/* Whose it is, only when it is someone else's: "eu" on
+                every row of yours was noise. */}
+            {owner && owner !== currentUserId && (
               <span
-                className={cn(
-                  "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-semibold",
-                  owner === currentUserId
-                    ? "bg-primary/15 text-primary"
-                    : "bg-muted text-muted-foreground",
-                )}
-                title={owner === currentUserId ? "Com você" : ownerName ? `Com ${ownerName}` : "Atribuída"}
+                className="flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 text-[9px] font-semibold text-muted-foreground"
+                title={ownerName ? `Com ${ownerName}` : "Atribuída"}
               >
-                {owner === currentUserId ? "eu" : initialsOf(ownerName)}
+                {initialsOf(ownerName)}
               </span>
             )}
+            {/* The customer is waiting for an answer (096): a quiet
+                clock and how long, in the corner, not a line of its own. */}
+            {!waitLabel && noReply?.waiting ? (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 text-[10px] font-medium tabular-nums",
+                  noReply.late
+                    ? "text-amber-700 dark:text-amber-400"
+                    : "text-muted-foreground",
+                )}
+                title={t("noReplyChip", { wait: formatWait(noReply.minutes) })}
+                aria-label={t("noReplyChip", { wait: formatWait(noReply.minutes) })}
+              >
+                <Clock className="size-3 shrink-0" />
+                {esperaCurta(noReply.minutes)}
+              </span>
+            ) : null}
             {conversation.unread_count > 0 ? (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                 {conversation.unread_count}
@@ -1062,13 +1080,17 @@ export function ConversationItem({
                 aria-label="Marcada como não lida"
               />
             ) : null}
-            <span
-              className={cn(
-                "h-2 w-2 rounded-full",
-                STATUS_COLORS[conversation.status]
-              )}
-              title={STATUS_TITLE[conversation.status] ?? conversation.status}
-            />
+            {/* Open is the normal state: a green dot on every row only
+                looked like a second "online" mark. Only the others show. */}
+            {conversation.status !== "open" ? (
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  STATUS_COLORS[conversation.status]
+                )}
+                title={STATUS_TITLE[conversation.status] ?? conversation.status}
+              />
+            ) : null}
           </div>
         </div>
         {waitLabel && (
@@ -1084,21 +1106,6 @@ export function ConversationItem({
             </span>
           </span>
         )}
-        {!waitLabel && noReply?.waiting ? (
-          <span
-            className={cn(
-              "mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
-              noReply.late
-                ? "bg-amber-400/20 text-amber-800 dark:text-amber-300"
-                : "bg-muted text-muted-foreground",
-            )}
-          >
-            <Clock className="h-3 w-3 shrink-0" />
-            <span className="truncate">
-              {t("noReplyChip", { wait: formatWait(noReply.minutes) })}
-            </span>
-          </span>
-        ) : null}
         {snoozedUntil && now !== undefined ? (
           <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
             <Clock className="h-3 w-3 shrink-0" />
