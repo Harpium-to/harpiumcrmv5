@@ -120,6 +120,19 @@ export function ruleDays(rule: RepeatRule, firstDay: string, lastDay: string, li
   return out
 }
 
+/**
+ * Repeating an appointment that already exists: it stays where it is,
+ * as the first time, and the series starts on the next day the rule
+ * gives after `firstDay` (counted from `firstDay`'s week or month, so
+ * "a cada 2 semanas" keeps its rhythm). null when the rule has no day
+ * after it (it ends before the next one).
+ */
+export function nextRuleDay(rule: RepeatRule, firstDay: string): string | null {
+  // Every rule the form makes comes back within 12 months (+ a skipped 31st).
+  const days = ruleDays({ ...rule, count: null }, firstDay, addDays(firstDay, 1100), 2)
+  return days.find((day) => day > firstDay) ?? null
+}
+
 function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 }

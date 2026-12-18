@@ -29,6 +29,7 @@ import {
 import {
   describeRule,
   describeSeries,
+  nextRuleDay,
   presetRule,
   type RepeatPreset,
   type RepeatRule,
@@ -79,6 +80,8 @@ export interface EventSeed {
   duration?: number;
   /** Booking from a contact's record or conversation: already chosen. */
   contact?: PickedContact;
+  /** "Repetir…" from the right-click menu: an existing appointment opens on "Repetir". */
+  repeat?: boolean;
 }
 
 /**
@@ -103,6 +106,11 @@ interface EventDialogProps {
   onDelete: (id: string) => Promise<WriteError>;
   /** Repeating appointments (089): offered when this is given. */
   onCreateSeries?: (input: SeriesInput) => Promise<SaveOutcome>;
+  /**
+   * Repeating an appointment that already exists (it stays as the first
+   * time; `input` starts on the next day): offered when this is given.
+   */
+  onRepeatEvent?: (event: AgendaEvent, input: SeriesInput) => Promise<SaveOutcome>;
   /** "Este e os próximos" / "Todos" of a series (089). */
   onSeriesApply?: (
     event: AgendaEvent,
@@ -140,6 +148,7 @@ function EventForm({
   onSave,
   onDelete,
   onCreateSeries,
+  onRepeatEvent,
   onSeriesApply,
   seriesById = {},
 }: EventDialogProps & { seed: EventSeed }) {
@@ -171,8 +180,8 @@ function EventForm({
   );
   const [status, setStatus] = useState<AgendaEventStatus>(editing?.status ?? 'scheduled');
   const [busy, setBusy] = useState<'save' | 'cancel' | 'delete' | null>(null);
-  // Repeating (089), for a new appointment.
-  const [repeat, setRepeat] = useState<RepeatPreset>('none');
+  // Repeating (089), for a new appointment or one on its own.
+  const [repeat, setRepeat] = useState<RepeatPreset>(seed.repeat ? 'weekly' : 'none');
   const [customDays, setCustomDays] = useState<number[]>(() => [
     weekdayOf(dayKeyOf(seed.start, seedZone)),
   ]);
@@ -224,7 +233,10 @@ function EventForm({
         new Date(b.ends_at) > pickedStart,
     );
 
-  const canRepeat = !editing && !block && !!onCreateSeries;
+  // An appointment that exists and is not in a series yet can start repeating.
+  const repeatsExisting =
+    !!editing && !editing.series_id && !block && !cancelled && !awaiting && !readOnly && !!onRepeatEvent;
+  const canRepeat = (!editing && !block && !!onCreateSeries) || repeatsExisting;
   const repeatRule: RepeatRule | null =
     repeat === 'none' || startLocal.length < 16
       ? null
@@ -248,6 +260,8 @@ function EventForm({
           { value: 'custom', label: 'Personalizar…' },
         ]
       : [{ value: 'none', label: 'Não se repete' }];
+  // Repeating an existing one: the next day after it, where the new ones start.
+  const nextDay = repeatsExisting && repeatRule ? nextRuleDay(repeatRule, startDay) : null;
   const repeatSummary = repeatRule
     ? `${capitalize(describeRule(repeatRule, startDay, startMinute))}${
         ends === 'until' && /^\d{4}-\d{2}-\d{2}$/.test(untilDay)
@@ -258,6 +272,12 @@ function EventForm({
       }.${
         ends === 'never'
           ? ' Ficam marcadas as próximas 12 semanas, e o CRM vai marcando as seguintes.'
+          : ''
+      }${
+        repeatsExisting
+          ? nextDay
+            ? ` Este horário fica como o primeiro${ends === 'count' ? ' (conta nas vezes)' : ''}; o próximo é ${formatDayAndMonth(nextDay)}.`
+            : ' Não sobra nenhum dia depois deste: confira até quando vai.'
           : ''
       } Um dia que já estiver ocupado fica de fora: você vê quais antes de confirmar.`
     : '';
@@ -272,6 +292,9 @@ function EventForm({
     if (ends === 'count' && (!Number.isInteger(times) || times < 2 || times > 500)) {
       return 'Quantas vezes: de 2 a 500.';
     }
+    if (repeatsExisting && !nextDay) {
+      return 'Essa repetição não tem nenhum dia depois deste. Confira até quando vai.';
+    }
     return {
       calendar_id: calendar.id,
       contact_id: contact?.id ?? null,
@@ -282,11 +305,12 @@ function EventForm({
       freq: repeatRule.freq,
       interval_count: repeatRule.interval,
       weekdays: repeatRule.freq === 'weekly' ? repeatRule.weekdays : [],
-      start_date: startDay,
+      // An existing appointment is the first time: the series starts after it.
+      start_date: repeatsExisting && nextDay ? nextDay : startDay,
       start_time: startLocal.slice(11, 16),
       duration_minutes: duration,
       until_date: ends === 'until' ? untilDay : null,
-      max_count: ends === 'count' ? times : null,
+      max_count: ends === 'count' ? (repeatsExisting ? times - 1 : times) : null,
     };
   }
 
@@ -343,7 +367,37 @@ function EventForm({
     action: 'save' | 'cancel',
     scope: SeriesScope | 'this' | null = null,
   ) {
-    if (canRepeat && repeatRule && action === 'save') {
+    if (repeatsExisting && editing && repeatRule && action === 'save') {
+      const input = buildSeries();
+      const payload = build(nextStatus);
+      if (typeof input === 'string') {
+        toast.error(input);
+        return;
+      }
+      if (typeof payload === 'string') {
+        toast.error(payload);
+        return;
+      }
+      setBusy('save');
+      // Its own changes first (a new time moves the whole repetition with it).
+      const saved = await onSave(payload, editing.id);
+      if (saved && saved !== 'quiet') {
+        setBusy(null);
+        if (saved !== 'stay') toast.error(describeAgendaError(saved, 'Não consegui salvar.'));
+        return;
+      }
+      const outcome = await onRepeatEvent!(editing, input);
+      setBusy(null);
+      if (outcome === 'stay') return;
+      if (outcome && outcome !== 'quiet') {
+        toast.error(describeAgendaError(outcome, 'Não consegui criar a repetição.'));
+        return;
+      }
+      if (outcome !== 'quiet') toast.success('Repetição criada.');
+      onClose();
+      return;
+    }
+    if (!editing && canRepeat && repeatRule && action === 'save') {
       const input = buildSeries();
       if (typeof input === 'string') {
         toast.error(input);
