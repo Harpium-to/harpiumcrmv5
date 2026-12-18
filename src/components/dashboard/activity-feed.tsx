@@ -103,7 +103,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                     <Icon className="h-3.5 w-3.5" />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                    {it.text}
+                    {t(`items.${it.label.key}`, withSomeone(it.label.values, t('someone')))}
                   </span>
                   <span className="flex-shrink-0 text-xs text-muted-foreground tabular-nums">
                     {relativeTime(it.at, t)}
@@ -155,6 +155,11 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
       )}
     </section>
   )
+}
+
+/** An event whose contact has no name or number still reads as a sentence. */
+function withSomeone<V extends object>(values: V, someone: string): V {
+  return 'who' in values && !values.who ? { ...values, who: someone } : values
 }
 
 function relativeTime(iso: string, t: ReturnType<typeof useTranslations>): string {

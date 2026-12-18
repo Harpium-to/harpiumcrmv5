@@ -125,7 +125,16 @@
       "timeS": "{sec}s ago",
       "timeM": "{min}m ago",
       "timeH": "{hr}h ago",
-      "timeD": "{day}d ago"
+      "timeD": "{day}d ago",
+      "items": {
+        "messages": "{count, plural, one {Message} other {# messages}} from {who}",
+        "contact": "New contact: {who}",
+        "dealStage": "Deal \"{title}\" in {stage}",
+        "dealUpdated": "Deal \"{title}\" updated",
+        "broadcast": "Broadcast \"{name}\" {status, select, sent {sent to {count} contacts} sending {sending to {count} contacts} scheduled {scheduled for {count} contacts} draft {in draft} failed {failed} cancelled {cancelled} other {({count} recipients)}}",
+        "automation": "Automation \"{name}\" {failed, select, yes {failed for} other {ran for}} {who}"
+      },
+      "someone": "someone"
     },
     "conversationsChart": {
       "title": "Conversations Over Time",
@@ -2487,7 +2496,7 @@
     "duplicated": "Copy created — switched off and not the default",
     "avatarUpload": "Upload photo",
     "avatarRemove": "Remove",
-    "avatarHint": "PNG, JPG, WEBP or GIF up to 2 MB. Without a photo the agent shows its role icon.",
+    "avatarHint": "PNG, JPG, WEBP or GIF up to 2 MB. Without a photo the agent wears its department's character, or its role icon if there is none.",
     "avatarUnsupported": "Unsupported format. Use PNG, JPG, WEBP or GIF.",
     "avatarTooLarge": "Image too large. The limit is 2 MB.",
     "avatarNoSession": "Session expired. Sign in again to upload the photo.",
@@ -2519,7 +2528,8 @@
     "taskKind_reply": "Reply",
     "taskKind_research": "Research",
     "taskKind_qualify": "Qualification",
-    "taskKind_prospect": "Prospecting"
+    "taskKind_prospect": "Prospecting",
+    "characterPick": "Or pick a character"
   },
   "Reports": {
     "title": "Reports",

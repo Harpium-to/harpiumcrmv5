@@ -314,6 +314,9 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
 
   // PostgREST returns nested selections as arrays by default, even when
   // the foreign key is 1:1. We normalise by taking [0] on each level.
+  // Several messages in a row from one person are one line: "3
+  // mensagens de Brennda", at the latest one, not three copies.
+  const byConversation = new Map<string, ActivityItem & { label: { key: 'messages' } }>()
   for (const m of (msgs.data ?? []) as unknown as Array<{
     id: string
     content_text: string | null
@@ -326,21 +329,28 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
   }>) {
     const conv = Array.isArray(m.conversations) ? m.conversations[0] : m.conversations
     const contact = Array.isArray(conv?.contacts) ? conv?.contacts[0] : conv?.contacts
-    const who = contact?.name || contact?.phone || 'Desconhecido'
-    items.push({
+    const who = contact?.name || contact?.phone || ''
+    const seen = byConversation.get(m.conversation_id)
+    if (seen) {
+      seen.label.values.count += 1
+      continue
+    }
+    const item = {
       id: `msg-${m.id}`,
-      kind: 'message',
-      text: `New message from ${who}`,
+      kind: 'message' as const,
+      label: { key: 'messages' as const, values: { who, count: 1 } },
       at: m.created_at,
       href: `/inbox?c=${m.conversation_id}`,
-    })
+    }
+    byConversation.set(m.conversation_id, item)
+    items.push(item)
   }
 
   for (const c of (contacts.data ?? []) as Array<{ id: string; name: string | null; phone: string; created_at: string }>) {
     items.push({
       id: `contact-${c.id}`,
       kind: 'contact',
-      text: `New contact: ${c.name || c.phone}`,
+      label: { key: 'contact', values: { who: c.name || c.phone || '' } },
       at: c.created_at,
       href: '/contacts',
     })
@@ -356,9 +366,9 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
     items.push({
       id: `deal-${d.id}`,
       kind: 'deal',
-      text: stage?.name
-        ? `Deal "${d.title}" in ${stage.name}`
-        : `Deal "${d.title}" updated`,
+      label: stage?.name
+        ? { key: 'dealStage', values: { title: d.title, stage: stage.name } }
+        : { key: 'dealUpdated', values: { title: d.title } },
       at: d.updated_at,
       href: '/pipelines',
     })
@@ -371,14 +381,13 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
     total_recipients: number
     created_at: string
   }>) {
-    const label =
-      b.status === 'sent'
-        ? `sent to ${b.total_recipients} contacts`
-        : `${b.status} (${b.total_recipients} recipients)`
     items.push({
       id: `broadcast-${b.id}`,
       kind: 'broadcast',
-      text: `Broadcast "${b.name}" ${label}`,
+      label: {
+        key: 'broadcast',
+        values: { name: b.name, status: b.status, count: b.total_recipients ?? 0 },
+      },
       at: b.created_at,
       href: '/broadcasts',
     })
@@ -394,12 +403,14 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
   }>) {
     const automation = Array.isArray(l.automation) ? l.automation[0] : l.automation
     const contact = Array.isArray(l.contact) ? l.contact[0] : l.contact
-    const who = contact?.name || contact?.phone || 'a contact'
-    const autoName = automation?.name || 'Automation'
+    const who = contact?.name || contact?.phone || ''
     items.push({
       id: `auto-${l.id}`,
       kind: 'automation',
-      text: `Automation "${autoName}" ${l.status === 'failed' ? 'failed for' : 'triggered for'} ${who}`,
+      label: {
+        key: 'automation',
+        values: { name: automation?.name || '', who, failed: l.status === 'failed' ? 'yes' : 'no' },
+      },
       at: l.created_at,
     })
   }
