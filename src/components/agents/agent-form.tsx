@@ -31,6 +31,7 @@ import { PillNav } from "@/components/ui/pill-nav";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { removeReplacedAvatar, removeUploadedAvatar } from "@/lib/storage/avatars";
+import { PERSONAGENS } from "@/lib/agents/personagens";
 import { useAuth } from "@/hooks/use-auth";
 import { AGENT_ROLES } from "@/lib/agents/roles";
 import { AGENT_TOOLS, AGENT_CHANNELS } from "@/lib/agents/tools";
@@ -298,6 +299,13 @@ export function AgentForm({
     }
     setPendingAvatar(file);
     setPreviewUrl(URL.createObjectURL(file));
+  }
+
+  /** One of the CRM's 3D characters, in place of a photo. */
+  function pickCharacter(url: string) {
+    setPendingAvatar(null);
+    setPreviewUrl(null);
+    set("avatarUrl", url);
   }
 
   function clearAvatar() {
@@ -717,6 +725,43 @@ export function AgentForm({
                     <p className="text-xs text-muted-foreground">
                       {t("avatarHint")}
                     </p>
+                  </div>
+                </div>
+
+                {/* Or one of the CRM's own 3D characters: a face in one
+                    click, no photo to find. */}
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t("characterPick")}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {PERSONAGENS.map((p) => {
+                      const chosen = !previewUrl && form.avatarUrl === p.url;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => pickCharacter(p.url)}
+                          aria-pressed={chosen}
+                          title={p.nome}
+                          className={cn(
+                            "flex flex-col items-center gap-1 rounded-xl p-1.5 text-[11px] transition-colors hover:bg-muted",
+                            chosen ? "bg-muted text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- tiny static picture */}
+                          <img
+                            src={p.url}
+                            alt=""
+                            className={cn(
+                              "size-12 rounded-full object-cover ring-2 ring-offset-2 ring-offset-card",
+                              chosen ? "ring-primary" : "ring-transparent",
+                            )}
+                          />
+                          {p.nome}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

@@ -2496,7 +2496,7 @@
     "duplicated": "Cópia criada — desligada e fora do padrão",
     "avatarUpload": "Enviar foto",
     "avatarRemove": "Remover",
-    "avatarHint": "PNG, JPG, WEBP ou GIF até 2 MB. Sem foto, o agente aparece com o ícone do cargo.",
+    "avatarHint": "PNG, JPG, WEBP ou GIF até 2 MB. Sem foto, o agente usa o personagem da área dele ou, se não houver, o ícone do cargo.",
     "avatarUnsupported": "Formato não suportado. Use PNG, JPG, WEBP ou GIF.",
     "avatarTooLarge": "Imagem muito grande. O limite é 2 MB.",
     "avatarNoSession": "Sessão expirada. Entre novamente para enviar a foto.",
@@ -2528,7 +2528,8 @@
     "taskKind_reply": "Resposta",
     "taskKind_research": "Pesquisa",
     "taskKind_qualify": "Qualificação",
-    "taskKind_prospect": "Prospecção"
+    "taskKind_prospect": "Prospecção",
+    "characterPick": "Ou escolha um personagem"
   },
   "Reports": {
     "title": "Relatórios",

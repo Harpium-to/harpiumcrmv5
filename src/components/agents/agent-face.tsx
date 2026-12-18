@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AGENT_ICONS, FALLBACK_AGENT_ICON } from "./agent-icon";
 import type { Agent } from "@/lib/agents/types";
+import { personagemPadrao } from "@/lib/agents/personagens";
 
 interface AgentFaceProps {
   agent: Pick<Agent, "name" | "role" | "department" | "avatarUrl">;
@@ -15,7 +16,8 @@ interface AgentFaceProps {
 }
 
 /**
- * An agent's face: its uploaded picture, or the icon for its job.
+ * An agent's face: its uploaded picture, else its department's 3D
+ * character (`personagens.ts`), else the icon for its job.
  *
  * One component rather than the same ternary in the team card, the
  * operation floor and the network view — and more than a convenience,
@@ -40,6 +42,9 @@ export function AgentFace({
     AGENT_ICONS[agent.department] ??
     FALLBACK_AGENT_ICON;
 
+  // No photo: the department's 3D character, when it has one.
+  const picture = agent.avatarUrl || personagemPadrao(agent)?.url || null;
+
   return (
     <Avatar
       className={cn(
@@ -48,9 +53,7 @@ export function AgentFace({
         working && "fx-halo",
       )}
     >
-      {agent.avatarUrl ? (
-        <AvatarImage src={agent.avatarUrl} alt={agent.name} />
-      ) : null}
+      {picture ? <AvatarImage src={picture} alt={agent.name} /> : null}
       <AvatarFallback className="bg-transparent text-current">
         <Icon className={cn("size-5", iconClassName)} />
       </AvatarFallback>
