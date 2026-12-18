@@ -98,6 +98,7 @@ import {
   parseBookingMarker,
   type AgendaForAi,
 } from '@/lib/agenda/ai'
+import { retomarIaSeEquipeSumiu } from './retomar-ia'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -232,7 +233,7 @@ async function runAutoReply(
     const { data: conv, error: convErr } = await db
       .from('conversations')
       .select(
-        'assigned_agent_id, ai_autoreply_disabled, ai_reply_count, agent_id',
+        'assigned_agent_id, ai_autoreply_disabled, ai_reply_count, agent_id, needs_human_since',
       )
       .eq('id', conversationId)
       .maybeSingle()
@@ -643,8 +644,19 @@ async function runAutoReply(
       return
     }
     if (conv.ai_autoreply_disabled) {
-      await skip('handed_off') // handed off / turned off here
-      return
+      // Handed off / turned off here. Back on by itself when the team
+      // has been quiet in it for 12 hours (retomar-ia.ts).
+      const voltou = await retomarIaSeEquipeSumiu(
+        db,
+        conversationId,
+        (conv as { needs_human_since?: string | null }).needs_human_since ?? null,
+      )
+      if (!voltou) {
+        await skip('handed_off')
+        return
+      }
+      conv.ai_autoreply_disabled = false
+      conv.ai_reply_count = 0
     }
 
     // "ok", "obrigado", 👍 after an answer that asked nothing: nothing

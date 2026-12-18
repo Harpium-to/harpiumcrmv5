@@ -35,6 +35,8 @@ const h = vi.hoisted(() => ({
     /** Does the guarded handoff UPDATE (`… AND ai_autoreply_disabled =
      *  false`) match the row? false simulates losing that race. */
     handoffMatches: true as boolean,
+    /** When someone on the team last wrote here (retomar-ia), or none. */
+    lastTeamMessageAt: null as string | null,
     /** The last `conversations` UPDATE payload that carried the pause. */
     updatePayload: null as Record<string, unknown> | null,
     /** Every `conversations` UPDATE, with the filters it was scoped by. */
@@ -167,6 +169,17 @@ vi.mock('./admin-client', () => {
             },
           }
         }
+        if (table === 'messages') {
+          // As the catch-all below, plus the team's last message.
+          const m = chain(() => ({ data: null, error: null }))
+          m.or = () => m
+          m.maybeSingle = () =>
+            Promise.resolve({
+              data: h.state.lastTeamMessageAt ? { created_at: h.state.lastTeamMessageAt } : null,
+              error: null,
+            })
+          return { insert: () => Promise.resolve({ error: null }), ...m }
+        }
         if (table === 'conversations') {
           return {
             select: () => ({
@@ -189,6 +202,10 @@ vi.mock('./admin-client', () => {
                 entry.filters.some(([col]) => col === 'ai_autoreply_disabled')
               const c: Record<string, unknown> = {
                 eq: (col: string, value: unknown) => {
+                  entry.filters.push([col, value])
+                  return c
+                },
+                is: (col: string, value: unknown) => {
                   entry.filters.push([col, value])
                   return c
                 },
@@ -315,6 +332,7 @@ beforeEach(() => {
   h.state.inactiveAgents = 0
   h.state.claim = true
   h.state.handoffMatches = true
+  h.state.lastTeamMessageAt = null
   h.state.updatePayload = null
   h.state.convUpdates = []
   h.state.rpcCalls = []
@@ -435,6 +453,36 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     h.state.conv = conv({ ai_autoreply_disabled: true })
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('stays off while the team wrote in the last 12 hours', async () => {
+    h.state.conv = conv({
+      ai_autoreply_disabled: true,
+      needs_human_since: new Date(Date.now() - 20 * 3_600_000).toISOString(),
+    })
+    h.state.lastTeamMessageAt = new Date(Date.now() - 2 * 3_600_000).toISOString()
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.convUpdates.some((u) => u.payload.ai_autoreply_disabled === false)).toBe(false)
+  })
+
+  it('comes back by itself after 12 hours without the team', async () => {
+    h.state.conv = conv({
+      ai_autoreply_disabled: true,
+      needs_human_since: new Date(Date.now() - 30 * 3_600_000).toISOString(),
+    })
+    h.state.lastTeamMessageAt = new Date(Date.now() - 13 * 3_600_000).toISOString()
+    await dispatchInboundToAiReply(ARGS)
+    const resumed = h.state.convUpdates.find((u) => u.payload.ai_autoreply_disabled === false)
+    expect(resumed?.payload).toMatchObject({ ai_autoreply_disabled: false, ai_reply_count: 0, ai_handoff_summary: null })
+    // Only a paused, ownerless conversation flips.
+    expect(resumed?.filters).toEqual(
+      expect.arrayContaining([
+        ['ai_autoreply_disabled', true],
+        ['assigned_agent_id', null],
+      ]),
+    )
+    expect(h.engineSendText).toHaveBeenCalled()
   })
 
   it('skips when there is nothing to reply to', async () => {
