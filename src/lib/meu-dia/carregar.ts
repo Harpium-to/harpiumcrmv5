@@ -27,6 +27,7 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 
 export interface WaitingItem {
   id: string
+  contactId: string | null
   contactName: string
   avatarUrl: string | null
   preview: string
@@ -42,7 +43,7 @@ export async function loadWaiting(db: Db, userId: string): Promise<WaitingItem[]
   const { data, error } = await db
     .from('conversations')
     .select(
-      'id, unread_count, last_message_text, last_message_at, needs_human_since, assigned_agent_id, contact:contacts(name, phone, avatar_url)',
+      'id, contact_id, unread_count, last_message_text, last_message_at, needs_human_since, assigned_agent_id, contact:contacts(name, phone, avatar_url)',
     )
     .neq('status', 'closed')
     .or(
@@ -57,6 +58,7 @@ export async function loadWaiting(db: Db, userId: string): Promise<WaitingItem[]
     const c = one(r.contact as ContactBits | ContactBits[] | null)
     return {
       id: String(r.id),
+      contactId: (r.contact_id as string | null) ?? null,
       contactName: label(c),
       avatarUrl: c?.avatar_url ?? null,
       preview: String(r.last_message_text ?? ''),
@@ -117,6 +119,7 @@ export interface DayAppointment {
   calendarId: string
   calendarName: string
   calendarColor: string
+  contactId: string | null
   contactName: string | null
 }
 
@@ -125,7 +128,7 @@ export interface DayAppointment {
 export async function loadTodayAppointments(db: Db, now: Date): Promise<DayAppointment[]> {
   const { data, error } = await db
     .from('calendar_events')
-    .select('id, starts_at, ends_at, status, title, kind, calendar_id, calendar:calendars(name, color), contact:contacts(name, phone)')
+    .select('id, starts_at, ends_at, status, title, kind, calendar_id, contact_id, calendar:calendars(name, color), contact:contacts(name, phone)')
     .eq('kind', 'appointment')
     .gte('starts_at', startOfDay(now).toISOString())
     .lt('starts_at', endOfDay(now).toISOString())
@@ -145,6 +148,7 @@ export async function loadTodayAppointments(db: Db, now: Date): Promise<DayAppoi
       calendarId: String(r.calendar_id),
       calendarName: cal?.name ?? 'Agenda',
       calendarColor: cal?.color ?? '#3b82f6',
+      contactId: (r.contact_id as string | null) ?? null,
       contactName: c ? label(c) : null,
     }
   })
@@ -155,6 +159,7 @@ export interface StalledDeal {
   title: string
   value: number
   currency: string | null
+  contactId: string | null
   contactName: string | null
   stageName: string
   stageColor: string
@@ -176,7 +181,7 @@ export async function loadStalledDeals(
   const { data, error } = await db
     .from('deals')
     .select(
-      'id, title, value, currency, stage_changed_at, contact:contacts(name, phone), stage:pipeline_stages(name, color, stale_after_days)',
+      'id, title, value, currency, stage_changed_at, contact_id, contact:contacts(name, phone), stage:pipeline_stages(name, color, stale_after_days)',
     )
     .eq('status', 'open')
     .or(owner)
@@ -199,6 +204,7 @@ export function stalledFrom(rows: Record<string, unknown>[], now: Date): Stalled
       title: String(r.title ?? ''),
       value: Number(r.value ?? 0),
       currency: (r.currency as string | null) ?? null,
+      contactId: (r.contact_id as string | null) ?? null,
       contactName: c ? label(c) : null,
       stageName: stage?.name ?? '',
       stageColor: stage?.color ?? '#94a3b8',

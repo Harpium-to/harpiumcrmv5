@@ -1,19 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
   AlarmClock,
+  BellPlus,
   CalendarDays,
+  CheckCheck,
   ChevronRight,
+  CircleCheck,
+  ExternalLink,
   GitBranch,
   Hourglass,
   ListChecks,
   Loader2,
   MessageSquare,
   RefreshCw,
+  SquarePen,
+  SunMedium,
+  User,
+  UserX,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -36,6 +46,9 @@ import {
   type WaitingItem,
 } from "@/lib/meu-dia/carregar";
 import { RemindTomorrowButton } from "@/components/tasks/remind-tomorrow-button";
+import { ItemContextMenu, type ContextAction } from "@/components/ui/context-menu";
+import { deleteTask, remindTomorrow } from "@/lib/tasks/criar";
+import { createSupabaseAgendaStore } from "@/lib/agenda/store";
 import { announceTasksChanged } from "@/components/contacts/contact-tasks";
 import { cn } from "@/lib/utils";
 
@@ -202,6 +215,203 @@ export function MeuDia() {
     toast.success("Adiada para amanhã às 09:00");
   };
 
+  // ---- Right-click on any row: that row's actions ----
+
+  const router = useRouter();
+  const go = (href: string): ContextAction => ({
+    label: "Abrir",
+    icon: SquarePen,
+    onSelect: () => router.push(href),
+  });
+  const newTab = (href: string): ContextAction => ({
+    label: "Abrir em nova aba",
+    icon: ExternalLink,
+    onSelect: () => window.open(href, "_blank", "noopener"),
+  });
+  const contactLink = (contactId: string | null | undefined): ContextAction =>
+    contactId
+      ? { label: "Ver contato", icon: User, onSelect: () => router.push(`/contacts?contact=${contactId}`) }
+      : null;
+  const remindAction = (input: {
+    contactId: string | null | undefined;
+    contactName?: string | null;
+    conversationId?: string | null;
+    dealId?: string | null;
+    onCreated?: () => void;
+  }): ContextAction =>
+    canWrite && input.contactId && user && accountId
+      ? {
+          label: "Lembrar amanhã",
+          icon: BellPlus,
+          onSelect: () => {
+            const db = createClient();
+            const contactId = input.contactId as string;
+            void remindTomorrow(db, {
+              accountId,
+              userId: user.id,
+              contactId,
+              contactName: input.contactName,
+              conversationId: input.conversationId,
+              dealId: input.dealId,
+            }).then((made) => {
+              if (!made) {
+                toast.error("Não consegui criar o lembrete.");
+                return;
+              }
+              input.onCreated?.();
+              announceTasksChanged(contactId);
+              void load();
+              toast.success("Lembrete para amanhã às 09:00", {
+                action: {
+                  label: "Desfazer",
+                  onClick: () => void deleteTask(db, made.id).then(() => void load()),
+                },
+              });
+            });
+          },
+        }
+      : null;
+
+  /** Same path as the agenda's own right-click, so Google and the notices follow. */
+  const setAppointmentStatus = async (a: DayAppointment, status: string, done: string) => {
+    if (!accountId) return;
+    const store = createSupabaseAgendaStore(createClient(), accountId, user?.id ?? null);
+    const event = await store.loadEvent(a.id);
+    if (!event) {
+      toast.error("Não achei esse horário.");
+      return;
+    }
+    const error = await store.saveEvent(
+      {
+        calendar_id: event.calendar_id,
+        kind: event.kind,
+        contact_id: event.contact_id,
+        title: event.title,
+        notes: event.notes,
+        starts_at: event.starts_at,
+        ends_at: event.ends_at,
+        status: status as typeof event.status,
+        notify: event.notify,
+      },
+      event.id,
+    );
+    if (error) {
+      toast.error("Não consegui mudar o horário.");
+      return;
+    }
+    toast.success(done);
+    void load();
+  };
+
+  const appointmentActions = (a: DayAppointment): ContextAction[] => {
+    const href = `/agenda?evento=${a.id}`;
+    const is = (...list: string[]) => list.includes(a.status);
+    return [
+      go(href),
+      newTab(href),
+      contactLink(a.contactId),
+      "separator",
+      canWrite && !is("confirmed", "done") && {
+        label: "Confirmar presença",
+        icon: CircleCheck,
+        onSelect: () => void setAppointmentStatus(a, "confirmed", "Presença confirmada."),
+      },
+      canWrite && !is("done") && {
+        label: "Marcar como atendido",
+        icon: CheckCheck,
+        onSelect: () => void setAppointmentStatus(a, "done", "Marcado como atendido."),
+      },
+      canWrite && !is("no_show") && {
+        label: "Não compareceu",
+        icon: UserX,
+        onSelect: () => void setAppointmentStatus(a, "no_show", "Marcado como falta."),
+      },
+      "separator",
+      canWrite && {
+        label: "Cancelar horário",
+        icon: XCircle,
+        destructive: true,
+        onSelect: () => {
+          if (!window.confirm(`Cancelar o horário de ${a.contactName ?? a.title ?? "hoje"} às ${hhmm(a.startsAt)}?`)) return;
+          void setAppointmentStatus(a, "cancelled", "Horário cancelado.");
+        },
+      },
+    ];
+  };
+
+  const waitingActions = (w: WaitingItem): ContextAction[] => {
+    const href = `/inbox?c=${w.id}`;
+    return [
+      { ...(go(href) as Exclude<ContextAction, null | false | undefined | "separator">), label: "Abrir conversa" },
+      newTab(href),
+      contactLink(w.contactId),
+      "separator",
+      remindAction({ contactId: w.contactId, contactName: w.contactName, conversationId: w.id }),
+    ];
+  };
+
+  const taskActions = (task: DayTask): ContextAction[] => [
+    canWrite && { label: "Concluir", icon: CircleCheck, onSelect: () => void completeTask(task) },
+    canWrite && { label: "Adiar para amanhã", icon: SunMedium, onSelect: () => void postponeTask(task) },
+    "separator",
+    task.conversation_id
+      ? { label: "Abrir conversa", icon: MessageSquare, onSelect: () => router.push(`/inbox?c=${task.conversation_id}`) }
+      : null,
+    task.deal_id
+      ? { label: "Abrir negócio", icon: GitBranch, onSelect: () => router.push(`/pipelines?deal=${task.deal_id}`) }
+      : null,
+    contactLink(task.contact_id),
+    "separator",
+    canWrite && {
+      label: "Excluir tarefa",
+      icon: XCircle,
+      destructive: true,
+      onSelect: () => {
+        if (!window.confirm(`Excluir a tarefa "${task.title}"?`)) return;
+        setData((d) => (d ? { ...d, tasks: d.tasks.filter((t) => t.id !== task.id) } : d));
+        void deleteTask(createClient(), task.id).then((ok) => {
+          if (!ok) {
+            toast.error("Não consegui excluir a tarefa.");
+            void load();
+            return;
+          }
+          announceTasksChanged(task.contact_id);
+          toast.success("Tarefa excluída.");
+        });
+      },
+    },
+  ];
+
+  const dealActions = (d: StalledDeal): ContextAction[] => {
+    const href = `/pipelines?deal=${d.id}`;
+    return [
+      { ...(go(href) as Exclude<ContextAction, null | false | undefined | "separator">), label: "Abrir negócio" },
+      newTab(href),
+      contactLink(d.contactId),
+      "separator",
+      remindAction({ contactId: d.contactId, contactName: d.contactName, dealId: d.id }),
+    ];
+  };
+
+  const followUpActions = (f: FollowUp): ContextAction[] => {
+    const href = `/inbox?c=${f.conversationId}`;
+    return [
+      { ...(go(href) as Exclude<ContextAction, null | false | undefined | "separator">), label: "Abrir conversa" },
+      newTab(href),
+      contactLink(f.contactId),
+      "separator",
+      remindAction({
+        contactId: f.contactId,
+        contactName: f.contactName,
+        conversationId: f.conversationId,
+        onCreated: () =>
+          setData((d) =>
+            d ? { ...d, followUps: d.followUps.filter((x) => x.conversationId !== f.conversationId) } : d,
+          ),
+      }),
+    ];
+  };
+
   const agendas = useMemo(() => {
     const map = new Map<string, { id: string; name: string; color: string }>();
     for (const a of data?.appointments ?? []) {
@@ -276,6 +486,7 @@ export function MeuDia() {
               <ul className="divide-y divide-border">
                 {data.waiting.map((w) => (
                   <li key={w.id}>
+                  <ItemContextMenu actions={waitingActions(w)}>
                     <Link
                       href={`/inbox?c=${w.id}`}
                       className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/5"
@@ -301,6 +512,7 @@ export function MeuDia() {
                         ) : null}
                       </span>
                     </Link>
+                  </ItemContextMenu>
                   </li>
                 ))}
               </ul>
@@ -321,6 +533,7 @@ export function MeuDia() {
                   const due = describeDue(task.due_at, now);
                   return (
                     <li key={task.id} className="flex items-start gap-3 px-2 py-2">
+                    <ItemContextMenu actions={taskActions(task)}>
                       <input
                         type="checkbox"
                         disabled={!canWrite}
@@ -358,6 +571,7 @@ export function MeuDia() {
                           Amanhã
                         </button>
                       ) : null}
+                    </ItemContextMenu>
                     </li>
                   );
                 })}
@@ -396,6 +610,7 @@ export function MeuDia() {
                   const past = new Date(a.endsAt).getTime() < now.getTime();
                   return (
                     <li key={a.id}>
+                    <ItemContextMenu actions={appointmentActions(a)}>
                       <Link
                         href={`/agenda?evento=${a.id}`}
                         className={cn(
@@ -417,6 +632,7 @@ export function MeuDia() {
                         </span>
                         <StatusChip status={a.status} />
                       </Link>
+                    </ItemContextMenu>
                     </li>
                   );
                 })}
@@ -437,6 +653,7 @@ export function MeuDia() {
               <ul className="divide-y divide-border">
                 {data.stalled.map((d) => (
                   <li key={d.id}>
+                  <ItemContextMenu actions={dealActions(d)}>
                     <Link
                       href={`/pipelines?deal=${d.id}`}
                       className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/5"
@@ -465,6 +682,7 @@ export function MeuDia() {
                         ) : null}
                       </span>
                     </Link>
+                  </ItemContextMenu>
                   </li>
                 ))}
               </ul>
@@ -484,6 +702,7 @@ export function MeuDia() {
               <ul className="divide-y divide-border">
                 {data.followUps.map((f) => (
                   <li key={f.conversationId} className="flex flex-wrap items-center gap-3 px-2 py-2">
+                  <ItemContextMenu actions={followUpActions(f)}>
                     <Avatar name={f.contactName} url={null} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-foreground">{f.contactName}</span>
@@ -512,6 +731,7 @@ export function MeuDia() {
                         <ChevronRight className="size-3" />
                       </Link>
                     </span>
+                  </ItemContextMenu>
                   </li>
                 ))}
               </ul>
