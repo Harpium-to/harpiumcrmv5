@@ -14,6 +14,7 @@ import { AvisosProvider } from "@/hooks/use-avisos";
 import { WaitingAlert } from "@/components/inbox/waiting-alert";
 import { Harpi } from "@/components/assistente/harpi";
 import { SetupProvider } from "@/hooks/use-setup";
+import { ParteSegura } from "@/components/erros/parte-segura";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -75,7 +76,9 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
     <div data-scroll-root className="relative isolate h-screen overflow-y-auto bg-background">
       {/* Reports this tab's online/away presence once we know a user is
           signed in. Headless — renders nothing. */}
-      <PresenceHeartbeat />
+      <ParteSegura name="shell:presenca">
+        <PresenceHeartbeat />
+      </ParteSegura>
 
       {/* Ambient backdrop. `fixed` so it stays put while content
           scrolls past it, which is what makes it read as the room the
@@ -92,15 +95,21 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       {/* The rail and the top bar are screen navigation; print drops
           them (see the @media print block in globals.css). */}
       <div data-print="hide">
-        <Rail open={navOpen} onClose={closeNav} />
+        <ParteSegura name="shell:menu">
+          <Rail open={navOpen} onClose={closeNav} />
+        </ParteSegura>
       </div>
 
       {/* The left padding is the rail's gutter: it only exists on lg+,
           where the rail is actually there to clear. */}
       <div className="lg:pl-[5.25rem]" data-print="flatten">
         <div data-print="hide" data-chrome>
-          <TopBar onOpenNav={() => setNavOpen(true)} />
-          <CrmContextBanner accountId={profile?.account_id ?? null} />
+          <ParteSegura name="shell:barra-de-cima">
+            <TopBar onOpenNav={() => setNavOpen(true)} />
+          </ParteSegura>
+          <ParteSegura name="shell:faixa-do-crm">
+            <CrmContextBanner accountId={profile?.account_id ?? null} />
+          </ParteSegura>
         </div>
         <main className="px-3 pt-2 pb-10 sm:px-4 sm:pb-14" data-print="flatten">
           {/* This one wrapper is what gives all ~20 dashboard routes
@@ -108,9 +117,13 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           <PageTransition>{children}</PageTransition>
         </main>
       </div>
-      <WaitingAlert />
+      <ParteSegura name="shell:aviso-esperando">
+        <WaitingAlert />
+      </ParteSegura>
       {/* Harpi, the CRM assistant, in the bottom-right corner (074). */}
-      <Harpi />
+      <ParteSegura name="shell:harpi">
+        <Harpi />
+      </ParteSegura>
     </div>
     </AvisosProvider>
     </SetupProvider>

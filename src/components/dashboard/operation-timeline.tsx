@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/dashboard/skeleton";
 import { useAgentActivity } from "@/hooks/use-agent-activity";
 import { useAgentOperation } from "@/hooks/use-agent-operation";
 import type { AgentRun, AgentTask } from "@/lib/agents/types";
+import { MOTIVOS_DE_ROTINA, motivoLabel } from "@/lib/agents/motivos";
 
 interface Entry {
   id: string;
@@ -139,13 +140,19 @@ function buildEntries(
   for (const run of runs ?? []) {
     const meta = RUN_TEXT[run.status];
     if (!meta) continue;
+    // "This conversation is with the team": one per customer message,
+    // and it filled the panel with "Não assumiu". Not news here.
+    if (run.status === "skipped" && run.reason && MOTIVOS_DE_ROTINA.has(run.reason)) continue;
+    const why = run.status === "skipped" ? motivoLabel(run.reason) : null;
     entries.push({
       id: `run:${run.id}`,
       at: run.startedAt,
       agentName: run.agentName,
-      text: run.outputPreview
-        ? `${t(meta.key)} — ${run.outputPreview}`
-        : t(meta.key),
+      text: why
+        ? `${t(meta.key)} — ${why}`
+        : run.outputPreview
+          ? `${t(meta.key)} — ${run.outputPreview}`
+          : t(meta.key),
       tone: meta.tone,
       href: run.conversationId
         ? `/inbox?conversation=${run.conversationId}`
