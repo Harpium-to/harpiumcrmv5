@@ -680,6 +680,12 @@ export function AgendaView({
     setStoredView('week');
   }
 
+  /** A day of the week was clicked: that day, on its own (the team's day view). */
+  function openColumnDay(column: GridColumn) {
+    setAnchor(column.dayKey);
+    setStoredView('team');
+  }
+
   // Open the linked appointment once its week has loaded.
   useEffect(() => {
     if (!linkEventId || linkedEventOpened.current || !eventsLoaded) return;
@@ -1337,7 +1343,13 @@ export function AgendaView({
               onOpenEvent={openEvent}
               eventActions={eventActions}
               onMoveEvent={moveEvent}
-              onOpenColumn={view === 'team' && teamCalendars.length > 1 ? openColumnWeek : undefined}
+              onOpenColumn={
+                view === 'week'
+                  ? openColumnDay
+                  : view === 'team' && teamCalendars.length > 1
+                    ? openColumnWeek
+                    : undefined
+              }
               googleBusy={googleBusy}
             />
           )}

@@ -92,7 +92,10 @@ interface TimeGridProps {
   eventActions?: (event: AgendaEvent) => ContextAction[];
   /** Dragged to another time, day or professional, or stretched. */
   onMoveEvent?: (event: AgendaEvent, move: EventMove) => void;
-  /** The column's title was clicked (the team's day: that professional's week). */
+  /**
+   * The column's title was clicked: on the team's day, that
+   * professional's week; on the week, that day on its own.
+   */
   onOpenColumn?: (column: GridColumn) => void;
   /** What is busy in the professional's Google Agenda (071): shown, not opened. */
   googleBusy?: GoogleBusyBlock[];
@@ -600,7 +603,9 @@ export function TimeGrid({
                     <button
                       type="button"
                       onClick={() => onOpenColumn(column)}
-                      title={`Ver a semana de ${column.title}`}
+                      title={
+                        column.person ? `Ver a semana de ${column.title}` : `Ver só ${column.title}`
+                      }
                       className="w-full px-2 py-2.5 transition-colors hover:bg-foreground/[0.04]"
                     >
                       {heading}
